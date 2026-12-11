@@ -32,8 +32,9 @@ import SchemesRail from '../ui/SchemesRail';
 import SchemeCompare from '../ui/SchemeCompare';
 import { frontageLinesInPlanFrame } from '../api/accessFinding';
 import type { ParcelFrontage } from '../api/parcelFrontage';
-import { mfCountLimitLine, mfCountLimitNote } from '../api/countLimits';
-import { parkingCounts, parkingDrawnTotal } from '../ui/parkingCounts';
+import { mfCountLimitLine, mfCountLimitNote, type MfCountLimits } from '../api/countLimits';
+import { buildBasis } from '../finance/inputs';
+import { parkingCounts, stallsAgainstMarketTarget } from '../ui/parkingCounts';
 import { stallsStat } from '../ui/KpiStrip';
 import { complianceFindings } from '../api/complianceSummary';
 import { planBasisInWords } from '../api/surfaceParkingRecord';
@@ -97,7 +98,8 @@ const maxima = apartmentMaxima({
   units: metrics.totalUnits ?? 0, planGsf: metrics.totalBuiltSF, parkingStrategy: metrics.parkingStrategy, maxBuildout, countLimits: limits,
   caps: c.zoning_caps, entitlementMaxUnits: maxBuildout?.entitlement_capacity?.max_units ?? null, densityDuAc: null, acres: c.parcel.deeded_acres, zoning: c.parcel.zoning,
   targetMaxGsf: metrics.targetMaxGsf, sizedBy: metrics.sizedBy,
-  stallsDrawn: parkingDrawnTotal(parkingCounts(metrics)), marketTarget: metrics.parkingMarketTarget,
+  // the stalls against the market target, as SiteWorkspace hands them (the KPI strip's one reading)
+  ...(({ drawn, target, targetHomes }) => ({ stallsDrawn: drawn, marketTarget: target, targetHomes }))(stallsAgainstMarketTarget(metrics)),
 });
 const statement = maxima.statement!;
 const num = (s: string | null | undefined) => (s == null ? null : Number(s.replace(/,/g, '')));
@@ -110,6 +112,11 @@ const views = () => {
   const headline = exhibit.querySelector('[data-testid="max-buildout-headline"]');
   return { panel, panelText: panel.textContent ?? '', exhibit, exhibitText: headline?.textContent ?? '' };
 };
+// every way a view could call parking not limiting, the lot a preference, or the code's zero a reason homes are free
+// (round 2: the sweep missed "requires no parking", "requires none" and "preference")
+const NOT_LIMITING = /does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit|requires no parking|requires none|preference|frees? (?:the )?homes|homes? (?:are |is )?free/i;
+const panelCaptions = () => [...render(<MaxBuildoutHeadline buildout={maxBuildout} achievedGsf={metrics.totalBuiltSF} currentStories={6} statement={statement} />)
+  .container.querySelectorAll('caption')].map(x => x.textContent ?? '');
 const hbuRow = { use: 'multi_family', typology: 'multifamily', allowed: true, maxGsf: maxBuildout!.max_gsf, mostHomes: 108, entitledUnits: null };
 const chip = hbuChipText(hbuFigures(hbuRow, statement))!;
 const homesIn = (text: string) => num(/([\d,]+) homes max/.exec(text)?.[1]);
@@ -118,7 +125,7 @@ const total = (mix: Record<string, number>) => Object.values(mix).reduce((a, b) 
 const unitProgram = c.engine.metrics.unit_program as { units: number; unit_mix: Record<string, number> };
 const { noParkingRequired } = parkingByCode(limits);
 // what the page's plan-basis summary and KPI utilization read: SiteWorkspace's captureBasis call, with the code's parking
-const pageCapture = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingRequired);
+const pageCapture = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingRequired, metrics.sizedBy);
 const plateNote = reading.agrees ? null : reading.sentence;
 // the KPI strip, rendered with what SiteWorkspace hands it (Units, Concept fit, Utilization)
 const kpi = () => render(<KpiStrip metrics={metrics} investment={null} money={null} utilizationPct={pageCapture?.pct ?? null}
@@ -251,11 +258,66 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(maxima.shortfall?.homes).toBe(274 - HOMES);
     expect(maxima.shortfall?.bySurfaceParking).toBe(true);
     expect(maxima.facts.units.limit?.binding).toBe('surface parking');
-    expect(maxima.facts.units.limit?.text).toBe('127 homes, limited by surface parking: the plan parks its homes on a surface lot (95 stalls drawn toward a '
-      + '108-stall market target), and the lot takes the land a larger building would need. That costs 147 homes against the 274 max. A garage would '
-      + 'allow up to 274 homes (240,240 GSF, FAR 3); see Compare options.');
-    // the engine's own line names no parking verdict of its own: it never says parking does not limit the homes
-    expect(mfCountLimitLine(limits!, HOMES)).toBe('127 homes, limited by building area.');
+    // round 2: the lot is the limit, and the line also says the 127 are more than its stalls park at the market ratio
+    // (the engine's 79), and that the 108-stall target was set for the 72 homes the engine first laid out, so the line
+    // never reads as if the lot parks every home
+    expect(maxima.facts.units.limit?.text).toBe('127 homes, limited by surface parking: the plan parks its homes on a surface lot, and the lot takes the '
+      + 'land a larger building would need. That costs 147 homes against the 274 max. The plan is short of parking for its 127 homes: it draws 95 '
+      + 'stalls against a 108-stall market target (set for the 72 homes the engine first laid out), 13 short, and parking every home at the market '
+      + 'ratio would hold it to 79 homes, 48 fewer (the engine\'s count). A garage would allow up to 274 homes (240,240 GSF, FAR 3); see Compare options.');
+    // the engine's own line says the same shortfall in parking, never that parking does not limit the homes
+    expect(mfCountLimitLine(limits!, HOMES)).toBe('127 homes, limited by building area. The plan is short of parking for its 127 homes: parking every '
+      + 'home at the market ratio would hold it to 79 homes, 48 fewer (the engine\'s count).');
+    // the figures in the line are the engine's and the KPI strip's own
+    expect(limits?.parking?.homesIfParkingLimited).toBe(79);
+    expect(stallsStat(metrics).value).toBe('95 drawn · 108 market target · 0 required by code');
+  });
+
+  // where the engine's own parking binds on this surface plan (the code requires none, limits_homes true), its cost is
+  // kept in the surface-parking line, not replaced by it
+  it('keeps the engine\'s parking cost in the surface-parking line where the engine\'s parking binds', () => {
+    const bound: MfCountLimits = { ...limits!, binding: 'parking', bindingLimitCostsHomes: 20, parking: { ...limits!.parking!, limitsHomes: true } };
+    const m = apartmentMaxima({
+      units: HOMES, planGsf: metrics.totalBuiltSF, parkingStrategy: metrics.parkingStrategy, maxBuildout, countLimits: bound,
+      caps: c.zoning_caps, entitlementMaxUnits: maxBuildout?.entitlement_capacity?.max_units ?? null, densityDuAc: null, acres: c.parcel.deeded_acres,
+      zoning: c.parcel.zoning, targetMaxGsf: metrics.targetMaxGsf, sizedBy: metrics.sizedBy, stallsDrawn: 95, marketTarget: 108, targetHomes: 72,
+    });
+    expect(m.facts.units.limit?.binding).toBe('surface parking');
+    expect(m.facts.units.limit?.text).toContain('That costs 147 homes against the 274 max. Parking every home at the market ratio costs 20 homes. ');
+    expect(m.facts.units.limit?.text).toMatch(/see Compare options\.$/);
+    expect(m.facts.units.limit?.text.match(/see Compare options/g)).toHaveLength(1);
+  });
+
+  // the surface lot is the limit only where it holds the plan: with no parking-land clamp and the plan under 90% of the
+  // surface bound, every view says the plan stops where its layout stops, the same limit the header names
+  it('names one limit on every view where the surface lot does not hold the plan', () => {
+    const small = 90000;
+    const cap = captureBasis(small, maxBuildout, metrics.parkingStrategy, true, null)!;
+
+    expect(cap.comparison?.limits).toBe(false);
+    expect(cap.comparison?.surface).toBe(true);
+    // the engine's limits for such a plan: the code requires none, parking set aside, and parking would hold every home
+    const smallLimits: MfCountLimits = { ...limits!, homes: 103, homesOnBuildingAreaAlone: 103, homesWithoutParkingLimit: 103,
+      parking: { ...limits!.parking!, homesIfParkingLimited: null, homesKeptByNotLimiting: null } };
+    const m = apartmentMaxima({
+      units: 103, planGsf: small, parkingStrategy: metrics.parkingStrategy, maxBuildout, countLimits: smallLimits,
+      caps: c.zoning_caps, entitlementMaxUnits: null, densityDuAc: null, acres: c.parcel.deeded_acres, zoning: c.parcel.zoning, sizedBy: null,
+    });
+    expect(m.shortfall?.bySurfaceParking).toBe(false);
+    expect(m.facts.units.limit?.text).toContain('because the generator\'s layout stops there');
+    const panelText = render(<MaxBuildoutHeadline buildout={maxBuildout} achievedGsf={small} currentStories={6} statement={m.statement!} />).container.textContent ?? '';
+    const basis = captureBasisParts(m.capture!).join(' · ');
+    for (const [view, text] of [['plan basis', basis], ['max-buildout panel', panelText], ['statement', m.statement?.comparison ?? '']] as const) {
+      expect(text, view).not.toMatch(/this plan's limit/);
+      expect(text, view).toContain('the plan stops below it, where its layout stops');
+    }
+    // and with the parking-land clamp, the same plan is held by the lot on every view
+    const held = apartmentMaxima({
+      units: 103, planGsf: small, parkingStrategy: metrics.parkingStrategy, maxBuildout, countLimits: smallLimits,
+      caps: c.zoning_caps, entitlementMaxUnits: null, densityDuAc: null, acres: c.parcel.deeded_acres, zoning: c.parcel.zoning, sizedBy: 'parking land',
+    });
+    expect(held.facts.units.limit?.binding).toBe('surface parking');
+    expect(captureBasisParts(held.capture!).join(' · ')).toContain('this plan\'s limit');
   });
 
   // every view that states the home limit or the parking basis, read through its own code: none may call parking not
@@ -269,6 +331,13 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     }).find(f => f.key === 'parking');
     const financials = render(<FinancialsPanel state={{ status: 'done', data: fin32 }} drawnUnits={HOMES} drawnMix={null} platesMix={null}
       options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined} limitLine={maxima.facts.units.limit?.text ?? null} />).container;
+    // a pro forma that carries the engine's limits and finances another count than the plan draws: the "bound by" path
+    const finWithLimits = { ...fin32, unit_program: { ...fin32.unit_program, limits: c.engine.metrics.unit_program && (c.engine.metrics.unit_program as { limits: unknown }).limits } } as FinancialsResult;
+    const financedOther = render(<FinancialsPanel state={{ status: 'done', data: finWithLimits }} drawnUnits={HOMES + 5} drawnMix={null} platesMix={null}
+      options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined} limitLine={maxima.facts.units.limit?.text ?? null} />).container;
+    const financedOtherNoLine = render(<FinancialsPanel state={{ status: 'done', data: finWithLimits }} drawnUnits={HOMES + 5} drawnMix={null} platesMix={null}
+      options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined} />).container;
+    const caption = [...panelCaptions()].join(' | ');
     const said: Record<string, string> = {
       'header limit line': maxima.facts.units.limit?.text ?? '',
       'header Units detail': maxima.facts.units.detail ?? '',
@@ -281,10 +350,21 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
       'Checks (Parking & access)': checks?.finding ?? '',
       'Financials (count limit)': financials.querySelector('[data-testid="financials-count-limit"]')?.textContent ?? '',
       'Financials (engine note)': mfCountLimitNote(limits!),
+      'Financials (financed count differs, bound by)': financedOther.querySelector('[data-testid="financials-units"]')?.textContent ?? '',
+      'Financials (financed count differs, no page line)': financedOtherNoLine.querySelector('[data-testid="financials-units"]')?.textContent ?? '',
+      'Financials page and Excel note (pro forma with limits)': buildBasis({ fin: finWithLimits, src: NO_REGISTRY, drawnUnits: HOMES, limitLine: maxima.facts.units.limit?.text ?? null }).programNote ?? '',
+      'Financials page and Excel note (no page line)': buildBasis({ fin: finWithLimits, src: NO_REGISTRY, drawnUnits: HOMES }).programNote ?? '',
+      'max-buildout ladder caption': caption,
     };
     for (const [view, text] of Object.entries(said)) {
-      expect(text, view).not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit/i);
+      expect(text, view).not.toMatch(NOT_LIMITING);
     }
+    // the Financials say what the header says where the page has its line, and the engine's note never reads as if
+    // building area alone limits a plan short of parking
+    expect(said['Financials page and Excel note (pro forma with limits)']).toContain(said['header limit line']);
+    expect(said['Financials page and Excel note (no page line)']).toContain('parking every home at the market ratio would hold it to 79 homes');
+    expect(said['Financials (financed count differs, no page line)']).toContain('parking every home at the market ratio would hold it to 79 homes');
+    expect(said['Financials (financed count differs, bound by)']).not.toMatch(/bound by building area/);
     // the views that state the limit say it is the surface lot, and the Financials say what the header says
     expect(said['header limit line']).toMatch(/^127 homes, limited by surface parking:/);
     expect(said['plan basis line']).toContain('surface-parking bound 113,150 GSF, this plan\'s limit');
@@ -299,7 +379,7 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(k.value).toBe('95 drawn · 108 market target · 0 required by code');
     expect(k.marketTarget).toBe(108);
     expect(k.alert).toBe(true);
-    expect(k.title).toMatch(/^95 stalls drawn against a 108-stall market target, 13 short of it; 0 required by code \(Urban Zoning Overlay/);
+    expect(k.title).toMatch(/^95 stalls drawn against a 108-stall market target \(set for the 72 homes the engine first laid out; this plan has 127\), 13 short of it; 0 required by code \(Urban Zoning Overlay/);
     // meeting the target is not an alert, whatever the code's 0
     expect(stallsStat({ ...metrics, parkingMarketTarget: 95 }).alert).toBe(false);
     const tile = kpi();

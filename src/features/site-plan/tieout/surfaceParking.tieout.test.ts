@@ -33,10 +33,12 @@ describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', (
   // (apartments487850.tieout) says the surface lot does
   it('no view says parking does not limit the homes while the surface lot holds them', () => {
     expect(plan.limits?.parking?.limitsHomes).toBe(false);
-    expect(plan.views.headerLimit).toBe('127 homes, limited by building area.');
+    // the engine's own line: the 127 are more than parking at the market ratio holds (79), said, never set aside
+    expect(plan.views.headerLimit).toBe('127 homes, limited by building area. The plan is short of parking for its 127 homes: parking every home at the '
+      + 'market ratio would hold it to 79 homes, 48 fewer (the engine\'s count).');
     const texts = [plan.views.headerLimit, plan.views.header?.headline, plan.views.kpi.value, plan.views.kpi.title, plan.views.checks?.finding, plan.views.exhibit?.value,
       plan.views.basis, plan.views.fact?.detail, ...plan.views.feasibility];
-    for (const t of texts) expect(t ?? '').not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow/i);
+    for (const t of texts) expect(t ?? '').not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit|requires no parking|requires none|preference|frees? (?:the )?homes|homes? (?:are |is )?free/i);
   });
 
   // 95 is what the plan draws (seven bays: 12, 5, 25, 10, 28, 10, 5). A floor, so no view can agree on fewer.

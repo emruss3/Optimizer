@@ -66,7 +66,7 @@ const MaxBuildoutHeadline: React.FC<{
     <div className="bg-white border border-gray-200 rounded-lg px-3 py-2" data-testid="max-buildout-headline">
       <div className="text-sm text-gray-900">
         <span className="font-semibold tabular-nums" data-testid="max-buildout-gsf">
-          {fmt(st.gsf)} GSF {st.label}{st.surfaceLimits ? ' with parking in a garage' : ''}
+          {fmt(st.gsf)} GSF {st.label}{st.surfaceLimits || st.surfaceParks ? ' with parking in a garage' : ''}
         </span>
         <span className="text-gray-600">
           {st.homes != null && <span data-testid="max-buildout-homes">{' '}· {fmt(st.homes)} homes max{st.homesBasis ? ` (${st.homesBasis})` : ''}</span>}
@@ -114,7 +114,7 @@ const MaxBuildoutHeadline: React.FC<{
 
       {buildout.stories_ladder.length > 1 && (
         <table className="mt-1.5 text-[11px] tabular-nums text-gray-700" data-testid="max-buildout-ladder">
-          {!st.surfaceIsBasis && <caption className="text-left text-[10px] text-gray-400">{st.surfaceLimits ? 'With surface parking: this plan\'s limit' : 'With surface parking, for comparison: not a limit here'}</caption>}
+          {!st.surfaceIsBasis && <caption className="text-left text-[10px] text-gray-400">{st.surfaceLimits ? 'With surface parking: this plan\'s limit' : st.surfaceParks ? 'With surface parking: the plan stops below it, where its layout stops' : 'With surface parking, for comparison: not a limit here'}</caption>}
           <thead>
             <tr className="text-[10px] uppercase tracking-wide text-gray-400">
               <th className="text-left font-medium pr-3">Stories</th>

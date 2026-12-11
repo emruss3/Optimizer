@@ -158,6 +158,19 @@ export function parkingDrawnTotal(c: ParkingCounts): number | null {
   return (c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn) ?? (c.schematicClaim == null && c.modeled == null ? c.reported : null);
 }
 
+/**
+ * The plan's stalls against the market target it parks toward, where the code requires none: the KPI strip's Stalls
+ * tile and the header's limit line read this one figure (a multifamily plan is parked, owner 2026-12-11), with the
+ * homes the engine set the target for (its first layout, `units_est`), so a target set for fewer homes is said as such.
+ */
+export function stallsAgainstMarketTarget(m: SiteMetrics | null | undefined): { drawn: number | null; target: number | null; targetHomes: number | null } {
+  const c = parkingCounts(m);
+  const drawn = parkingDrawnTotal(c) ?? (typeof m?.stallsProvided === 'number' ? Math.round(m.stallsProvided) : null);
+  const target = c.required === 0 && c.marketTarget != null && c.marketTarget > 0 ? c.marketTarget : null;
+  const targetHomes = target != null && typeof m?.engineParking?.ratioHomes === 'number' && m.engineParking.ratioHomes > 0 ? Math.round(m.engineParking.ratioHomes) : null;
+  return { drawn, target, targetHomes };
+}
+
 /** Supply and requirement in one line. */
 export function parkingCountsLine(c: ParkingCounts): string | null {
   const parts = parkingSupplyParts(c);

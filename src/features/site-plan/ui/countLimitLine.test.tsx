@@ -70,7 +70,7 @@ describe('the project header says why the count is what it is', () => {
     render(header([{ label: 'Units', value: '349', max: null, pct: null, detail: 'no density cap in MUG', limit: { text: mfCountLimitLine(limits, 349), binding: limits.binding } }]));
     const line = screen.getByTestId('project-count-limit');
     expect(line.getAttribute('data-binding')).toBe('building area');
-    expect(line.textContent).toBe('349 homes, limited by building area.');
+    expect(line.textContent).toBe('349 homes, limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio would hold it to 310 homes, 39 fewer (the engine\'s count).');
     expect(screen.queryByTestId('project-count-limit-action')).toBeNull();
   });
 });
@@ -101,7 +101,7 @@ describe('Financials names the limit beside the financed count', () => {
     const { rerender } = render(<FinancialsPanel state={{ status: 'done', data: fin({ units: 349, binding: 'building area', limits: recorded.limits }) }} drawnUnits={349} options={{}} onOptions={() => {}} onRun={() => {}} />);
     const limit = screen.getByTestId('financials-count-limit');
     expect(limit.getAttribute('data-binding')).toBe('building area');
-    expect(limit.textContent).toBe(' · Limited by building area.');
+    expect(limit.textContent).toBe(' · Limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio would hold it to 310 homes, 39 fewer (the engine\'s count).');
     // the page's own limit line, where it has one, is what the Financials say
     rerender(<FinancialsPanel state={{ status: 'done', data: fin({ units: 349, binding: 'building area', limits: recorded.limits }) }} drawnUnits={349} options={{}} onOptions={() => {}} onRun={() => {}}
       limitLine="127 homes, limited by surface parking: the plan parks its homes on a surface lot." />);

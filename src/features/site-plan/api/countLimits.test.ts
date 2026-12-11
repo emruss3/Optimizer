@@ -29,8 +29,9 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     expect(mapped.limits?.homes).toBe(349);
     expect(mapped.limits?.binding).toBe('building area');
     expect(mapped.metrics?.totalUnits).toBe(349);
+    // round 2: the engine's limits say parking every home at the market ratio holds the plan to 310: the line says so
     expect(mfCountLimitLine(mapped.limits!, mapped.metrics?.totalUnits)).toBe(
-      '349 homes, limited by building area.');
+      '349 homes, limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio would hold it to 310 homes, 39 fewer (the engine\'s count).');
   });
 
   it('a plan from before the switch carries no limits, and no line is made up for it', () => {
@@ -83,7 +84,7 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     const noted = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 293, plateNote: '293 homes. The plates draw 280. The count stays at 293.' });
     expect(noted.program.units).toEqual(plain.program.units);
     expect(noted.programNote).toBe(`${plain.programNote} 293 homes. The plates draw 280. The count stays at 293.`);
-    expect(mfCountLimitNote(parseMfCountLimits(recorded.limits)!)).toBe('Limited by building area.');
+    expect(mfCountLimitNote(parseMfCountLimits(recorded.limits)!)).toBe('Limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio would hold it to 310 homes, 39 fewer (the engine\'s count).');
   });
 });
 

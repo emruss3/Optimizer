@@ -15,7 +15,8 @@ import { garagePricing } from '../api/parkingRecord';
 import { rentalCostLedger } from '../finance/costLedger';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 import limits553602 from '../api/fixtures/mf-limits-553602.json';
-import { mfCountLimitLine, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
+import { mfBindingClause, mfCountLimitLine, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
+import { stallsAgainstMarketTarget } from '../ui/parkingCounts';
 
 const UTILITIES = [
   ['water main, ft', 'waterMainLf', 'water_main_lf'], ['water services, ft', 'waterServiceLf', 'water_service_lf'], ['hydrants', 'hydrants', 'hydrants'],
@@ -169,11 +170,23 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   // line on this parcel since MAX-2 (349 homes, building area; the engine set parking aside in sizing them) and every
   // parking view say nothing frees homes from parking: no "parking does not limit", no homes kept by the code's zero
   it('MAX-7: no view says parking does not limit the homes, or that the code\'s zero keeps homes', () => {
-    const line = mfCountLimitLine(parseMfCountLimits(limits553602.limits)!, 349);
-    expect(line).toBe('349 homes, limited by building area.');
+    const l = parseMfCountLimits(limits553602.limits)!;
+    // the header's line, with the plan's stalls against the market target as the KPI strip reads them (SiteWorkspace)
+    const stalls = stallsAgainstMarketTarget(plan.metrics);
+    const line = mfCountLimitLine(l, 349, null, stalls);
+    // round 2: the plan is short of the parking it provides for, and the line says so beside the KPI strip's red tile:
+    // 36 stalls short of the 389-stall target, and the 310 homes parking every home at the market ratio would hold
+    expect(stalls.drawn).toBe(353);
+    expect(stalls.target).toBe(389);
+    expect(line).toMatch(/^349 homes, limited by building area\. The plan is short of parking for its 349 homes: it draws 353 stalls against a 389-stall market target(?: \(set for the \d+ homes the engine first laid out\))?, 36 short, and parking every home at the market ratio would hold it to 310 homes, 39 fewer \(the engine's count\)\.$/);
+    expect(plan.parkingViews.kpi.alert).toBe(true);
+    // the engine's own note and the Financials clause say the 310 too, where no stall figures reach them
+    expect(mfCountLimitNote(l)).toBe('Limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio '
+      + 'would hold it to 310 homes, 39 fewer (the engine\'s count).');
+    expect(mfBindingClause(l)).toBe('building area (parking every home at the market ratio would hold it to 310 homes)');
     const v = plan.parkingViews;
-    for (const t of [line, mfCountLimitNote(parseMfCountLimits(limits553602.limits)!), v.kpi.value, v.kpi.title, v.checks?.finding, v.header?.headline, v.exhibit?.value, v.fact?.detail]) {
-      expect(t ?? '').not.toMatch(/does not limit|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit/i);
+    for (const t of [line, mfCountLimitNote(l), mfBindingClause(l), v.kpi.value, v.kpi.title, v.checks?.finding, v.header?.headline, v.exhibit?.value, v.fact?.detail]) {
+      expect(t ?? '').not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit|requires no parking|requires none|preference|frees? (?:the )?homes|homes? (?:are |is )?free/i);
     }
   });
 

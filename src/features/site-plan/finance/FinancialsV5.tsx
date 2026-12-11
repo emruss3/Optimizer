@@ -64,6 +64,8 @@ export const FinancialsV5: React.FC<{
   stalls?: number | null;
   /** The plan's home count and why the plates draw fewer. Appended to the Excel units note; the unit count is not lowered. */
   plateNote?: string | null;
+  /** the page's own line on what limits the homes (the header's): the units note and the Excel note say it */
+  limitLine?: string | null;
   /** the garage levels the plan draws (stalls and floor area each): the tab says which the pro forma does not price (NUM-9) */
   garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
   planLine?: string | null;
@@ -84,7 +86,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, plateNote = null, garageLevels = null, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, plateNote = null, limitLine = null, garageLevels = null, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -106,7 +108,7 @@ export const FinancialsV5: React.FC<{
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const garageNote = garagePricing(garageLevels, fin?.budget, fin?.flags)?.note ?? null;
-  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote]);
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote, limitLine }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote, limitLine]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
   const values = useMemo(() => ctl.selected?.cases[current] ?? (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides, ctl.selected]);

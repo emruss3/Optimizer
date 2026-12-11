@@ -69,7 +69,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingDrawnTotal, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced, stallsAgainstMarketTarget } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -5206,12 +5206,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return { stories: floors.length ? Math.max(...floors) : null, coveragePct: metrics?.siteCoveragePct ?? null, buildings: homes.length };
   }, [scene, metrics?.siteCoveragePct]);
   // the plan's floor area over the ceiling that applies to how it parks (535 Main St)
-  const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode)?.pct ?? null;
+  const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy)?.pct ?? null;
   const basisSummary = useMemo(() => planBasisSummaryParts({
     basis: displayBasis,
     conditional: metrics?.conditional && !seedViewOn ? metrics.conditional : null,
     contextLabel: contextStateLabel(contextState),
-    capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode) : null,
+    capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy) : null,
     surfaceMaxGsf: maxBuildout && !draftMode ? maxBuildout.max_gsf : null,
     noParkingRequired: noParkingByCode,
   }), [displayBasis, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
@@ -5441,7 +5441,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       stallsEligible: usableSurface,
       feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
       builtGsf: metrics?.totalBuiltSF ?? null,
-      capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode),
+      capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy),
       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
       garageLevelsBelow: garage ? garageLevelCounts(garage.properties).belowGrade : null,
       residentialLevels: over ? Number(over.properties?.residentialLevels) || null : null,
@@ -6144,6 +6144,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const rz = rezoneDrawDistrict && plannerCtx?.rezone?.district === rezoneDrawDistrict ? rezoneChosen : null;
     if (rz || (thV3OnSheet && thV3Summary) || (sfV1OnSheet && sfV1Summary) || units == null || !(units > 0)) return null;
     const ent = maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null } | undefined) ?? null;
+    // the stalls drawn against the market target the plan parks toward, as the KPI strip states them (a multifamily plan is parked)
+    const stalls = stallsAgainstMarketTarget(metrics);
     return apartmentMaxima({
       units, planGsf: metrics?.totalBuiltSF, parkingStrategy: metrics?.parkingStrategy, maxBuildout, countLimits: planLineage?.countLimits,
       caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null, entitlementMaxUnits: ent?.max_units,
@@ -6151,7 +6153,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       zoning: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district',
       targetMaxGsf: metrics?.targetMaxGsf, sizedBy: metrics?.sizedBy,
       // the stalls drawn and the market target the plan parks toward, as the KPI strip states them (a multifamily plan is parked)
-      stallsDrawn: parkingDrawnTotal(parkingCounts(metrics)), marketTarget: metrics?.parkingMarketTarget,
+      stallsDrawn: stalls.drawn, marketTarget: stalls.target, targetHomes: stalls.targetHomes,
     });
   }, [metrics, rezoneDrawDistrict, rezoneChosen, plannerCtx, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, maxBuildout, planLineage?.countLimits,
     zoningCaps, contextOgcFid, mappedAcres, parcel.deeded_acres, parcel.zoning, layoutZoningBase]);
@@ -6204,7 +6206,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     if (apartmentMax?.facts.floorArea) out.push(apartmentMax.facts.floorArea);
     else if (metrics?.totalBuiltSF) {
-      const cap = rz ? null : captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingByCode);
+      const cap = rz ? null : captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingByCode, metrics.sizedBy);
       // no buildout ceiling (lot subdivisions, townhomes): the district's FAR over the land it applies to (17.12.020)
       const caps = zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null;
       const lotArea = sfV1OnSheet && sfV1Summary?.siteAcres && sfV1Summary.lotPct ? sfV1Summary.siteAcres * 43560 * sfV1Summary.lotPct / 100 : null;
@@ -7730,6 +7732,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               stalls={financialsSheet.stalls ?? null}
               garageLevels={'garageLevels' in financialsSheet ? financialsSheet.garageLevels ?? null : null}
               plateNote={financeNote}
+              limitLine={apartmentMax?.facts.units.limit?.text ?? null}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
