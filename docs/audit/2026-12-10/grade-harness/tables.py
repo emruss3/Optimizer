@@ -137,5 +137,11 @@ for p in order:
     if not t: continue
     n=t['nearGroundOff_in']
     out.append(f"| {short(p)} | {t['walls']} | {n.get('med','-')} / {n.get('p95','-')} / {n.get('max','-')} in | {f3(t['stepPlan_in'])} in | {f3(t['stepDrawnLessPlan_in'])} in | {t['faceTriangles']['retaining']:,} / {t['faceTriangles']['plinth']:,} |")
+out.append('\n| Plan | look | ground within 3 ft of a wall over 6 in off the plan | of those, within 5 ft of a defect of the plan the mesh lists in stats.steps | the rest (x, y in m: inches off), worst first |\n|---|---|---|---|---|')
+for p in order:
+  for l in ('review','rendering'):
+    t=R[(p,l)].get('T13_walls')
+    if not t or 'nearListed' not in t: continue
+    out.append(f"| {short(p)} | {'Review' if l=='review' else 'Illustrated'} | {t['nearOver6in']} | {t['nearListed']} | {'; '.join(f'{q[0]}, {q[1]}: {q[2]}' for q in t['nearUnlisted'][:12])} |")
 open(f'{D}/tables.md','w').write('\n'.join(out)+'\n')
 print(len(out),'lines')

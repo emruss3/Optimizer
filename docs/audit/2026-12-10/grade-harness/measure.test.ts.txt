@@ -465,7 +465,12 @@ it('measure ' + plan, () => {
       });
     }
     const gs = (model as any).groundStats?.triangles ?? {};
-    R.T13_walls = { walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN),
+    // the points over 6 in that lie within 5 ft of a place the mesh lists in stats.steps as a defect of the plan (a step
+    // on no line, a step a hair off its line), and those that do not
+    const defects = (((model as any).groundStats?.mesh?.steps ?? []) as Array<{ between: string[]; at?: number[][] }>).filter(s => s.between[0] === 'plan').flatMap(s => s.at ?? []);
+    const listedAt = (q: number[]) => defects.some(a => Math.hypot(a[0]! - q[0]!, a[1]! - q[1]!) < 1.5);
+    const nearListed = nearWorst.filter(listedAt).length, nearUnlisted = nearWorst.filter(q => !listedAt(q)).sort((a, b) => b[2]! - a[2]!).slice(0, 40);
+    R.T13_walls = { nearListed, nearUnlisted, planDefectsListed: defects.length, walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN),
       nearOver6in: nearWorst.length, nearWorst: nearWorst.sort((a, b) => b[2]! - a[2]!).slice(0, 40), nearAll: nearWorst.slice(0, 400), stepPlan_in: stats(wallPlan, IN), stepDrawnLessPlan_in: stats(wallOff, IN),
       faceTriangles: { retaining: Object.entries(gs).filter(([k]) => k.startsWith('retaining|')).reduce((t, [, v]) => t + (v as number), 0), plinth: Object.entries(gs).filter(([k]) => k.startsWith('plinth|')).reduce((t, [, v]) => t + (v as number), 0) } };
   }
