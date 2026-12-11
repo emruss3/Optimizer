@@ -86,7 +86,8 @@ const KpiStrip: React.FC<{
   /** the rental design is being priced: its yield on cost is on the way */
   pricing?: boolean;
   pricingStatus?: string | null;
-  demonstratedFit?: { units: number; total: number } | null;
+  /** The plan's home count, the same number as Units. `gap` names a plate shortfall and is not a second count. */
+  demonstratedFit?: { homes: number; gap: string | null } | null;
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -225,7 +226,11 @@ const KpiStrip: React.FC<{
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 min-w-0 max-w-full">
       <Stat label="Units" value={`${metrics.totalUnits ?? 0}`} />
       {metrics.totalBuiltSF > 0 && <Stat label="Gross SF" value={Math.round(metrics.totalBuiltSF).toLocaleString()} />}
-      {demonstratedFit && <span title="Concept room geometry with repeated typical floors. Not an approved schedule."><Stat label="Concept fit" value={`${demonstratedFit.units} / ${demonstratedFit.total}`} /></span>}
+      {demonstratedFit && (
+        <span data-testid="concept-fit" data-homes={demonstratedFit.homes} title={demonstratedFit.gap ?? 'Concept room geometry with repeated typical floors. Not an approved schedule.'}>
+          <Stat label="Concept fit" value={`${demonstratedFit.homes}`} />
+        </span>
+      )}
       {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
       {/* FAR/Coverage/Open at exactly 0 mean "not reported by this engine"
           (the seed payload carries none and the client never re-measures) —

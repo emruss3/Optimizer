@@ -60,6 +60,8 @@ export const FinancialsV5: React.FC<{
   gsf?: number | null;
   stories?: number | null;
   stalls?: number | null;
+  /** The plan's home count and why the plates draw fewer. Appended to the Excel units note; the unit count is not lowered. */
+  plateNote?: string | null;
   planLine?: string | null;
   feasibility?: PlanFeasibility;
   planKey?: string | null;
@@ -78,7 +80,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, plateNote = null, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -99,7 +101,7 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres]);
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
   const values = useMemo(() => ctl.selected?.cases[current] ?? (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides, ctl.selected]);

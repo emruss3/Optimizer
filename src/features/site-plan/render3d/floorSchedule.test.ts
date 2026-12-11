@@ -21,7 +21,7 @@ import type { DrawingScene } from '../scene/types';
 import type { Element } from '../../../engine/types';
 import { ringIn3857 } from '../ui/parcelRing';
 import { apartmentFitTakeoff } from './apartmentFitTakeoff';
-import { engineFloorCounts, floorScheduleCheck, FLOOR_SCHEDULE_TOLERANCE_HOMES, type EngineFloorCount } from './floorSchedule';
+import { engineFloorCounts, floorScheduleCheck, homeCountReading, FLOOR_SCHEDULE_TOLERANCE_HOMES, type EngineFloorCount } from './floorSchedule';
 
 type StoredPlan = { plan: unknown; parcelGeometry: unknown };
 /** The stored engine answer the way the workspace draws it: the plan's elements, then the drawing scene. */
@@ -129,6 +129,28 @@ describe.each(cases)('homes per floor, engine against floor plate: $name', c => 
 });
 
 describe('what the comparison reports', () => {
+  it('states the plan\'s count and names the rooms that take the rest (1023 21st)', () => {
+    const reading = homeCountReading(check(cases[0]!), 310);
+    expect(reading.homes).toBe(310);
+    expect(reading.drawn).toBe(299);
+    expect(reading.agrees).toBe(false);
+    expect(reading.sentence).toBe('310 homes. The plates draw 299. The ground floor gives 11 homes to its rooms: 2 Storage / mechanical (below grade), 1 Lobby / leasing office and 8 Resident amenity. The count stays at 310.');
+    // a higher plan count is kept; the plates' 299 is not the count
+    const higher = homeCountReading(check(cases[0]!), 349);
+    expect(higher.homes).toBe(349);
+    expect(higher.sentence.startsWith('349 homes. The plates draw 299.')).toBe(true);
+    expect(higher.sentence).toContain('The buildings schedule 310.');
+    expect(higher.sentence.endsWith('The count stays at 349.')).toBe(true);
+    expect(homeCountReading(check(cases[1]!), 101).homes).toBe(101);
+    expect(homeCountReading(check(cases[2]!), 32).homes).toBe(32);
+  });
+
+  it('states just the count when every floor is within one home', () => {
+    expect(homeCountReading({
+      floors: [], buildings: [], types: [], scheduled: 12, drawn: 12, short: 0, floorsPast: [], agrees: true,
+    }, 12)).toEqual({ homes: 12, drawn: 12, short: 0, agrees: true, sentence: '12 homes' });
+  });
+
   it('names the ground-floor rooms that take homes, and how many', () => {
     expect(check(cases[0]!).buildings[0]!.groundRooms).toEqual({ 'Storage / mechanical (below grade)': 2, 'Lobby / leasing office': 1, 'Resident amenity': 8 });
     expect(check(cases[1]!).buildings.map(b => b.groundRooms)).toEqual([{ 'Leasing office': 1, 'Resident amenity': 3 }, {}]);

@@ -77,6 +77,9 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
       .toBe('293 units from the plan, mix sized by the engine from the local rent comps. Limited by the legal unit cap. The legal unit cap costs 12 homes.');
     expect(buildBasis({ fin, src: VANTAGE_SOURCES, drawnUnits: 272 }).programNote)
       .toBe('The plan draws 272 units; the proforma finances 293. Limited by the legal unit cap. The legal unit cap costs 12 homes.');
+    const noted = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 293, plateNote: '293 homes. The plates draw 280. The count stays at 293.' });
+    expect(noted.program.units).toEqual(plain.program.units);
+    expect(noted.programNote).toBe(`${plain.programNote} 293 homes. The plates draw 280. The count stays at 293.`);
     expect(mfCountLimitNote(parseMfCountLimits(recorded.limits)!)).toMatch(/^Limited by building area\. Parking does not limit homes here/);
   });
 });

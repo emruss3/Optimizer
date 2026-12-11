@@ -5,9 +5,9 @@ type Fit = NonNullable<ReturnType<typeof apartmentFitTakeoff>>;
 const unitLabel: Record<string, string> = { studio: 'Studio', '1br': '1 bed', '2br': '2 beds', '3br': '3 beds' };
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 
-export const ApartmentFitLedger: React.FC<{ fit: Fit }> = ({ fit }) => (
+export const ApartmentFitLedger: React.FC<{ fit: Fit; countSaid?: boolean }> = ({ fit, countSaid = false }) => (
   <>
-    {fit.programGap !== 0 && (
+    {!countSaid && fit.programGap !== 0 && (
       <p className="mt-1 text-xs font-medium text-amber-800" data-testid="apartment-fit-program-gap">
         {fit.programGap > 0
           ? `${n(fit.programGap)} scheduled units are not demonstrated by this study.`
