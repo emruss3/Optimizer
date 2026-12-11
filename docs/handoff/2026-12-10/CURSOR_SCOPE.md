@@ -5,6 +5,8 @@ For Cursor, to clean up the open items on the 12-10 audit list. Written from `ma
 `docs/handoff/2026-12-10/HANDOFF.md`, `docs/handoff/2026-12-10/engine/`, the ten reports in `docs/audit/2026-12-10/`,
 and the code under `src/`.
 
+Status column rule: keep the Status column in section 5 current in the same pull request that finishes an item (merged / live-seen / in progress / waiting / not started, and whether verified or inferred).
+
 How this file is laid out. Part 1 is what you need before you start: the rules, what not to touch, the order of work,
 the owner decisions, and one table of every item. Part 2 has one brief per item, grouped by workstream. Each brief says
 what is wrong (with the evidence), where it lives in the code, the fix, what not to do, and what "done" means (the
@@ -376,85 +378,88 @@ raised to the maximum and the pro forma prices what is drawn. Anonymous sign-in:
 ## 5. Every item
 
 One row per item. Items that appear under several IDs are one row, with the other IDs in brackets; close all of them in
-the ledger together. Status is the ledger's, corrected where the ledger is behind `main`. "Engine" means the item needs
-the live database: owner or engine session only.
+the ledger together. Status values: **merged** (PR number); **live-seen** (PR number, date); **in progress** (branch or
+PR); **waiting on owner** (which decision); **waiting on engine**; **waiting on ground mesh**; **not started**. Mark each
+as **verified** or **inferred**. Filled from `docs/SITE_AUDIT_LEDGER.md`, merged PRs on `main`, and open PRs/branches;
+where the ledger lags `main`, git wins. "Engine" means the item needs the live database: owner or engine session only.
+Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 
 | ID | Title | Priority | Effort | Status | Batch |
 |---|---|---|---|---|---|
-| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | Switched on; passing on `8d4fcc1`; ledger to close | 1 |
-| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | Live on the engine; app line not built | 2 (engine parts: Engine) |
-| MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | Not started | 8 |
-| MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | Merged PR #504 (ledger stale); live look | 1 |
-| MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | Not started | 2 |
-| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | Not started | 10 |
-| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | Not started | 6 |
-| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | Not started | 7 |
-| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | Not started | 11 |
-| MF-6 | Exit travel distance not checked | P1 | M | Not started | 32 |
-| MF-7 | Surface lots over-parked | P1 | M | Other session | Engine |
-| MF-9 | Building summary for a developer | P2 | M | Not started | 33 |
-| MF-10 | Legend, plan basis and wording | P2 | S each | Not started | 33 |
-| CAP-2 | Stored plans | P0 | M engine; S to M app | Not started | 38 (engine first) |
-| CAP-3 | Price once per plan | P1 | S | Merged PR #503 (ledger stale); live check | 1 |
-| CAP-4 | Fewer engine calls per parcel open | P1 | M | Not started | 3, 4, 38 |
-| CAP-5 | Load test and a load view | P1 | S to M | Not started | 37 |
-| CAP-6 | One job queue for long work | P1 | L | Not started | 38 (engine first) |
-| CAP-7 | Research off the production database | P1 | M | Owner decision | Engine |
-| CAP-8 | Database size | P0 | Minutes | Owner; still the Small size | Owner |
-| SPD-3 | Page freezes while the 3D model builds (stage A) | P0 | M | Not started | 25 |
-| SPD-4 | Instanced homes | P0 | S | Merged PR #503 (ledger stale); live measure | 1 |
-| SPD-5 (NUM-11, GP-8) | Grading computed twice from two data objects | P1 | S to M | Not started | 24, then 39 |
-| SPD-6 | Wall scan is two thirds of grading | P1 | M | Not started; Blocked (`terrain.ts`) | 39 |
-| SPD-9 | Entry-walk search takes most of 10 s at 451 Ponder | P1 | S to M | Not started | 23 |
-| SPD-10 | 3.5 MB first bundle; far trees a third of triangles | P2 | M | Not started | 35 |
-| NUM-1 | Drawn, fitted and priced home counts differ | P0 | M | Engine side merged (inert); app waits on MAX-3 | 9 |
-| NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | Not started | 12 |
-| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | Not started | 36 |
-| NUM-9 | Five parking counts on one page | P2 | M | Not started | 20 |
-| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | Not started | 14 |
-| NUM-12 | Tie-out tests | P1 | M | Not started | 5 |
-| LIVE-1 | Fallback plan shown, priced and exported | P0 | S | Merged PR #504 (ledger stale); one part left | 1, 17 |
-| LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | Other session | Engine |
-| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | Engine built, off; app not built | 19 |
-| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | Engine built, off; app not built | 18 |
-| LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | Not started | 16 |
-| LIVE-7 | No land price returned | P1 | M | Owner decision | Engine |
-| LIVE-8 | One house, three distances to the street | P1 | S to M | Not started | 21 |
-| LIVE-9 | "Queued" bar with no outcome | P1 | S | Merged PR #504 (ledger stale); live check | 1 |
-| LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | Not started | 21 |
-| GRD-5 | Aprons and front walks climbing from the door | P0 | S | Merged PR #501 (partly); Blocked (step 7) | 39 |
-| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | Not started | 22 (wiring 39) |
-| GRD-8 | Apartment entries with no walk | P1 | M | Not started | 23 |
-| GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | Merged PR #503 (ledger stale); live look | 1 |
-| GRD-10 | Driveways over 12% in the plan | P1 | M | Open; plan part Blocked; owner decision | 14, 39 |
-| GRD-11 | Sidewalks at ramp grade | P1 | S to M | Owner decision | 39 |
-| GRD-12 (3D-6) | Site drive not meeting the street | P1 | M | Not started; Blocked (step 8) | 39 |
-| GRD-13 | Retaining wall pieces between houses | P2 | M | Not started; Blocked (`terrain.ts`) | 39 |
-| GRD-14 | Duplicate sheets | P2 | S | Not started; Blocked (step 9) | 39 |
-| GP-3 | Disturbed area larger than the site | P2 | S | Not started | 14 |
-| GP-5 (3D-8) | Floors below existing ground, cuts to 6 ft, no walls | P1 | S report; M to L plan | Not started; plan half Blocked | 14, 39 |
-| GP-6 | No earthwork cost on the Grading tab without walls | P2 | S | Not started | 14 |
-| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | Not started | 15 |
-| 3D-1 | Frontage drawn twice | P0 | M | Not started; Blocked (step 8) | 39 |
-| 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | Not started; part Blocked | 22, 39 |
-| 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | Not started | 21 |
-| SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | Not started; owner decision | 31 |
-| SF-5 | Auto mix ignores price | P1 | M | Investigating; engine built, off | 30 |
-| SF-8 | Fill all lots with a mix | P1 | M to L | Not started | 27 |
-| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | Not started (the patch covers only the states) | 26 |
-| TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | Not started; no ledger row | 26 |
-| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | Not started; no ledger row | 28 |
-| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | Not started; no ledger row | 29 |
-| UI-4 | Too many hedges; internal tags on show | P2 | M | Not started; no ledger row | 34 |
-| Look | The rendered look's materials | Unranked | S to M | Merged PR #499 (partly); materials to do | 34 |
-| PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | No ledger row | 13 |
-| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | New; not in the ledger | 26 |
-| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | New; not in the ledger | 17 |
-| NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | New; not in the ledger | 3 |
+| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | waiting on owner (decision 10: required check; raise 488278 floor); homes floor reopened on timeouts — verified (ledger + #517/#509) | 1 |
+| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | live-seen (#518 app + engine via #509/#512; 2026-12-10 engine, 2026-12-11 app line on 553602) — verified (git + ledger live look; ledger Built branch stale) | 2 (engine parts: Engine) |
+| MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | live-seen (#537, 2026-12-11); plates still short — waiting on engine (MF-2/MAX-6) — verified (ledger) | 8 |
+| MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
+| MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | merged (#518); Martingale live look not recorded — verified (git; ledger Built branch gone) | 2 |
+| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; rework call waiting on engine — verified (ledger) | 10 |
+| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors) — verified (ledger) | 6 |
+| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); waiting on engine (per-floor schedule) — verified (ledger) | 7 |
+| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); waiting on engine (per-arm count) — verified (ledger) | 11 |
+| MF-6 | Exit travel distance not checked | P1 | M | not started; waiting on owner (decision 12: exit travel limit) before/with work — verified (ledger + decisions) | 32 |
+| MF-7 | Surface lots over-parked | P1 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
+| MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger) | 33 |
+| MF-10 | Legend, plan basis and wording | P2 | S each | not started — verified (ledger) | 33 |
+| CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
+| CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger) | 1 |
+| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5); waiting on engine (step 6) — verified (ledger) | 3, 4, 38 |
+| CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger) | 37 |
+| CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
+| CAP-7 | Research off the production database | P1 | M | waiting on owner (decision 6: research off production) — verified (ledger) | Engine |
+| CAP-8 | Database size | P0 | Minutes | waiting on owner (decision 5: database size) — verified (ledger) | Owner |
+| SPD-3 | Page freezes while the 3D model builds (stage A) | P0 | M | not started (stage A); stage B waiting on ground mesh (step 10) — verified (ledger + section 2) | 25 |
+| SPD-4 | Instanced homes | P0 | S | live-seen (#503, 2026-12-10) — verified (ledger Done) | 1 |
+| SPD-5 (NUM-11, GP-8) | Grading computed twice from two data objects | P1 | S to M | not started; 3D handoff waiting on ground mesh — verified (ledger) | 24, then 39 |
+| SPD-6 | Wall scan is two thirds of grading | P1 | M | waiting on ground mesh (`terrain.ts`) — verified (ledger + section 2) | 39 |
+| SPD-9 | Entry-walk search takes most of 10 s at 451 Ponder | P1 | S to M | not started — verified (ledger) | 23 |
+| SPD-10 | 3.5 MB first bundle; far trees a third of triangles | P2 | M | not started — verified (ledger) | 35 |
+| NUM-1 | Drawn, fitted and priced home counts differ | P0 | M | in progress (branch `cursor/price-drawn-homes-03da`, no PR yet); engine side inert on main — verified (branch + ledger) | 9 |
+| NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done) | 12 |
+| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger) | 36 |
+| NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); garage pricing closed by #547 — verified (ledger + git) | 20 |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app, waiting on engine (stormwater fee) — verified (ledger) | 14 |
+| NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
+| LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
+| LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
+| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | merged (#519 app); waiting on owner (decision 8: turn on `sale_price_by_product`) — verified (git; ledger Built branch stale) | 19 |
+| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | merged (#547 garage cost); GP-2 basement on Grading tab not started — verified (git #547; ledger GP-2 Investigating) | 18 |
+| LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | live-seen utilities with NUM-6 (#522, 2026-12-10); Batch 16 rest not started — verified (ledger) | 16 |
+| LIVE-7 | No land price returned | P1 | M | waiting on owner (decision 13: land price) — verified (ledger) | Engine |
+| LIVE-8 | One house, three distances to the street | P1 | S to M | not started — verified (ledger) | 21 |
+| LIVE-9 | "Queued" bar with no outcome | P1 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
+| LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | not started — verified (ledger) | 21 |
+| GRD-5 | Aprons and front walks climbing from the door | P0 | S | merged (#501 partly); waiting on ground mesh (remaining) — verified (ledger) | 39 |
+| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | not started; engine half waiting on engine / owner decision 4 — verified (ledger) | 22 (wiring 39) |
+| GRD-8 | Apartment entries with no walk | P1 | M | not started — verified (ledger) | 23 |
+| GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | live-seen (#503, 2026-12-10) — verified (ledger Done) | 1 |
+| GRD-10 | Driveways over 12% in the plan | P1 | M | live-seen screen (#525, 2026-12-11); plan half waiting on ground mesh; walk level waiting on owner (decision 2) — verified (ledger) | 14, 39 |
+| GRD-11 | Sidewalks at ramp grade | P1 | S to M | waiting on owner (decision 1: sidewalk grade rule) — verified (ledger) | 39 |
+| GRD-12 (3D-6) | Site drive not meeting the street | P1 | M | waiting on ground mesh (step 8) — verified (ledger + section 2) | 39 |
+| GRD-13 | Retaining wall pieces between houses | P2 | M | waiting on ground mesh (`terrain.ts`) — verified (ledger + section 2) | 39 |
+| GRD-14 | Duplicate sheets | P2 | S | waiting on ground mesh (step 9) — verified (ledger + section 2) | 39 |
+| GP-3 | Disturbed area larger than the site | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done) | 14 |
+| GP-5 (3D-8) | Floors below existing ground, cuts to 6 ft, no walls | P1 | S report; M to L plan | live-seen report (#525, 2026-12-11); plan half waiting on ground mesh — verified (ledger) | 14, 39 |
+| GP-6 | No earthwork cost on the Grading tab without walls | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done) | 14 |
+| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | not started — verified (ledger) | 15 |
+| 3D-1 | Frontage drawn twice | P0 | M | waiting on ground mesh (step 8) — verified (section 2 + ledger) | 39 |
+| 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | not started; part waiting on ground mesh — verified (ledger) | 22, 39 |
+| 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | not started — verified (ledger) | 21 |
+| SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger) | 31 |
+| SF-5 | Auto mix ignores price | P1 | M | waiting on owner (decision 8: sale comps on); investigating with LIVE-3 — verified (ledger) | 30 |
+| SF-8 | Fill all lots with a mix | P1 | M to L | not started — verified (ledger) | 27 |
+| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | not started; stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
+| TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table) | 26 |
+| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | not started — inferred (no ledger row) | 28 |
+| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table) | 29 |
+| UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row) | 34 |
+| Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger) | 34 |
+| PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger) | 13 |
+| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | not started — inferred (no ledger row) | 26 |
+| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, 2026-12-11 as LIVE-11); waiting on engine (access reading) — verified (ledger LIVE-11) | 17 |
+| NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | live-seen (#524, 2026-12-11 as LIVE-12 / CAP-4 step 1) — verified (ledger) | 3 |
 
 70 items. Also checked in batch 1, with no brief of their own: SF-1, SF-2, SF-3, NUM-2, NUM-3, NUM-4, NUM-5, NUM-7,
-3D-2 and SPD-2 (merged, not yet seen on live). Not for Cursor: GRD-1 stage B, GP-9, SPD-7, SPD-8, TH-3, PROC-1, MF-8,
-UI-3, LIVE-6, SF-6, SF-7, SF-9, SF-10 (section 2).
+3D-2 and SPD-2 (live-seen 2026-12-10 per ledger). Not for Cursor: GRD-1 stage B, GP-9, SPD-7, SPD-8, TH-3, PROC-1, MF-8,
+UI-3, LIVE-6, SF-6, SF-7, SF-9, SF-10 (section 2; several of these are now on main — see ledger).
 
 ---
 
