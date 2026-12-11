@@ -26,7 +26,7 @@ describe('typecheck gate comparison', () => {
 
   it('does not count a moved error as new', () => {
     const moved = BASE.replace('(10,5)', '(250,9)').replace('(7,3)', '(1,1)');
-    expect(compare(counts(BASE), counts(moved))).toEqual({ added: [], fixed: [] });
+    expect(compare(counts(BASE), counts(moved))).toEqual({ added: [], fixed: [], reworded: [] });
   });
 
   it('passes and reports an error that was fixed', () => {
@@ -77,5 +77,20 @@ describe('typecheck gate parsing', () => {
     const c = counts(BASE + '\n' + BASE);
     expect(parseBaseline(formatBaseline(c))).toEqual(c);
     expect(() => parseBaseline('not a baseline line\n')).toThrow();
+  });
+
+  it('pairs a reworded message of a known error (same file and code) instead of failing', () => {
+    const reworded = BASE.replace("type 'number'.", "type 'number | bigint'.");
+    const { added, fixed, reworded: rw } = compare(counts(BASE), counts(reworded));
+    expect(added).toEqual([]);
+    expect(fixed).toEqual([]);
+    expect(rw).toHaveLength(1);
+    expect(rw[0].was).toContain("type 'number'.");
+  });
+
+  it('still fails when a file gains a second error of that code, even if worded differently', () => {
+    const more = BASE + "\nsrc/a.ts(99,1): error TS2322: Type 'boolean' is not assignable to type 'string'.";
+    const { added } = compare(counts(BASE), counts(more));
+    expect(added).toHaveLength(1);
   });
 });

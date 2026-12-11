@@ -12,6 +12,12 @@
 // comparison is a multiset, so a second copy of an error already in the
 // baseline still counts as new.
 //
+// tsc prints long types shortened ("... 26 more ..."), so when an unrelated type
+// gains a field, an existing error's message changes word for word. After the
+// exact match, an unmatched new error and an unmatched baseline error with the
+// same file and code are paired as one error reworded, not as new plus fixed.
+// The count of errors per file and code can therefore never rise unnoticed.
+//
 // Usage:
 //   node scripts/typecheck-gate.mjs            compare with the baseline
 //   node scripts/typecheck-gate.mjs --update   rewrite the baseline
@@ -80,8 +86,22 @@ export function compare(baseline, current) {
     const gone = n - (current.get(key) ?? 0);
     if (gone > 0) fixed.push({ key, count: gone });
   }
+  // pair what is left by file + code: the same error, reworded by tsc
+  const fileCode = (key) => key.split(SEP).slice(0, 2).join(SEP);
+  const reworded = [];
+  for (const a of added) {
+    for (const f of fixed) {
+      if (a.count === 0) break;
+      if (f.count === 0 || fileCode(f.key) !== fileCode(a.key)) continue;
+      const n = Math.min(a.count, f.count);
+      reworded.push({ key: a.key, was: f.key, count: n });
+      a.count -= n;
+      f.count -= n;
+    }
+  }
+  const left = (list) => list.filter((e) => e.count > 0);
   const byKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-  return { added: added.sort(byKey), fixed: fixed.sort(byKey) };
+  return { added: left(added).sort(byKey), fixed: left(fixed).sort(byKey), reworded: reworded.sort(byKey) };
 }
 
 // Baseline file: one line per distinct error, `count<TAB>file<TAB>code<TAB>message`,
@@ -150,7 +170,11 @@ function main(argv) {
     return 1;
   }
   const baseline = parseBaseline(readFileSync(BASELINE, 'utf8'));
-  const { added, fixed } = compare(baseline, current);
+  const { added, fixed, reworded } = compare(baseline, current);
+  if (reworded.length) {
+    console.log(`\nSame errors, reworded by tsc (${sum(reworded)}); run --update when convenient:`);
+    for (const e of reworded) console.log(describe(e));
+  }
 
   if (fixed.length) {
     console.log(`\nFixed since the baseline (${sum(fixed)}):`);
