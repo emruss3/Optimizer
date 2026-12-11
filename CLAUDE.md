@@ -10,8 +10,10 @@ Owner, 2026-12-10: "The goal is to max out units on the site." ... "Save that in
 - When two numbers for one plan disagree (drawn, fitted, priced), fix the lower one upward: make the plan draw and fit the
   maximum, then price what is drawn. Do not tie numbers out by accepting the lower count.
 - A preference never caps homes. Only what the code or the physical site requires may limit the count: zoning and
-  the legal unit cap, required parking (not a market parking target where the code requires none), fire and building
-  code, floor plates that really fit, grading that can be built.
+  the legal unit cap, required parking, fire and building code, floor plates that really fit, grading that can be built.
+- Multifamily plans are parked, even where the code requires no parking (owner, 2026-12-11: "For multifamily, the
+  reality is that you need parking."). Where parking limits the homes, say so, how many homes it costs, and what a
+  garage would allow.
 - When something does limit the count, say what it is and how many homes it costs.
 
 ## Work goes to live, and is checked on live

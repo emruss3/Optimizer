@@ -42,6 +42,9 @@ import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 let TreeKit: typeof EzTree | null = null;
 let treeKitLoad: Promise<boolean> | null = null;
 /** Whether the tree grower is here; until it is, a model is planted with the lobed crowns. */
+/** Curbs along the streets the scene infers between parcels; off until those streets are clipped to mapped streets. */
+export const INFERRED_STREET_CURBS = false;
+
 export const treeKitLoaded = (): boolean => !!TreeKit;
 /** Fetch the tree grower once; resolves false (lobed crowns) if it cannot be fetched. */
 export function loadTreeKit(): Promise<boolean> {
@@ -1360,7 +1363,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // (a stretch of the street's edge under the parcel's lawn or a neighbour's, which are drawn over it, is no edge of the
   // street as drawn: at 1023 21st Ave N a street laid between parcels runs under the parcel, and a curb along it stood
   // in the lawn, 70 in off the plan)
-  const gapCurbs = meshed && inferredStreets.length ? inferredStreetCurbs(data, inferredStreets, frontage?.inferredRoadMasks ?? [],
+  // Off until the planner gets the mapped street lines (engine change B, docs/handoff/2026-12-11/engine/eng-street-lines):
+  // a gap between parcels is not always a street (at 1011 21st Ave N it is a rail corridor on a 20 ft embankment), and a
+  // curb along it makes it read as one. The streets themselves are clipped to a mapped right-of-way with that change.
+  const gapCurbs = INFERRED_STREET_CURBS && meshed && inferredStreets.length ? inferredStreetCurbs(data, inferredStreets, frontage?.inferredRoadMasks ?? [],
     [...data.lawn.map(l => l.polygon), ...(opts.noContext ? [] : data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon))]) : [];
   // The mapped public streets are the plan's ground too (ground mesh step 8): carriageway, walks and verges are regions of
   // the mesh at the plan's heights, and each carriageway's curb is a line of it, open where a drive, another street or

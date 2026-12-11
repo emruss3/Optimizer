@@ -10,7 +10,7 @@ import { buildMassingData, type MassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
 import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
 import type { ParcelTopo } from '../api/parcelTopo';
-import { buildSiteModel } from './siteScene';
+import { buildSiteModel, INFERRED_STREET_CURBS } from './siteScene';
 
 beforeAll(() => {
   const image = (w = 1, h = 1) => ({ width: w, height: h, data: new Uint8ClampedArray(Math.max(1, w * h) * 4) });
@@ -43,7 +43,7 @@ const streetCurbs = (data: MassingData) => buildSiteModel(data, { keepParts: tru
   .parts.filter(p => /^streets:gap-/.test(p.owner) && /:curb$/.test(p.owner));
 
 describe('the curb of a street laid between parcels on the single ground mesh', () => {
-  it('is drawn where the street\'s edge meets ground', () => {
+  it.skipIf(!INFERRED_STREET_CURBS)('is drawn where the street\'s edge meets ground', () => {
     expect(streetCurbs(plan(false)).length).toBeGreaterThan(0);
   });
   it('is not drawn round an edge inferredStreetCurbs left open, even where it left no stretch at all', () => {

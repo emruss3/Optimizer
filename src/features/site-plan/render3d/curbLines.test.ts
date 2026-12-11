@@ -20,7 +20,7 @@ import { CURB_BACK_M, curbJoins, curbLength, curbStrip, GUTTER_M, planCurbLines 
 import { buildGroundMesh, type GroundRegion } from './groundMesh';
 import { openTopEdges } from './groundMeshEdges';
 import polygonClipping from 'polygon-clipping';
-import { buildSiteModel, type SiteModel } from './siteScene';
+import { buildSiteModel, INFERRED_STREET_CURBS, type SiteModel } from './siteScene';
 import { planUtilities, siteTakeoff } from './siteTakeoff';
 import { curbAndGutter, curbSeat } from './streetDetails';
 import { gradeMassingSite } from './terrain';
@@ -402,7 +402,7 @@ describe('a curb on a street laid between parcels, on the single ground mesh', (
   const terrain = { heightAt: hill, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + hill(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
   const data = { ...data0, trees: [], terrain };
 
-  it('is a line of the mesh: its gutter the mesh\'s own ground, and no top of the curb within 1/4 in of the ground under it, where it would flicker', () => {
+  it.skipIf(!INFERRED_STREET_CURBS)('is a line of the mesh: its gutter the mesh\'s own ground, and no top of the curb within 1/4 in of the ground under it, where it would flicker', () => {
     const model = buildSiteModel(data, { keepParts: true, light: true });
     try {
       const mesh = model.groundMesh!.mesh;
