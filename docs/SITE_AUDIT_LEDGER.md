@@ -11,7 +11,7 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, 10:48 PM CT (NUM-6 and GP-4 seen on live, build `f315b94`). Before that: 2026-12-10, 11:35 PM CT (MF-1 live look rebased onto `0b46a395`: 553602 Concept fit 305/349, 659461 Concept fit 111/117, building stack floors not on screen). Before that: 2026-12-10, 10:55 PM CST (Batch 1 live looks, rebased onto `2c6e4acb`). Kept main's rows from #522, #525, #526, #527 and #529 (NUM-6, GP-3/4/5/6, NUM-10, GRD-10, MF-1, MF-4, ground mesh step 6, and the live looks on SF-6, MF-8, LIVE-6, LIVE-11). Screenshots in the project agent store at `media/live-looks-2026-12-10/`. Unmerged work is saved in `docs/handoff/2026-12-10/`.
+Last updated: 2026-12-11, 12:15 AM CT (NUM-6 and GP-4 seen on live at 10:48 PM CT, build `f315b94`, rebased onto `1fa5c426`). Before that: 2026-12-10, 11:35 PM CT (MF-1 live look rebased onto `0b46a395`: 553602 Concept fit 305/349, 659461 Concept fit 111/117, building stack floors not on screen). Before that: 2026-12-10, 10:55 PM CST (Batch 1 live looks, rebased onto `2c6e4acb`). Kept main's rows from #522, #525, #526, #527 and #529 (NUM-6, GP-3/4/5/6, NUM-10, GRD-10, MF-1, MF-4, ground mesh step 6, and the live looks on SF-6, MF-8, LIVE-6, LIVE-11). Screenshots in the project agent store at `media/live-looks-2026-12-10/`. Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
