@@ -36,11 +36,12 @@ export function planTakeoff(data: MassingData, grade: Grade | null | undefined, 
   // is a defect the Grading view reports, not a quantity to buy (site audit 12-10, GP-3: 1023 21st Ave N priced 202,554
   // sq ft on a 125,453 sq ft site)
   const disturbed = earth ? disturbedForPricing(earth) : null;
-  const disturbedSf = disturbed ? disturbed.permitSf : null;
   // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
   // the plan's pools (an apartment plan's pool allowance)
   const pools = new Set(buildings.flatMap(b => (b.pool?.status === 'included' ? [b.pool.id] : []))).size;
-  const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbed.plantedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools } : siteQ;
+  const site = siteQ && disturbed
+    ? { ...siteQ, disturbed_sf: disturbed.permitSf, ...plantingTakeoff(siteQ, disturbed.plantedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools }
+    : siteQ;
   const quantities: PlanTakeoff | null = walls.face_sf > 0 || moved > 0 || site
     ? { face_sf: walls.face_sf, length_ft: walls.length_ft,
         ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) }
