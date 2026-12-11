@@ -12,7 +12,7 @@ import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
 import { saleBudget, saleDesignRows, modeledSaleBasis, salePlanBasis, salePlanTotals, salePriceSourceFlag, salePublicationBlock, saleStressCases, tooFewProductSales } from './forSalePresentation';
 import type { LandTerms } from './supportedLand';
-import { forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { forSaleLand, runForSale, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, activeSaleEvidence, type AppliedSaleEvidence, type SaleCompSet } from './SaleComps';
 import { exportForSaleWorkbook } from './exportWorkbook';
@@ -70,7 +70,7 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
     { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: 0, source: 'Seller ask or design-supported estimate unless manually locked', ref: 'Rolling monthly model' },
     { key: 'target_margin_on_cost', label: 'Target profit on cost', group: 'Cost', unit: 'pct', value: val('fin_res', 'target_margin_on_cost', 0.10), source: A('fin_res', 'target_margin_on_cost') ? note('fin_res', 'target_margin_on_cost') : 'Editable starting hurdle of 10%', ref: 'Profit divided by total cost before selling costs' },
     r('closing_pct', 'Closing costs (recordation)', 'Cost', 'pct', 'fin_mf', 'closing_pct', 0.0037),
-    { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? 'Priced per lot, not from a takeoff' : 'The plan\'s site takeoff, priced from the cost library', ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
+    { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? SITEWORK_ALLOWANCE : SITEWORK_TAKEOFF, ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
     { key: 'city_fees', label: 'Permits, capacity and taps', group: 'Cost', unit: 'usd', value: fin.uses?.city_fees ?? 0, source: 'Metro fee schedule priced on the plan', ref: 'cost.fee_schedule · fn_dev_fees' },
     r('vertical_psf', 'Vertical cost', 'Cost', 'psf', hp, 'vertical_psf', 176),
     ...(homes === 1 ? [
