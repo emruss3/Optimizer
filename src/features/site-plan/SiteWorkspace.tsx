@@ -69,6 +69,7 @@ import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
 import { CommercialCapacityCard } from './ui/CommercialCapacityCard';
 import { fetchPlanPattern, type PlanPattern } from './api/planPattern';
+import { onSessionChange } from '../../lib/authSession';
 import { mfPlanDrawn } from './api/mfPlanDrawn';
 import { PlanPatternPanel } from './ui/PlanPatternPanel';
 import { generateSfSitePlan, sfPlanToElements, isSfPlanElement, isDetachedSfPlanElement } from './api/generateSfPlan';
@@ -818,6 +819,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     plans: savedPlans,
     isLoading: savedPlansLoading,
     error: savedPlansError,
+    needsSignIn: savedPlansNeedSignIn,
     save: savePlanToDb,
     remove: deletePlanFromDb,
     setFavorite: togglePlanFavorite,
@@ -3500,6 +3502,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setThV3Summary(null);
     setThV3Error(null);
     return () => { cancelled = true; };
+  }, [contextOgcFid]);
+
+  // The plan pattern is not asked for with nobody signed in (the live function answers a visitor 401), so a visitor
+  // who signs in on an open parcel gets it then.
+  useEffect(() => {
+    if (contextOgcFid == null) return undefined;
+    let cancelled = false;
+    const stop = onSessionChange(signedIn => {
+      if (signedIn) fetchPlanPattern(contextOgcFid).then(pp => { if (!cancelled && pp) setPlanPattern(pp); });
+    });
+    return () => { cancelled = true; stop(); };
   }, [contextOgcFid]);
 
   useEffect(() => {
@@ -7028,6 +7041,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             savedPlans={savedPlans}
             savedPlansLoading={savedPlansLoading}
             savedPlansError={savedPlansError}
+            savedPlansNeedSignIn={savedPlansNeedSignIn}
+            signIn={savedPlansNeedSignIn ? <AuthChip /> : undefined}
             onSavePlan={handleSavePlan}
             onLoadPlan={handleLoadPlan}
             onDeletePlan={deletePlanFromDb}

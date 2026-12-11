@@ -139,13 +139,24 @@ serves the committed real responses. The pixels show genuine solver output
 rendered by the genuine client; only the transport is synthetic. Table
 reads return `[]`; auth returns no session.
 
+**Signed in (2026-12-10).** The app makes no member-only read without a
+session: saved plans (`site_plans`), the options list
+(`fn_list_mf_candidates`) and the plan pattern (`fn_plan_pattern`) each
+answered a signed-out visitor 401 on the live site, on every parcel open. The
+fixtures are a member's answers, so the gate runs the battery with
+`SIGNED_IN=1`: it stores a mock session in the browser before the app loads
+(the mock answers `/auth/v1/user` for its token). Without it the battery
+opens the app as a visitor: the same plans draw, the plan-pattern panel is
+absent, and every `requirePlanPattern` expectation fails. `SIGNED_IN=1` is
+for the fixture store only; a live backend would refuse the mock token.
+
 ## Run locally
 
 1. `node scripts/visual-battery/mock-supabase.mjs &` (defaults to the
    committed fixtures; `MOCK_STORE=...` to point elsewhere)
 2. `.env.local`: `VITE_SUPABASE_URL=http://localhost:54321`, any anon key.
 3. `npx vite --port 5199 &`
-4. `ASSERT=1 node scripts/visual-battery/battery.mjs`
+4. `ASSERT=1 SIGNED_IN=1 node scripts/visual-battery/battery.mjs`
    (`CHROMIUM_PATH=/opt/pw-browsers/chromium` in the agent sandbox;
    `SHOTS_DIR=...` to redirect output; `ONE_PARCEL=1` for the first parcel
    only, `ONLY_FID=<ogc_fid>` for one named parcel — iterating on a new

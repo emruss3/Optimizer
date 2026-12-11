@@ -1,4 +1,5 @@
 import { supabase } from '../../../lib/supabase';
+import { hasSession } from '../../../lib/authSession';
 
 /**
  * Plan-organization layer (fn_plan_pattern): HOW this parcel should be
@@ -78,8 +79,14 @@ export function patternLabel(key: string | null | undefined): string {
 
 const cache = new Map<string, Promise<PlanPattern | null>>();
 
+/**
+ * With nobody signed in the function is not called: on the live site it answers a visitor 401 (audit 12-10, twice per
+ * parcel open). The answer is then null and is not kept, so a visitor who signs in gets the pattern on the next ask.
+ * A plan is still drawn without it: the by-right route reads the parcel's own zoning.
+ */
 export async function fetchPlanPattern(ogcFid: number, typology = 'multifamily'): Promise<PlanPattern | null> {
   if (!supabase || !ogcFid) return null;
+  if (!(await hasSession())) return null;
   const key = `${ogcFid}:${typology}`;
   const hit = cache.get(key);
   if (hit) return hit;

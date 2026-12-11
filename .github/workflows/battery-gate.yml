@@ -53,8 +53,10 @@ jobs:
         run: |
           npx vite --port 5199 --strictPort &
           npx wait-on -t 60000 http://localhost:5199
+      # SIGNED_IN=1: the app asks for no member-only read without a session (saved plans, the options list,
+      # fn_plan_pattern), and the fixtures are a member's answers, so the gate opens the app signed in.
       - name: Run battery (ASSERT mode)
-        run: ASSERT=1 SHOTS_DIR=battery-out node scripts/visual-battery/battery.mjs
+        run: ASSERT=1 SIGNED_IN=1 SHOTS_DIR=battery-out node scripts/visual-battery/battery.mjs
       - name: Upload screenshots + results
         if: always()
         uses: actions/upload-artifact@v4

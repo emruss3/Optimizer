@@ -19,6 +19,7 @@ import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
 import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { supabase } from '../../../lib/supabase';
+import { hasSession } from '../../../lib/authSession';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
@@ -2101,6 +2102,7 @@ export async function enrichCandidatesWithMoney(
   ogcFid: number,
   candidates: MfCandidate[]
 ): Promise<MfCandidate[]> {
+  if (!(await hasSession())) return candidates;
   return Promise.all(
     candidates.map(async c => {
       const gfa = Number(c.metrics.gfa_sqft);
@@ -2131,6 +2133,12 @@ export function whenSignedIn(then: () => void): () => void {
 export async function listMfCandidates(ogcFid: number, limit = 20, onNeedsSignIn?: (needed: boolean) => void): Promise<MfCandidate[]> {
   try {
     if (!supabase) return [];
+    // Saved options are a member's: with nobody signed in the list is not asked for (it answered 401, twice per
+    // parcel open). The pinned recovered option is still read, as it was.
+    if (!(await hasSession())) {
+      onNeedsSignIn?.(true);
+      return [];
+    }
     const [{data,error,status},recovered]=await Promise.all([
       supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),
       readRecoveredOption(ogcFid).catch(()=>null),
