@@ -1,10 +1,14 @@
 /** The Grading tab's measurements (owner, 12-07: a cut/fill module "so that we know what's happening and that it's
  *  actually working correctly"). */
 import { describe, expect, it } from 'vitest';
-import { disturbedForPricing, gradingReport } from './gradingReport';
+import { disturbedForPricing, gradingReport, measureWalkReading, walkReadingFromFinished } from './gradingReport';
 import { DRIVE_LIMIT_PCT, driveOverLimit } from './driveLimit';
 import { STREET_STANDARDS } from './streetDesign';
 import type { Terrain } from './terrain';
+import { buildMassingData } from '../ui/massingData';
+import { gradeMassingSite } from './terrain';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const FT = 0.3048;
 const plane = (h: (x: number, y: number) => number): Terrain => ({
@@ -170,5 +174,76 @@ describe('the grading report', () => {
     expect(at(12.4).pass).toBe(false);
     expect(at(12.4).limit).toBe('12% max');
     expect(at(11.5).pass).toBe(true);
+  });
+
+  // site audit 12-10, GP-7 / 3D-7: the Grading tab wrote steps:0 for every exact finished walk while the
+  // 3D panel printed "no modeled steps" as fixed text
+  it('measures steps on a finished walk, and the Grade evidence reading matches the Grading tab', () => {
+    // a 1.5 m walk with a 20 cm step at x = 10
+    const stepped = plane((x) => (x > 10 ? 0.2 : 0));
+    const stations = Array.from({ length: 21 }, (_, i) => {
+      const x = i, y = 50, z = x > 10 ? 0.2 : 0;
+      return { at: [x, y] as [number, number], z };
+    });
+    const heightAt = (x: number, y: number) => {
+      if (Math.abs(y - 50) > 0.8) return null;
+      return x > 10 ? 0.2 : 0;
+    };
+    const finished = {
+      id: 'frontage-1', kind: 'frontage' as const, widthM: 1.5, stations, sections: [] as Array<[[number, number, number], [number, number, number]]>,
+      triangles: [], bounds: [0, 20, 49, 51] as const, maxRunningPct: 0, maxCrossPct: 0, maxAdjustmentM: 0,
+      heightAt, near: () => null,
+    };
+    const panel = walkReadingFromFinished(finished);
+    expect(panel.steps).toBeGreaterThan(0);
+    const r = gradingReport({
+      existing: plane(() => 0),
+      grade: { terrain: stepped, pads: new Map(), padList: [], profiles: [], walls: [], finishedWalks: [finished] },
+      polygons: [house],
+    });
+    const tab = r.walks.find(w => w.id === 'frontage-1')!;
+    expect(tab.steps).toBe(panel.steps);
+    expect(tab.maxRunningPct).toBe(panel.maxRunningPct);
+    expect(tab.maxCrossPct).toBe(panel.maxCrossPct);
+    // the shared helper and the report agree on a ribbon walk too
+    const ribbon = measureWalkReading('w', [[0, 50], [20, 50]], 1.5, (x, y) => stepped.heightAt(x, y))!;
+    expect(ribbon.steps).toBeGreaterThan(0);
+  });
+
+  it('marks alley grade not evaluated when the plan has an alley and no street profile', () => {
+    const alley = { id: 'a1', kind: 'alley', polygon: [[[0, 0], [4, 0], [4, 30], [0, 30], [0, 0]]] };
+    const r = gradingReport({
+      existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, alley],
+    });
+    expect(r.checks.find(c => c.id === 'street.grade')!.notEvaluated).toBe(true);
+    expect(r.checks.find(c => c.id === 'alley.grade')!.notEvaluated).toBe(true);
+    expect(r.checks.find(c => c.id === 'alley.grade')!.value).toMatch(/No alley profile/);
+  });
+});
+
+describe('GP-7 / 3D-7 on the 1023 21st Ave N capture', () => {
+  it('lists the same finished-walk step counts on the Grading tab and the Grade evidence panel', () => {
+    const file = path.resolve('docs/audit/2026-12-10/grade-harness/plans/mf553602.json');
+    if (!fs.existsSync(file)) return;
+    const cap = JSON.parse(fs.readFileSync(file, 'utf8')) as { elements: unknown[]; opts?: Record<string, unknown> };
+    const data = buildMassingData(cap.elements as never, cap.opts as never);
+    const grade = gradeMassingSite(data);
+    expect(grade).toBeTruthy();
+    if (!grade?.finishedWalks?.length) return;
+    const report = gradingReport({
+      existing: data.terrain!,
+      grade,
+      polygons: data.polygons,
+      walks: data.walks,
+    });
+    const panelWalks = grade.finishedWalks.filter(w => w.kind !== 'entry').map(walkReadingFromFinished);
+    for (const panel of panelWalks) {
+      const tab = report.walks.find(w => w.id === panel.id);
+      expect(tab, `Grading tab missing walk ${panel.id}`).toBeTruthy();
+      expect(tab!.steps).toBe(panel.steps);
+      expect(tab!.maxRunningPct).toBe(panel.maxRunningPct);
+      expect(tab!.maxCrossPct).toBe(panel.maxCrossPct);
+    }
   });
 });
