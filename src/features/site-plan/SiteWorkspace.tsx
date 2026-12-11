@@ -130,7 +130,6 @@ import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
 import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
-import { housePricingTakeoff } from './housing/pricingTakeoff';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -192,6 +191,7 @@ import { usePlanPricing } from './api/usePlanPricing';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
+import { financialsSheetOf } from './api/financialsSheet';
 import { complianceFindings } from './api/complianceSummary';
 import { planChecks } from './api/planChecks';
 import { renderSitePlanSheet, sheetLayout } from './scene/sheetSvg';
@@ -4678,10 +4678,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities, plantingTakeoff }, { finishedWalkRings }, data] = await Promise.all([
+        const [{ gradeMassingSite }, { planTakeoff }, { finishedWalkRings }, data] = await Promise.all([
           import('./render3d/terrain'),
-          import('./render3d/gradingReport'),
-          import('./render3d/siteTakeoff'),
+          import('./render3d/planTakeoff'),
           import('./render3d/walkGrading'),
           sheetModelData(),
         ]);
@@ -4701,26 +4700,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           setDrivewayScreen(drives.length ? { revision: scene.identity.planRevision ?? null,
             maxPct: Math.round(Math.max(...drives.map(d => d.maxGrade)) * 1000) / 10, limitPct: 12 } : null);
         }
-        const takeoff = retainingWallTakeoff(grade?.walls);
-        const earth = grade && data.terrain ? gradedEarthwork(data.terrain, grade.terrain, data.polygons, grade) : null;
-        const moved = earth ? Math.max(earth.cutCy, earth.fillCy) : 0;
+        // one reading of the plan's quantities for the pro forma and the tie-out tests (render3d/planTakeoff)
+        const { walls: takeoff, earth, moved, utilities, quantities } = planTakeoff(data, grade, scene.buildings, frontageLocal(data));
         // dev only: the quantity the pro forma is sent, to check it against the Grading view's
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
-        // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
-        // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const utilities = grade ? planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null) : null;
-        const siteQ = grade ? siteTakeoff(data, grade, utilities) : null;
         // the plan's checks list reads the same grading: is anything graded, and does a service reach a building
         if (live) setSiteChecks({ revision: scene.identity.planRevision ?? null, cutCy: earth?.cutCy ?? 0, fillCy: earth?.fillCy ?? 0,
           served: utilities ? utilities.sewer.laterals.length : null, buildings: data.polygons.filter(q => q.building).length });
-        // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
-        const disturbedSf = earth ? Math.round(earth.disturbedAcres * 43560) : null;
-        // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
-        // the plan's pools (an apartment plan's pool allowance)
-        const pools = new Set((scene?.buildings ?? []).flatMap(b => (b.pool?.status === 'included' ? [b.pool.id] : []))).size;
-        const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools } : siteQ;
-        if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { revision: scene.identity.planRevision ?? null, face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
-          ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
+        if (live) setRetainingWallTakeoffQty(quantities ? { revision: scene.identity.planRevision ?? null, ...quantities } : null);
         if (live) setTakeoffMeasured(takeoffBasis);
       } catch (err) {
         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
@@ -4747,24 +4734,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
     <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
   </section>;
-  const financialsSheet = useMemo(() => {
-    const walls = retainingWallTakeoffQty && retainingWallTakeoffQty.revision === scene?.identity.planRevision
-      ? { ...(retainingWallTakeoffQty.face_sf > 0 ? { retainingWallSf: retainingWallTakeoffQty.face_sf, retainingWallLf: retainingWallTakeoffQty.length_ft } : {}),
-          ...(retainingWallTakeoffQty.earthwork_cy ? { earthworkCy: retainingWallTakeoffQty.earthwork_cy } : {}),
-          ...(retainingWallTakeoffQty.cut_cy != null && retainingWallTakeoffQty.fill_cy != null ? { earthworkCutCy: retainingWallTakeoffQty.cut_cy, earthworkFillCy: retainingWallTakeoffQty.fill_cy } : {}),
-          ...(retainingWallTakeoffQty.site ? { siteTakeoff: retainingWallTakeoffQty.site } : {}) }
-      : {};
-    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...(sfV1Summary.earthworkCy ? { earthworkCy: sfV1Summary.earthworkCy } : {}), ...walls };
-    if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, houseInventory: housePricingTakeoff(elements, thV3Summary.homes), ...walls };
-    // A lot of record can carry one drawn house without a subdivision lot.
-    // Its seed reports gross floor area, not conditioned SF for for-sale pricing.
-    if (elements.some(e => e.id.startsWith('sfseed-bldg-') && e.type === 'building' && e.properties.singleFamilyHouse === true)) {
-      return { kind: 'sf' as const, units: 1, siteAcres: mappedAcres, houseInventory: housePricingTakeoff(elements, 1), ...walls };
-    }
-    if (townhomeGeometryOnSheet || productOf(planLineage?.generatorVersion) === 'townhome') return null;
-    if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
-    return null;
-  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres, scene?.identity.planRevision]);
+  // the plan as the pro forma reads it; the takeoff counts only when it was measured on this revision (api/financialsSheet)
+  const financialsSheet = useMemo(() => financialsSheetOf({
+    elements, metrics, mappedAcres, townhomeGeometryOnSheet, lineage: planLineage,
+    sfV1Summary: sfV1OnSheet ? sfV1Summary : null,
+    thV3Summary: thV3OnSheet ? thV3Summary : null,
+    takeoff: retainingWallTakeoffQty && retainingWallTakeoffQty.revision === scene?.identity.planRevision ? retainingWallTakeoffQty : null,
+  }), [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres, scene?.identity.planRevision]);
   // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
   const financialsDrawnMix = useMemo(() => {
     if (financialsSheet?.kind !== 'mf') return null;
