@@ -156,9 +156,8 @@ import { fetchMassingProgram, type MassingProgram } from './api/massingProgram';
 import { recordPlannerFeedback } from './api/plannerFeedback';
 import ContextLineage, { resolveContextApplication, contextStateLabel, type PlanLineage } from './ui/ContextLineage';
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
-import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, planStreetMeets, ringOf } from './api/mfAccess';
-import { stallTakeoff, surfaceBayChecks } from './api/stallTakeoff';
-import { surfaceParkingEvidence } from './api/surfaceParkingEvidence';
+import { accessBreak, formatGapFt, planStreetMeets } from './api/mfAccess';
+import { facilityOnSheet as facilityOnSheetOf, readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from './api/surfaceParkingRecord';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
@@ -5147,20 +5146,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     [frontage, engineAccess, accessFlags],
   );
   const streetEdgeForAccess = frontageIsPlaceholder ? null : (accessProbe?.frontageLine ?? null);
-  const mfAccess = useMemo(
-    () => mfAccessSummary(displayElements, parcelRing3857, 3, streetEdgeForAccess),
+  // The plan's surface parking read in three steps: bays reached from the street, stalls fitted at 9 x 18 ft, and each
+  // stall's own aisle screened (api/surfaceParkingRecord; the tie-out runs the same reading)
+  const surfaceReading = useMemo(
+    () => readSurfaceParking(displayElements, parcelRing3857, streetEdgeForAccess),
     [displayElements, parcelRing3857, streetEdgeForAccess],
   );
+  const mfAccess = surfaceReading.access;
   // The stall-by-stall takeoff (audit 99ebcc9, C3): the bays mfAccess traced, laid out at 9 x 18 ft
-  const stallTake = useMemo(() => {
-    if (!mfAccess.evaluated || !mfAccess.bayChecks?.length || !parcelRing3857?.length) return null;
-    const bays = surfaceBayChecks(mfAccess.bayChecks, displayElements);
-    if (!bays.length) return null;
-    const y = parcelRing3857.reduce((a, p) => a + (p[1] ?? 0), 0) / parcelRing3857.length;
-    const lat = 2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2;
-    const buildings = displayElements.filter(e => e.type === 'building').map(ringOf).filter((r): r is number[][] => r != null);
-    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048, mfAccess.tracedDriveRings);
-  }, [mfAccess, displayElements, parcelRing3857]);
+  const stallTake = surfaceReading.takeoff;
   // The engine's basis line stands beside the drawn plan's measured access: where the drawn drives
   // reach no bay from the street, a "connected" claim in the basis is corrected in place (audit
   // 9379472 F2: 2611 W Heiman read "access connected" beside 0 reachable stalls).
@@ -5172,8 +5166,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const label = unsupportedUse.replace(/_/g, ' ');
       return `${label.charAt(0).toUpperCase() + label.slice(1)} is permitted here, but no engine draws ${label} geometry yet — capacity shown, no plan`;
     }
-    return displayElements.some(e => e.id.startsWith('mfgen-')) ? reconcileBasisAccess(displayBasis, mfAccess) : displayBasis;
-  }, [displayBasis, displayElements, mfAccess, unsupportedUse]);
+    // the engine's "110/108 stalls" named beside the stalls drawn and the code's requirement (api/surfaceParkingRecord)
+    return displayElements.some(e => e.id.startsWith('mfgen-')) ? reconcileBasisStalls(reconcileBasisAccess(displayBasis, mfAccess), metrics) : displayBasis;
+  }, [displayBasis, displayElements, mfAccess, unsupportedUse, metrics]);
   // Street access as a finding with a next step: the reason, the frontage it concerns, what clears it.
   const access = useMemo(
     () => accessFinding({
@@ -5209,48 +5204,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   );
   routeBreakRef.current = routeBreak;
   // Curb-reachable stalls for KPIs / headline / A-01 when access cuts striped supply.
-  const stallsUsable = useMemo(() => {
-    if (!displayElements.some(e => e.id.startsWith('mfgen-'))) return null;
-    if (mfAccess.stallsServed == null || mfAccess.stallsStriped == null) return null;
-    if (mfAccess.served >= mfAccess.bays) return null;
-    return mfAccess.stallsServed;
-  }, [displayElements, mfAccess]);
+  const stallsUsable = surfaceReading.usable;
   // Display metrics: reachable is its own figure. Do not overwrite provided with
   // 0 when a schematic garage or incomplete drive graph fails curb reach —
   // that produced the live 535 Main "0/0" header over a modeled claim (P0).
-  const facilityOnSheet = displayElements.some(e => e.type === 'parking'
-    && (e.properties?.structured === true || e.properties?.schematic === true));
-  const surfaceReceipt = useMemo(() => {
-    if (facilityOnSheet || !stallTake || !parcelRing3857?.length) return null;
-    const y = parcelRing3857.reduce((sum,p) => sum + (p[1] ?? 0), 0) / parcelRing3857.length;
-    const ftPerUnit = Math.cos(2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) / 0.3048;
-    return surfaceParkingEvidence({ takeoff: stallTake, elements: displayElements, parcel: parcelRing3857,
-      mappedFrontage: streetEdgeForAccess, ftPerUnit });
-  }, [facilityOnSheet, stallTake, parcelRing3857, displayElements, streetEdgeForAccess]);
-  const accessAwareMetrics = useMemo(() => {
-    if (!metrics) return metrics;
-    const structuredOrSchematic = displayElements.some(e =>
-      e.type === 'parking'
-      && (e.properties?.structured === true || e.properties?.schematic === true || e.properties?.synthesized === true),
-    );
-    if (stallsUsable == null) {
-      // every drawn bay traced to the street: the reachable count is verified, not merely unknown. A
-      // structured garage is not: touching the frontage says nothing of its ramps and aisles (audit
-      // 9379472: Main's 252 stalls cannot read verified until routes prove them)
-      const traced = !structuredOrSchematic && displayElements.some(e => e.id.startsWith('mfgen-')) && mfAccess.evaluated && mfAccess.stallsServed != null && mfAccess.served >= mfAccess.bays;
-      const fitted = stallTake ? { stallsFitted: stallTake.usable } : {};
-      const screened = surfaceReceipt ? { stallsEligibleSurface: surfaceReceipt.eligible } : {};
-      return traced ? { ...metrics, stallsReachable: mfAccess.stallsServed as number, ...fitted, ...screened } : { ...metrics, ...fitted, ...screened };
-    }
-    if (structuredOrSchematic) {
-      // mfAccess traces the surface bays, not the garage. A partial surface
-      // result cannot stand in for the whole site's reachability.
-      return metrics;
-    }
-    // surface plans: adequacy stands on the reachable supply; the count keeps its own name
-    return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable, ...(stallTake ? { stallsFitted: stallTake.usable } : {}),
-      ...(surfaceReceipt ? { stallsEligibleSurface: surfaceReceipt.eligible } : {}) };
-  }, [metrics, stallsUsable, displayElements, mfAccess, stallTake, surfaceReceipt]);
+  const facilityOnSheet = facilityOnSheetOf(displayElements);
+  const surfaceReceipt = surfaceReading.evidence;
+  const accessAwareMetrics = useMemo(
+    () => withSurfaceParking(metrics, displayElements, surfaceReading),
+    [metrics, displayElements, surfaceReading],
+  );
   const stackEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('buildingStack') !== '0';
   const reviewContextId = planLineage?.contextId ?? plannerCtx?.context_id ?? null;
   const reviewFrontage = planLineage?.contextId && plannerCtx?.context_id && planLineage.contextId!==plannerCtx.context_id
@@ -7557,7 +7520,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           {projectTab === 'compliance' && designReady && surfaceReceipt && (
             <details data-testid="surface-parking-receipt" className="mx-6 mt-4 rounded border bg-white p-3 text-sm">
               <summary className="cursor-pointer font-semibold">Surface parking evidence · {surfaceReceipt.eligible == null
-                ? 'street connection not established' : `${surfaceReceipt.eligible} meet the modeled fit and access screen`}</summary>
+                ? 'street connection not established' : `${surfaceReceipt.eligible} of ${surfaceReceipt.receipts.length} fitted stalls meet the modeled fit and access screen`}</summary>
               <p className="my-2 text-gray-600">Revision {planRevisionForPricing}. {surfaceReceipt.geometryPass} stalls meet the local footprint and aisle screen.
                 The street check uses drawn connections to mapped frontage. It does not verify turn paths, finished grades or approvals.</p>
               <ul className="max-h-48 overflow-auto font-mono text-xs">

@@ -158,7 +158,8 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
   const counts = parkingCounts(metrics);
   const split = parkingCountsDisagree(counts);
   // surface bays and garage levels together: a podium's garage stalls are the plan's parking (NUM-9)
-  const stalls = split ? parkingSupplyForAdequacy(counts) : parkingDrawnTotal(counts);
+  // a surface plan's screen names its stalls in the line; the plan's stalls are still the ones drawn
+  const stalls = split ? (counts.eligibleSurface !== undefined ? parkingDrawnTotal(counts) : parkingSupplyForAdequacy(counts)) : parkingDrawnTotal(counts);
   // two places, as the Schedule, Results, Concept fit and sheet A-01 state it (NUM-9: 1.14, not 1.1)
   const stallsPerUnit = !split && stalls != null && units > 0 ? Math.round((stalls / units) * 100) / 100 : null;
 

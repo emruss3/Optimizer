@@ -63,9 +63,9 @@ export function stallsStat(metrics: SiteMetrics) {
     : parkingNotEvaluated
       ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
       : parkingCountsLine(counts) ?? undefined;
-  const value = counts.eligibleSurface !== undefined && counts.structured == null
-    ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
-    : parkingCountsDisagree(counts)
+  // drawn over required by code; how many of the drawn pass the surface screen is in the counts line, never the figure
+  // (1011 21st Ave N: "STALLS 0 / 108 modeled" over 145 drawn stalls, the 108 a market target)
+  const value = parkingCountsDisagree(counts)
       ? parkingDrawnTotal(counts) == null ? `— / ${counts.required ?? 'not evaluated'}` : `${parkingDrawnTotal(counts)} drawn · ${counts.required ?? '—'} req.`
       : parkingNotEvaluated
         ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`

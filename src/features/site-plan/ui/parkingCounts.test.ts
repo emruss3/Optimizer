@@ -85,9 +85,21 @@ it('compares the reported site total with the sum of the garage and surface inve
 it('does not describe the preliminary bay-fit estimate as usable beside a modeled receipt', () => {
   const counts = parkingCounts({stallsDrawn:126,stallsFitted:128,stallsEligibleSurface:0,stallsRequired:126} as SiteMetrics);
   const line = parkingCountsLine(counts);
-  expect(line).toContain('128 in the preliminary bay-fit estimate');
+  // once the screen has run, its count stands for the bay-fit stage (NUM-9, 1011 21st Ave N)
+  expect(line).not.toContain('bay-fit estimate');
   expect(line).toContain('0 meet the modeled surface screen');
   expect(line).not.toContain('128 usable');
+  // before it runs, the estimate is named for what it is
+  expect(parkingCountsLine(parkingCounts({stallsDrawn:126,stallsFitted:128,stallsEligibleSurface:null,stallsRequired:126} as SiteMetrics)))
+    .toContain('128 in the preliminary bay-fit estimate');
+});
+
+it('names every drawn surface stall the screen does not pass, and why (1011 21st Ave N)', () => {
+  const line = parkingCountsLine(parkingCounts({ stallsDrawn: 95, stallsFitted: 94, stallsEligibleSurface: 93, stallsRequired: 0,
+    parkingRequiredBasis: 'Urban Zoning Overlay: no minimum (Metro Code 17.20.040.G)',
+    stallsScreenFailures: [{ reason: 'open onto no drive aisle', stalls: 1, bays: ['the 12-stall bay'] }, { reason: 'stand past the property line', stalls: 1, bays: ['the 5-stall bay'] }] } as SiteMetrics));
+  expect(line).toBe('95 drawn · 93 meet the modeled surface screen: 1 stall in the 12-stall bay opens onto no drive aisle; 1 stall in the 5-stall bay stands past the property line'
+    + ' · 0 required by code (Urban Zoning Overlay: no minimum (Metro Code 17.20.040.G))');
 });
 
 it('does not flag Mt View when the modeled surface screen equals the drawn supply', () => {

@@ -150,10 +150,6 @@ const TabulationPanel: React.FC<{
               Stalls <b data-testid="tab-stalls-line">{parkingCountsLine(parkingCounts(metrics))}</b>
               <span data-testid="tab-stalls-reported" className="ml-1 text-[10px] text-amber-700">({metrics?.parkingCountNote ? 'difference accounted for · ' : ''}{unverified ? 'needs verification' : 'counts differ'})</span>
             </>
-          ) : metrics?.stallsEligibleSurface !== undefined ? (
-            <>Stalls <b data-testid="tab-stalls-line" title={parkingCountsLine(parkingCounts(metrics)) ?? undefined}>
-              {metrics.stallsEligibleSurface ?? '—'} / {notEvaluated ? 'not evaluated' : metrics.stallsRequired ?? '—'} modeled
-            </b></>
           ) : (
             <>Stalls <b data-testid="tab-stalls-line">{tabulationStalls(metrics)}</b></>
           )}
