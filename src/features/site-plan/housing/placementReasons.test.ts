@@ -114,6 +114,28 @@ describe('the width a lot leaves a home of a given depth (clearRun)', () => {
     expect(clearRun(pie, across, back, 40)).toBeCloseTo(40, 1);
     expect(clearRun(pie, across, back, 80)).toBeCloseTo(20, 1);
   });
+  it('reads a notch in the side of a lot: a home whose depth must span it gets the narrow width', () => {
+    // 60 x 100 ft, cut back to 30 ft across between 40 and 45 ft from the street
+    const notched = [ring([[0, 0], [60, 0], [60, 40], [30, 40], [30, 45], [60, 45], [60, 100], [0, 100]])];
+    // 50 ft deep clears the notch behind it; 60 ft deep cannot
+    expect(clearRun(notched, across, back, 50)).toBeCloseTo(60, 6);
+    expect(clearRun(notched, across, back, 60)).toBeCloseTo(30, 6);
+    expect(clearRun(notched, across, back, 1)).toBeCloseTo(60, 6);
+  });
+
+  it('a long lot with a curved street line is measured in well under a second', () => {
+    // One refusal took up to 19 s on 4830 Brittany Park (540-point lot outlines, 24 ways of facing the street): every
+    // band re-cut every line it reads. 3,000 points and 1,500 ft deep took about 4 s for this one call; it takes 0.1 s.
+    const pts: Array<[number, number]> = [[0, 0], [60, 0]];
+    for (let i = 0; i <= 3000; i++) pts.push([60 + 6 * Math.sin(i / 40), (i / 3000) * 1500]);
+    pts.push([0, 1500]);
+    const started = performance.now();
+    const width = clearRun([ring(pts)], across, back, 80);
+    expect(performance.now() - started).toBeLessThan(1000);
+    // the curve swings 6 ft either side of 60 ft: the widest 80 ft band holds between 54 and 66 ft
+    expect(width).toBeGreaterThan(54);
+    expect(width).toBeLessThan(66);
+  });
 });
 
 describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of the house information needs to work correctly")', () => {
@@ -161,7 +183,7 @@ describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of 
   it('Lot 4: a home too wide where it would sit, and one whose driveway would leave the lot', () => {
     const rows = rowsFor('Lot 4');
     const why = (name: string) => rows.find(r => r.design.name === name)!.result!.reason;
-    expect(why('Dogwood Craftsman')).toBe('45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep.');
+    expect(why('Dogwood Craftsman')).toBe('45.2 ft wide, 42.9 ft available for a home 49.6 ft deep.');
     expect(why('Station Creek Family Home')).toBe('Its 19.7 ft wide driveway, 43.9 ft from the garage door to the street, would run outside the lot lines.');
     // the list of refusals leads with the nearest miss and ends with the homes that need an alley
     const ranked = [...rows].sort((a, b) => refusalRank(a) - refusalRank(b));

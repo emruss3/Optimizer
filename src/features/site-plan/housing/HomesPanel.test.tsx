@@ -213,8 +213,8 @@ describe('a lot nothing fits says why (owner, 12-10: "it feels very clunky")', (
     // the old panel gave one sentence for every home: "No full-size placement cleared the available footprint, setbacks…"
     expect(whys.some(w => /No full-size placement/.test(w ?? ''))).toBe(false);
     expect(whys.slice(0, 3)).toEqual([
-      '45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep.',
-      '50.9 ft wide, 42.1 ft available where the lot is 53.1 ft deep.',
+      '45.2 ft wide, 42.9 ft available for a home 49.6 ft deep.',
+      '50.9 ft wide, 42.1 ft available for a home 53.1 ft deep.',
       '80.7 ft deep, 70.6 ft available.',
     ]);
     expect(whys[whys.length - 1]).toBe('The rear garage needs a separately mapped alley.');

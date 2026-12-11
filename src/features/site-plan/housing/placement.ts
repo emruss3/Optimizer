@@ -229,16 +229,38 @@ export function clearRun(region: Poly[], u: Point, v: Point, band: number): numb
   if (!vs.length) return 0;
   const lo = Math.min(...vs), hi = Math.max(...vs);
   if (hi - lo < band) return 0;
-  let best = 0;
-  for (let k = 0; ; k++) {
-    const t = Math.min(lo + k * 0.5, hi - band);
+  // A band is tried every 0.5 ft, and the region is read across it at each whole foot inside it. Those lines fall on one
+  // 0.5 ft grid, so each is cut once and a band's lines are joined from two stored runs. Cutting every line afresh for
+  // every band took up to 19 s for one refusal on a long lot with a curved street line (4830 Brittany Park, 540 points).
+  const STEP = 0.5, last = hi - band;
+  const inner = Math.ceil(band) - 1; // the whole feet strictly inside the band
+  const widest = (t: number, inside: Array<[number, number]> | null): number => {
     let run = runsAt(polys, t + 0.01);
-    for (let d = 1; d < band && run.length; d += 1) run = shared(run, runsAt(polys, t + d));
+    if (inside && run.length) run = shared(run, inside);
     if (run.length) run = shared(run, runsAt(polys, t + band - 0.01));
-    for (const [a, b] of run) best = Math.max(best, b - a);
-    if (t >= hi - band) break;
+    return run.reduce((w, [a, b]) => Math.max(w, b - a), 0);
+  };
+  let best = 0;
+  let bands = 0; // the bands that start on the grid, short of the last one
+  while (lo + bands * STEP < last) bands++;
+  // a band starting at grid line k reads lines k + 2, k + 4, ...: the even and the odd lines are two separate rows
+  for (let parity = 0; parity < 2 && inner > 0; parity++) {
+    const starts = Math.ceil((bands - parity) / 2); // bands k = parity + 2q, q = 0 .. starts - 1
+    if (starts <= 0) continue;
+    const row = Array.from({ length: starts + inner }, (_, m) => runsAt(polys, lo + (parity + 2 * m) * STEP));
+    // the lines q + 1 .. q + inner, joined: in blocks of `inner`, what a block shares from its start up to each line
+    // and from each line to its end; a band is the tail of one block and the head of the next
+    const head = row.slice(), tail = row.slice();
+    for (let m = 1; m < row.length; m++) if (m % inner) head[m] = shared(head[m - 1]!, row[m]!);
+    for (let m = row.length - 2; m >= 0; m--) if ((m + 1) % inner) tail[m] = shared(row[m]!, tail[m + 1]!);
+    for (let q = 0; q < starts; q++)
+      best = Math.max(best, widest(lo + (parity + 2 * q) * STEP, inner === 1 ? row[q + 1]! : shared(tail[q + 1]!, head[q + inner]!)));
   }
-  return best;
+  if (inner <= 0) for (let k = 0; k < bands; k++) best = Math.max(best, widest(lo + k * STEP, null));
+  // the last band sits against the far edge, off the grid: its lines are cut for it alone
+  let inside: Array<[number, number]> | null = null;
+  for (let d = 1; d < band; d += 1) inside = inside ? shared(inside, runsAt(polys, last + d)) : runsAt(polys, last + d);
+  return Math.max(best, widest(last, inside));
 }
 const ft1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
 /** What a home takes against what the lot leaves, to a tenth of a foot; to a hundredth where a tenth would print the two
@@ -929,9 +951,10 @@ function fitHome(
       if (bw - across > MISS_FT) parts.push({ short: bw - across, text: says(bw, across, 'wide'), check: { kind: 'width', needFt: bw, haveFt: across } });
       if (bd - deep > MISS_FT) parts.push({ short: bd - deep, text: says(bd, deep, 'deep'), check: { kind: 'depth', needFt: bd, haveFt: deep } });
       // each way it fits somewhere on the lot: the width the lot holds across the home's full depth is what counts (a pie
-      // lot, a lot that narrows)
+      // lot, a lot that narrows). It read "42.9 ft available where the lot is 49.6 ft deep": 49.6 ft is the home's
+      // depth, and the lot is 110 ft deep
       const acrossForDepth = parts.length ? 0 : clearRun(region, axis, left(axis), bd);
-      if (!parts.length && bw - acrossForDepth > MISS_FT) parts.push({ short: bw - acrossForDepth, text: says(bw, acrossForDepth, 'wide', ` where the lot is ${ft1(bd)} ft deep`), check: { kind: 'width', needFt: bw, haveFt: acrossForDepth } });
+      if (!parts.length && bw - acrossForDepth > MISS_FT) parts.push({ short: bw - acrossForDepth, text: says(bw, acrossForDepth, 'wide', ` for a home ${ft1(bd)} ft deep`), check: { kind: 'width', needFt: bw, haveFt: acrossForDepth } });
       // the tightest check leads: the one the home misses by most
       parts.sort((p, q) => q.short - p.short);
       const short = parts[0]?.short ?? 0;
