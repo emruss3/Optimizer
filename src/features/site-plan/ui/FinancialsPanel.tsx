@@ -36,7 +36,9 @@ export const FinancialsPanel: React.FC<{
   options: FinancialsOptions;
   onOptions: (o: FinancialsOptions) => void;
   onRun: () => void;
-}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun }) => {
+  /** The plan's home count and why the plates draw fewer. The financed count is not lowered to the plates. */
+  plateNote?: string | null;
+}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun, plateNote = null }) => {
   const controls = (
     <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-700" data-testid="financials-options">
       <label className="flex items-center gap-1">Hold
@@ -109,6 +111,7 @@ export const FinancialsPanel: React.FC<{
           {mixDiffer && drawnMix && financedMix && <span data-testid="financials-mix-differ"> · the mix differs: drawn {mixWords(drawnMix)}; financed {mixWords(financedMix)}, sized to the market's rents and shares.</span>}
         </div>
       )}
+      {plateNote && <p className="text-[11px] text-amber-800" data-testid="financials-home-count">{plateNote}</p>}
       <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
         <Card title="Uses" testid="financials-uses">
           {USES.filter(([k]) => f.uses?.[k] != null).map(([k, label]) => <Row key={k} label={label} value={usd(f.uses?.[k])} />)}

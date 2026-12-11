@@ -2,6 +2,7 @@ import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
+import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
@@ -4786,10 +4787,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? `${scene.identity.key}|${scene.identity.planRevision}|${apartmentBriefKey}` : null;
   const apartmentFit=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
+  // One home count (MAX-3): the plan's count, never the plates' lower count. A shortfall is named, with the rooms that take the homes.
+  const homeCount=useMemo(()=>{
+    if(!fitBasisKey||!scene||!metrics?.totalUnits)return null;
+    const check=floorScheduleCheck(scene);
+    return check?homeCountReading(check,metrics.totalUnits):null;
+  },[fitBasisKey,scene,metrics?.totalUnits]);
+  const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
   const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
-    <p className="text-xs text-slate-600">{apartmentFit.planUnits.toLocaleString()} proposed · {apartmentFit.units.toLocaleString()} shown to fit in the concept study. Repeated typical floors are not a verified floor-by-floor schedule.</p>
-    <ApartmentFitLedger fit={apartmentFit} />
+    <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
+    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} />
     <p className="text-[11px] text-slate-500">Fit basis · {APARTMENT_FIT_METHOD} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
     <p className="text-xs text-slate-600">{apartmentBrief
       ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
@@ -4943,7 +4951,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     };
     try {
       if (financialsSheet.kind === 'mf') {
-        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null);
+        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null, plateNote);
         const selected = selectedRentalScenario(planBasis, v5Current, v5Overrides);
         const receipt = createPublicationReceipt({ ...identity, modelVersion: `${selected.basis.costLedger.version}/${BUILD_SHA}`, scenario: v5Current },
           [selected.basis.program, selected.cases, selected.basis.costLedger, v5Overrides]);
@@ -4954,7 +4962,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const receipt = createPublicationReceipt({ ...identity, modelVersion: `for-sale/${BUILD_SHA}`, scenario: 'Rolling build and sell' }, [values, fsOverrides]);
       return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
-  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, plateNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
   // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
@@ -5893,7 +5901,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .slice(0, 12);
     if (pedestrianNote) diligence.unshift(pedestrianNote);
     if (costLedgerReview.length) diligence.unshift(...costLedgerReview.map(issue => `Budget basis — ${issue}`));
-    if (apartmentFit?.programGap) diligence.unshift(`Typical-floor room fit shows ${apartmentFit.units} units vs ${apartmentFit.planUnits} in the site program. Confirm the actual per-floor schedule.`);
+    if (plateNote) diligence.unshift(plateNote);
     const productKind = financialsSheet?.kind ?? (hasApartmentBuildings ? 'mf'
       : townhomeGeometryOnSheet ? 'th' : sfV1OnSheet ? 'sf' : null);
     const forSale = productKind === 'sf' || productKind === 'th';
@@ -7319,6 +7327,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         {/* the plan in one line and its figures, under the canvas (handoff mockup 02) */}
         <div className="mt-2 min-w-0 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
           {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{placeholderOnSheet && <strong data-testid="planner-headline-first-layout">{FIRST_LAYOUT_LABEL} </strong>}{planHeadline}</p>}
+          {plateNote && <p className="mb-1 text-xs text-amber-800" data-testid="home-count-gap">{plateNote}</p>}
         <KpiStrip
           metrics={accessAwareMetrics}
           checks={displayElements.length > 0 ? planCheckList : null}
@@ -7329,7 +7338,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
           pricingStatus={designReady ? pricingCaveat ?? (selectedModel ? 'Detailed' : null) : null}
-          demonstratedFit={apartmentFit && !seedViewOn && !optionOpening ? { units: apartmentFit.units, total: apartmentFit.planUnits } : null}
+          demonstratedFit={homeCount && !seedViewOn && !optionOpening ? { homes: homeCount.homes, gap: plateNote } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -7501,7 +7510,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7604,6 +7613,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
+              plateNote={plateNote}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
@@ -7643,7 +7653,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}

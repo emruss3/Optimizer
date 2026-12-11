@@ -339,6 +339,17 @@ describe('KpiStrip — the proforma and the for-sale estimate (platform financia
   });
 });
 
+describe('KpiStrip concept fit is the plan count (MAX-3)', () => {
+  it('shows the plan\'s homes, not a lower plate count', () => {
+    render(<KpiStrip metrics={base} investment={null} demonstratedFit={{ homes: 310, gap: '310 homes. The plates draw 299. The count stays at 310.' }} />);
+    const fit = screen.getByTestId('concept-fit');
+    expect(fit.getAttribute('data-homes')).toBe('310');
+    expect(fit.textContent).toContain('310');
+    expect(fit.textContent).not.toContain('299');
+    expect(fit.getAttribute('title')).toContain('The count stays at 310.');
+  });
+});
+
 describe('KpiStrip shows the strategy and the real engine state (audit db04c14)', () => {
   it('a slow context compile reads as loading, in grey, not as a blocked site', () => {
     render(<KpiStrip metrics={null} investment={null} empty={{ state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }} />);

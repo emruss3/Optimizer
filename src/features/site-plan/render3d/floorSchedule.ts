@@ -176,3 +176,65 @@ export function floorScheduleCheck(scene: DrawingScene, engine: readonly EngineF
   const floorsPast = floors.filter(f => !f.agrees);
   return { floors, buildings, types, scheduled, drawn, short: scheduled - drawn, floorsPast, agrees: floorsPast.length === 0 };
 }
+
+/** The one home count the sheet states. The plates' lower count is never the count. */
+export interface HomeCountReading {
+  /** Homes the plan holds. Never the plates' lower count. */
+  homes: number;
+  /** Homes the plates draw. */
+  drawn: number;
+  /** Homes the plates do not draw. */
+  short: number;
+  /** True when every floor is within one home of the plan. */
+  agrees: boolean;
+  /** What a person reads. Names the ground-floor rooms when they take the homes. */
+  sentence: string;
+}
+
+const ROOM_ORDER = ['Storage / mechanical (below grade)', 'Lobby / leasing office', 'Resident amenity'];
+
+const roomList = (rooms: Record<string, number>): string => {
+  const names = Object.keys(rooms).filter(name => (rooms[name] ?? 0) > 0).sort((a, b) => {
+    const ia = ROOM_ORDER.indexOf(a), ib = ROOM_ORDER.indexOf(b);
+    if (ia === -1 && ib === -1) return a.localeCompare(b);
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+  const parts = names.map(name => `${(rooms[name] ?? 0).toLocaleString('en-US')} ${name}`);
+  if (parts.length <= 1) return parts[0] ?? '';
+  const last = parts[parts.length - 1] ?? '';
+  return `${parts.slice(0, -1).join(', ')} and ${last}`;
+};
+
+/**
+ * The count the header, Concept fit, Financials and the Excel note share. `planHomes` is the plan's own count.
+ * A shortfall stays in the sentence, with the rooms that take the homes, and the count is not lowered to the plates.
+ */
+export function homeCountReading(check: FloorScheduleCheck, planHomes: number): HomeCountReading {
+  const homes = Math.max(Math.round(planHomes), check.scheduled);
+  const drawn = check.drawn;
+  const short = homes - drawn;
+  const n = (v: number) => v.toLocaleString('en-US');
+  const groundRooms: Record<string, number> = {};
+  for (const b of check.buildings) for (const [name, count] of Object.entries(b.groundRooms)) add(groundRooms, name, count);
+  const roomHomes = Object.values(groundRooms).reduce((t, count) => t + count, 0);
+  const holds = check.floorsPast.length === 0 && short <= FLOOR_SCHEDULE_TOLERANCE_HOMES;
+  if (holds) return { homes, drawn, short: Math.max(0, short), agrees: true, sentence: `${n(homes)} homes` };
+  const rooms = roomList(groundRooms);
+  const onlyGround = check.floorsPast.every(f => f.level === 'ground');
+  const explained = roomHomes > 0 && roomHomes === check.short && homes === check.scheduled && onlyGround;
+  const roomBuildings = check.buildings.filter(b => Object.values(b.groundRooms).some(count => count > 0)).length;
+  const floors = check.floorsPast.map(f => `${f.building}, floor ${f.story}, draws ${n(f.drawn)} of ${n(f.engine)}`);
+  const cause = explained
+    ? `${roomBuildings > 1 ? 'Ground floors give' : 'The ground floor gives'} ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'} to ${roomBuildings > 1 ? 'their rooms' : 'its rooms'}: ${rooms}.`
+    : [
+        rooms ? `Ground-floor rooms take ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'}: ${rooms}.` : '',
+        floors.length ? `${floors.join('; ')}.` : `The plates draw ${n(drawn)}.`,
+        homes !== check.scheduled ? `The buildings schedule ${n(check.scheduled)}.` : '',
+      ].filter(Boolean).join(' ');
+  return {
+    homes, drawn, short, agrees: false,
+    sentence: `${n(homes)} homes. The plates draw ${n(drawn)}. ${cause} The count stays at ${n(homes)}.`,
+  };
+}

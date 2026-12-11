@@ -7,6 +7,7 @@
  */
 import { beforeAll, describe, it } from 'vitest';
 import { replayApartments553602 } from './replay';
+import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
 import { knownGap, tie } from './rows';
 
 const UTILITIES = [
@@ -30,6 +31,7 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     'pricing sheet': plan.sheet.units,
     'pricing request': plan.figures.sent.units,
     'pricing request (dwellings for the site allowances)': plan.figures.sent.site_units,
+    'home count reading': homeCountReading(floorScheduleCheck(plan.site.scene)!, plan.metrics.totalUnits ?? 0).homes,
   }), { atLeast: 310 });
 
   tie('unit mix', () => ({ 'engine plan answer': plan.answer.unit_mix, 'unit schedule': plan.drawnMix, drawing: plan.drawing.mix }));
