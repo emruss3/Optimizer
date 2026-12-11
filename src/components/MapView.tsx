@@ -581,7 +581,7 @@ const MapView = React.memo(function MapView({
   }, []);
 
   if (!MAPBOX_TOKEN) {
-    return <MapUnavailable devHint="No map token is set. Add VITE_MAPBOX_TOKEN to the environment." />;
+    return <MapUnavailable devHint="No map token is set. Add VITE_MAPBOX_TOKEN (or VITE_MAPBOX_ACCESS_TOKEN / VITE_MAPBOX_API_KEY) to the environment." />;
   }
 
   if (containerError) {
@@ -600,7 +600,7 @@ const MapView = React.memo(function MapView({
   }
 
   if (mapError === 'invalid-token') {
-    return <MapUnavailable devHint="The map token was rejected. Check VITE_MAPBOX_TOKEN." {...(onRetry ? { onRetry } : {})} />;
+    return <MapUnavailable devHint="The map token was rejected. Check VITE_MAPBOX_TOKEN (or VITE_MAPBOX_ACCESS_TOKEN / VITE_MAPBOX_API_KEY)." {...(onRetry ? { onRetry } : {})} />;
   }
 
   return (

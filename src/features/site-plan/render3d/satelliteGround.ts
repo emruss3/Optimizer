@@ -6,7 +6,7 @@
  * and those illustrations step back so the photo can read.
  */
 import * as THREE from 'three';
-import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 
 const WGS84_A = 6378137;
 const WGS84_E2 = 0.00669437999014;

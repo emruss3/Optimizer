@@ -1,11 +1,12 @@
 import { supabase } from '../lib/supabase';
+import { MAPBOX_TOKEN } from '../lib/mapboxToken';
 
 /**
  * Import road data from Mapbox Tilequery API for a specific parcel
  */
 export async function importRoadsForParcel(ogcFid: number, mapboxToken?: string) {
-  // Get Mapbox token from environment or parameter
-  const token = mapboxToken || import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || import.meta.env.VITE_MAPBOX_TOKEN;
+  // Get Mapbox token from parameter or the shared resolver (all env aliases)
+  const token = mapboxToken || MAPBOX_TOKEN;
   try {
     console.log(`🗺️ Importing roads for parcel ${ogcFid} using Mapbox API`);
     
@@ -48,10 +49,11 @@ export async function importRoadsForParcel(ogcFid: number, mapboxToken?: string)
       console.error('❌ No Mapbox token found');
       console.log('🔍 Checked for tokens:', {
         param: !!mapboxToken,
-        env1: !!import.meta.env.VITE_MAPBOX_ACCESS_TOKEN,
-        env2: !!import.meta.env.VITE_MAPBOX_TOKEN
+        shared: !!MAPBOX_TOKEN,
       });
-      throw new Error('Mapbox access token not found. Please add VITE_MAPBOX_ACCESS_TOKEN to your .env file.');
+      throw new Error(
+        'Mapbox access token not found. Please add VITE_MAPBOX_TOKEN (or VITE_MAPBOX_ACCESS_TOKEN / VITE_MAPBOX_API_KEY) to your .env file.',
+      );
     }
     
     console.log('✅ Mapbox token found, length:', token.length);
@@ -226,8 +228,8 @@ export async function browserImportRoads(ogcFid: number, mapboxToken?: string) {
   console.log(`🌐 Server-side road import for parcel ${ogcFid}`);
   
   try {
-    // Get token from parameter or environment
-    const token = mapboxToken || import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || import.meta.env.VITE_MAPBOX_TOKEN;
+    // Get token from parameter or the shared resolver (all env aliases)
+    const token = mapboxToken || MAPBOX_TOKEN;
     
     if (!token) {
       console.warn('⚠️ No Mapbox token available for road import');

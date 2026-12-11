@@ -1,14 +1,12 @@
 import mapboxgl from 'mapbox-gl';
+import { MAPBOX_TOKEN } from './mapboxToken';
 
-export const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+export { MAPBOX_TOKEN } from './mapboxToken';
+
 export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 mapboxgl.accessToken = MAPBOX_TOKEN || '';
-
-if (!MAPBOX_TOKEN) {
-  console.warn('Missing Mapbox API key. Add VITE_MAPBOX_TOKEN to your .env');
-}
 
 export const NASHVILLE_CENTER = {
   longitude: -86.7816,

@@ -35,7 +35,7 @@ import * as sv from './streetWalk';
 import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
-import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { loadSatelliteGround } from './satelliteGround';
 import type { createGoogleTiles } from './googleTiles';
 
