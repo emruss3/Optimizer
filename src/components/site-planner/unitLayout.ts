@@ -75,7 +75,13 @@ export interface Floorplate {
 }
 
 /** The engine's code program for one building (fn_mf_building_code): the plate draws these, not its own defaults. */
-export interface FloorplateCode { exitStairs: number; elevator: boolean; elevatorCars?: number | null }
+export interface FloorplateCode {
+  exitStairs: number;
+  elevator: boolean;
+  elevatorCars?: number | null;
+  /** When false, keep the exit-count stairs only (battery / regression). Default true (MF-6). */
+  enforceExitTravel?: boolean;
+}
 
 export const UNIT_COLORS: Record<string, string> = {
   studio: '#C4B5FD', // violet
@@ -502,17 +508,19 @@ export function computeFloorplate(
   const homesAtMinExits = plate.units.length;
 
   // MF-6: add stairs until measured exit-access travel is within the code limit (or no further stair fits).
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const measure = measureFloorplateExitTravel(plate, limits);
-    if (!measure || measure.withinTravel !== false) break;
-    const next = Math.max(stairTarget + 1, measure.stairsSuggested);
-    if (next <= stairTarget) break;
-    const stairsBefore = plate.cores.filter(c => c.kind === 'stair').length;
-    stairTarget = next;
-    const nextPlate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
-    const stairsAfter = nextPlate.cores.filter(c => c.kind === 'stair').length;
-    plate = nextPlate;
-    if (stairsAfter <= stairsBefore) break;
+  if (code?.enforceExitTravel !== false) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const measure = measureFloorplateExitTravel(plate, limits);
+      if (!measure || measure.withinTravel !== false) break;
+      const next = Math.max(stairTarget + 1, measure.stairsSuggested);
+      if (next <= stairTarget) break;
+      const stairsBefore = plate.cores.filter(c => c.kind === 'stair').length;
+      stairTarget = next;
+      const nextPlate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
+      const stairsAfter = nextPlate.cores.filter(c => c.kind === 'stair').length;
+      plate = nextPlate;
+      if (stairsAfter <= stairsBefore) break;
+    }
   }
 
   const measure = measureFloorplateExitTravel(plate, limits);

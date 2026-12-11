@@ -28,8 +28,10 @@ describe('floor plates fit the real facade (MF-1)', () => {
   it('fits every outline of a typical floor on 1023 21st Ave N (16 of 60 before)', () => {
     expect(building.polygons[0]![0]!.length).toBeGreaterThan(40);
     expect(study.units.filter(u => !u.fit).map(u => [u.key, u.type, u.reason])).toEqual([]);
-    // the plate holds the 62 homes a floor the engine drew on it (60 outlines before, 16 fitted)
-    expect(study.units).toHaveLength(62);
+    // MF-6: IBC Table 1017.2 travel adds a third stair on this plate (62 → 61 homes a floor).
+    expect(study.units).toHaveLength(61);
+    expect(study.coreKinds.filter(k => k === 'stair')).toHaveLength(3);
+    expect(study.exitTravel?.homesCostOnPlate).toBe(1);
     const fit = apartmentFitTakeoff(scene, planHomes(scene))!;
     const typical = fit.ledger.filter(f => f.basis === 'typical-floor-repeat');
     expect(typical.length).toBeGreaterThan(0);
@@ -37,10 +39,10 @@ describe('floor plates fit the real facade (MF-1)', () => {
       expect(floor.outlines - floor.fitted).toBeLessThanOrEqual(1);
       expect(floor.fitted).toBeGreaterThanOrEqual(59);
     }
-    // 78 of 310 before. The 11 short of the plan are the ground floor's lobby, leasing office and amenity (MF-2).
+    // 78 of 310 before MF-1. MF-6 costs 1 home a typical floor for the travel stair (294 drawn vs 299).
     expect(planHomes(scene)).toBe(310);
-    expect(fit.units).toBe(299);
-    expect(fit.outlines).toBe(299);
+    expect(fit.units).toBe(294);
+    expect(fit.outlines).toBe(294);
   });
 
   it('leaves less of the floor unassigned than its corridors and cores take (63% before)', () => {
