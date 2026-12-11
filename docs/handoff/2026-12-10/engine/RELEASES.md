@@ -214,3 +214,29 @@ Owner chose "Switch it on now" on the decision card. `training.ai_config th_walk
 (drift 0, release `th_walks_off_2026-12-11` still current). Checked as anon with a 20 s limit and no session override:
 451 Ponder app answer carries walks, 58 of 58 doors reach a hard surface, 0 garages facing no drive, 58 homes.
 To switch off: `update training.ai_config set value = jsonb_set(value, '{live}', 'false') where key = 'th_walks';`
+
+### 2026-12-11 (late) Handoff C: court and floors so the drive meets the street (off)
+
+Source: `docs/handoff/2026-12-11/engine/eng-court-floors/proposal.sql` at commit `3bf75291` on main, applied as one
+migration (`eng_c_court_drive_tie_off_2026_12_11`): the migration fetched the file byte for byte (72,976 bytes, md5
+`e1b1d10a...`), checked its md5 and ran it, so its own DO block ran too. Switch `training.ai_config mf_court_drive_tie.on`
+false; `set_config('mf.court_drive_tie','on',true)` for one transaction.
+
+- Before (tests.sql A1): every live md5 and anchor count as the handoff states; drift 0.
+- After: `fn_mf_entry_grading_core` `fa4b8ef3...` -> `ff89248c...`; `fn_mf_apply_entry_grading` `66ae2059...` -> `c39a2993...`;
+  new `fn_mf_court_drive_tie` `fb83e678...` (definer), `fn_mf_drive_ramp_grade` `e8392f4d...`, `fn_mf_grading_cost_prep`
+  `f8e5920b...`, `fn_mf_grading_cost_eval` `9a279524...`, `fn_mf_court_drive_keeps` `a56a784d...` (the local md5s, the same
+  on live's PostgreSQL 15); anon cannot execute the five new functions (direct PostgREST call 401).
+- Off (B1): the gate on the four stored plans byte-identical before and after (660125 `5bd3506f`, 659461 `826fc90e`,
+  659512 `12f371a1`, 667574 `9393cb68`); as anon (C2) 200, same md5; a fresh Mt View app plan as anon (C0/C1) 200,
+  body md5 `83dd87ef` before and after.
+- On (B2, one transaction): 5525 Mt View Rd stored plan `set`: court -8.5 ft, drive 20.1% -> 11.9%, floors 620.5 / 641.6
+  -> 612.0 / 641.6 ft, 32 homes, non-unit 0, one `drive_ramp` terrace on Mount View Rd, estimate $110,680 -> $115,658,
+  1 core call, **1,200 ms on live**. 468 Ponder `met_by_drive` (6.4%), 451 Ponder `met`, 2622 W Heiman `met_by_drive`
+  (2.9%), all unchanged. B7: a second pass is reused (203 ms, same floors); a 4-story layout is searched again (1,879 ms).
+- **Open, before it goes on: fresh app plans have no drive mouth.** On today's app plans (owner channel, switch on) 5525
+  Mt View Rd, 468 Ponder and 1023 21st Ave N all return `no_street_mouth`: their access drives stop 3.0 ft inside the
+  parcel line, and the mouth test needs a drive within 2 ft of it. The stored 12-09 plan the handoff tested reached the
+  line. So switched on today, nothing moves on the live app path. The fix belongs to the handoff's authors (the mouth
+  tolerance, or drives drawn to the line).
+- Release `court_drive_tie_off_2026-12-11` (86). Drift 0.

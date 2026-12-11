@@ -4,6 +4,12 @@ Changes for the live engine (Supabase project `okxrvetbzpoazrybhcqj`). Neither i
 
 Apply them one at a time, by the procedure in the `optimizer-engine-work` skill: drift check, md5 check of the function, the DO block (it checks its own anchors and md5 and rolls back on any failed check), the anon PostgREST tests in `tests.sql` including the cold path, then record the release. `fn_engine_drift` does not cover `fn_plan_proforma`, `fn_planner_neighbors` or `fn_planner_street_lines`: record their md5s in `docs/handoff/2026-12-10/engine/RELEASES.md` by hand and export the sources.
 
+**Status on live (Claude engine thread, recorded in `docs/handoff/2026-12-10/engine/RELEASES.md`): A, B and C are all applied.**
+- A applied 2026-12-11 and **on** (`mf_garage_cost.fold_credit` true; `fn_plan_proforma` md5 `4d1c1af5...`, since patched again by NUM-10(c) to `be496e0f...`). Releases `proforma_garage_fold_*_2026-12-11`.
+- B applied 2026-12-11 and **on** (`planner_street_lines.on` true; `fn_planner_neighbors` md5 `61c97ead...`, `fn_planner_street_lines` `7bda679d...`). Releases `planner_street_lines_off/on_2026-12-11`.
+- C applied 2026-12-11 23:3x UTC, **off** (`mf_court_drive_tie.on` false), byte for byte from `eng-court-floors/proposal.sql` at `3bf75291`. Release `court_drive_tie_off_2026-12-11`. See RELEASES.md for the measurements and the open point (fresh app plans have no drive mouth on the parcel line).
+Do not apply A, B or C again.
+
 | | A. Garage budget without a negative line | B. Mapped street lines for the planner |
 |---|---|---|
 | Folder | [`eng-garage-net/`](eng-garage-net/proposal.md) | [`eng-street-lines/`](eng-street-lines/proposal.md) |
