@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
+const { from, or, rpc, abortSignal, legacyAbortSignal, hasSession } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
+  hasSession: vi.fn(async () => false),
 }));
 vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
-import { nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
+vi.mock('./authSession', () => ({ hasSession }));
+import { acresLabel, nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {
   beforeEach(() => {
+    hasSession.mockReset().mockResolvedValue(false);
     from.mockReset().mockReturnValue({ select: () => ({ or }) });
     or.mockReset().mockReturnValue({ limit: () => ({ abortSignal: legacyAbortSignal }) });
     rpc.mockReset().mockReturnValue({ abortSignal });
@@ -53,6 +56,78 @@ describe('searchParcels', () => {
     const hits = await searchParcels('0 Main St');
     expect(hits.map(p => p.ogcFid)).toEqual([1, 2]);
     expect(hits[0]?.parcelNumber).toBe('012');
+  });
+
+  it('LIVE-10: same-address ties sort largest-first (0 Martingale Dr)', async () => {
+    hasSession.mockResolvedValue(true);
+    abortSignal.mockResolvedValue({
+      data: [
+        { ogc_fid: 1, address: '0 MARTINGALE DR', parcelnumb: 'a', zoning: 'R10' },
+        { ogc_fid: 680719, address: '0 MARTINGALE DR', parcelnumb: 'b', zoning: 'R10' },
+        { ogc_fid: 3, address: '0 MARTINGALE DR', parcelnumb: 'c', zoning: 'AG' },
+      ],
+      error: null,
+    });
+    const acresAbort = vi.fn().mockResolvedValue({
+      data: [
+        { ogc_fid: 1, deeded_acres: 0.044 },
+        { ogc_fid: 680719, deeded_acres: 70.73 },
+        { ogc_fid: 3, deeded_acres: 1.2 },
+      ],
+      error: null,
+    });
+    from.mockReturnValue({ select: () => ({ in: () => ({ abortSignal: acresAbort }), or }) });
+    const hits = await searchParcels('0 MARTINGALE DR');
+    expect(hits.map(h => h.ogcFid)).toEqual([680719, 3, 1]);
+    expect(hits[0]).toMatchObject({ acres: 70.73 });
+    expect(acresLabel(hits[0]!.acres)).toBe('70.73 ac');
+  });
+
+  it('LIVE-10: a pinned parcel-ID hit stays first even when a neighbour is larger', async () => {
+    hasSession.mockResolvedValue(true);
+    const idAbort = vi.fn().mockResolvedValue({
+      data: [{ ogc_fid: 675423, address: '0 DELK AVE', parcelnumb: '08110007300', zoning: 'RS5' }],
+      error: null,
+    });
+    abortSignal.mockResolvedValue({
+      data: [
+        { ogc_fid: 99, address: '100 BIG LOT RD', parcelnumb: 'x', zoning: 'AG' },
+        { ogc_fid: 675423, address: '0 DELK AVE', parcelnumb: '08110007300', zoning: 'RS5' },
+      ],
+      error: null,
+    });
+    const acresAbort = vi.fn().mockResolvedValue({
+      data: [
+        { ogc_fid: 675423, deeded_acres: 0.2 },
+        { ogc_fid: 99, deeded_acres: 80 },
+      ],
+      error: null,
+    });
+    from.mockReturnValue({
+      select: () => ({
+        eq: () => ({ limit: () => ({ abortSignal: idAbort }) }),
+        in: () => ({ abortSignal: acresAbort }),
+        or,
+      }),
+    });
+    const hits = await searchParcels('675423');
+    expect(hits.map(h => h.ogcFid)).toEqual([675423, 99]);
+    expect(hits[0]).toMatchObject({ ogcFid: 675423, acres: 0.2 });
+    expect(hits[1]).toMatchObject({ ogcFid: 99, acres: 80 });
+  });
+
+  it('LIVE-10: signed-out search leaves acres off and keeps RPC order', async () => {
+    abortSignal.mockResolvedValue({
+      data: [
+        { ogc_fid: 1, address: '0 MARTINGALE DR', parcelnumb: 'a', zoning: 'R10' },
+        { ogc_fid: 680719, address: '0 MARTINGALE DR', parcelnumb: 'b', zoning: 'R10' },
+      ],
+      error: null,
+    });
+    const hits = await searchParcels('0 MARTINGALE DR');
+    expect(hits.map(h => h.ogcFid)).toEqual([1, 680719]);
+    expect(hits[0]?.acres).toBeUndefined();
+    expect(from).not.toHaveBeenCalled();
   });
 
   it('aborts the HTTP request when the search times out', async () => {
@@ -157,6 +232,11 @@ describe('searchParcels: app parcel ID and assessor-style street words (audit 93
 });
 
 describe('nearestOnStreet (audit 51faeab: "2500 W Heiman" is not a parcel number)', () => {
+  beforeEach(() => {
+    hasSession.mockReset().mockResolvedValue(false);
+    from.mockReset().mockReturnValue({ select: () => ({ or }) });
+  });
+
   it('lists the nearest numbers on the same street, closest first', async () => {
     rpc.mockReset().mockReturnValue({ abortSignal });
     abortSignal.mockReset().mockResolvedValue({ data: [
@@ -170,6 +250,29 @@ describe('nearestOnStreet (audit 51faeab: "2500 W Heiman" is not a parcel number
     expect(rpc).toHaveBeenCalledWith('find_planner_parcels', { p_query: 'W HEIMAN ST', p_limit: 50 });
     expect(near.map(h => h.address)).toEqual(['2501 W HEIMAN ST', '2518 W HEIMAN ST', '2415 W HEIMAN ST']);
   });
+
+  it('LIVE-10: attaches acres but keeps nearest-number order (does not lead with a bigger far lot)', async () => {
+    hasSession.mockResolvedValue(true);
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    abortSignal.mockReset().mockResolvedValue({ data: [
+      { ogc_fid: 1, address: '2415 W HEIMAN ST', parcelnumb: null, zoning: 'R6' },
+      { ogc_fid: 2, address: '2501 W HEIMAN ST', parcelnumb: null, zoning: 'R6' },
+      { ogc_fid: 4, address: '2600 W HEIMAN ST', parcelnumb: null, zoning: 'RM40' },
+    ], error: null });
+    const acresAbort = vi.fn().mockResolvedValue({
+      data: [
+        { ogc_fid: 2, deeded_acres: 0.15 },
+        { ogc_fid: 4, deeded_acres: 12 },
+        { ogc_fid: 1, deeded_acres: 0.2 },
+      ],
+      error: null,
+    });
+    from.mockReturnValue({ select: () => ({ in: () => ({ abortSignal: acresAbort }), or }) });
+    const near = await nearestOnStreet('2500 West Heiman Street', 3);
+    expect(near.map(h => h.address)).toEqual(['2501 W HEIMAN ST', '2415 W HEIMAN ST', '2600 W HEIMAN ST']);
+    expect(near.map(h => h.acres)).toEqual([0.15, 0.2, 12]);
+  });
+
   it('asks nothing for a query without a street number', async () => {
     rpc.mockClear();
     expect(await nearestOnStreet('Heiman')).toEqual([]);

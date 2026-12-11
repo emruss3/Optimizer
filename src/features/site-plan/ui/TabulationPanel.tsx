@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { corridorEfficiency } from '../../../engine/model';
 import type { PlannerContextResponse } from '../api/plannerContext';
+import { lotSchedule, lotScheduleCells } from './lotSchedule';
 import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
 import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } from './tabulationRows';
 
@@ -30,13 +31,23 @@ const TabulationPanel: React.FC<{
   plannerCtx: PlannerContextResponse | null;
   /** Parcel acres for DU/ac (backend value) */
   acres?: number | null;
-}> = ({ elements, metrics, plannerCtx, acres }) => {
+  /** For-sale price per heated sq ft when Financials has priced the plan (lot schedule price column). */
+  pricePerHeatedSf?: number | null;
+}> = ({ elements, metrics, plannerCtx, acres, pricePerHeatedSf }) => {
   const buildings = useMemo(
     () => elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'),
     [elements]
   );
 
   const { rows, mixOverNote } = useMemo(() => tabulationRows(buildings, metrics), [buildings, metrics]);
+  // LIVE-10: subdivision / townhome plans have no apartment unit mix — show a lot schedule instead of an empty tab
+  const lots = useMemo(
+    () => lotSchedule(elements, {
+      ...(pricePerHeatedSf != null ? { pricePerHeatedSf } : {}),
+      units: metrics?.totalUnits ?? null,
+    }),
+    [elements, pricePerHeatedSf, metrics?.totalUnits],
+  );
 
   const totals = useMemo(() => {
     const units = rows.reduce((s, r) => s + r.units, 0);
@@ -82,12 +93,50 @@ const TabulationPanel: React.FC<{
     return parts.join(' · ');
   }, [plannerCtx, metrics]);
 
-  if (rows.length === 0) return null;
-
   const num = (v: number, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d });
   // an unknown requirement is shown as unknown, never as a typology guess (1289 Currey Rd)
   const notEvaluated = metrics?.parkingStatus === 'not_evaluated';
   const unverified = metrics?.parkingStatus === 'needs_verification';
+
+  if (rows.length === 0 && lots.length === 0) return null;
+
+  if (rows.length === 0) {
+    return (
+      <div className="bg-white border border-gray-200 rounded-lg px-3 py-2" data-testid="lot-schedule">
+        <table className="w-full text-xs tabular-nums">
+          <thead>
+            <tr className="text-[10px] uppercase tracking-wide text-gray-500">
+              <th className="text-left font-medium py-0.5">Lot</th>
+              <th className="text-right font-medium">Width × depth</th>
+              <th className="text-right font-medium">Area</th>
+              <th className="text-left font-medium pl-2">Home plan</th>
+              <th className="text-right font-medium">Heated</th>
+              <th className="text-right font-medium">Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lots.map(row => {
+              const c = lotScheduleCells(row);
+              return (
+                <tr key={row.lotId} className="text-gray-800" data-testid="lot-schedule-row">
+                  <td className="py-0.5">{c.lot}</td>
+                  <td className="text-right">{c.size}</td>
+                  <td className="text-right">{c.area}</td>
+                  <td className="pl-2 text-left truncate max-w-[10rem]" title={c.home}>{c.home}</td>
+                  <td className="text-right">{c.heated}</td>
+                  <td className="text-right">{c.price}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-1.5 pt-1.5 border-t border-gray-100 text-[10px] text-gray-500">
+          {lots.length} lot{lots.length === 1 ? '' : 's'} on the sheet
+          {duAc != null ? ` · ${duAc.toFixed(1)} DU/ac` : ''}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">

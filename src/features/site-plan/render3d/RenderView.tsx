@@ -17,7 +17,8 @@ import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
 import { recall3D, remember3D } from '../../../lib/viewMemory';
 import { isProvisionalPad } from '../housing/starterHomes';
-import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
+import { aerialShot, aimedSubject, approachShots, isArchitecturalSubject, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
+import { buildingFootprints, nudgeOffFootprints } from './walkDrop';
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
@@ -416,6 +417,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           }
           facing = at ? sv.headingToward(at, wall) : null;
         }
+        // 3D-9: a drop that still lands inside a footprint (missed pick prism) is moved to open ground
+        if (at) at = nudgeOffFootprints(at, buildingFootprints(data.polygons));
         if (!at) { setShotNote('Drop the person on open ground: a street, a walk or a yard.'); return; }
         const ahead = r.controls.target.clone().sub(r.camera.position);
         pushPose();
@@ -680,8 +683,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const { subjects, obstacles, streetRoads, driveRoads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
       const roads = shot === 'site-drive' ? driveRoads : streetRoads;
       const chosen = opts.subjectId ?? selectedRef.current;
-      const house = chosen && subjects.some(s => s.id === chosen) ? chosen : previewHouse.current;
-      let entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
+      // 3D-9: Front entry frames a home, never a provisional pad / empty lot outline
+      const withHome = new Set(subjects.filter(isArchitecturalSubject).map(s => s.id));
+      const homeApproaches = approaches.filter(a => withHome.has(a.building));
+      const chosenOk = chosen && withHome.has(chosen) ? chosen : undefined;
+      const house = chosenOk ?? (previewHouse.current && withHome.has(previewHouse.current) ? previewHouse.current : undefined)
+        ?? prominentSubject(subjects)?.id;
+      let entranceWalks = house ? homeApproaches.filter(a => a.building === house) : homeApproaches;
       const placesFor = (walks: typeof approaches) => shot === 'approach' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
         : shot === 'garage' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
         : (shot === 'street' || shot === 'site-drive') ? streetShots(subjects, obstacles, roads, picture, trees, r.model.groundAt, foreground, house) : [];
@@ -691,7 +699,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       // another home's entry and says whose it is.
       let widenedFrom: string | null = null;
       if (!candidates.length && house && (shot === 'approach' || shot === 'garage')) {
-        const others = placePool(approaches, house);
+        const others = placePool(homeApproaches, house);
         const found = placesFor(others);
         if (found.length) { candidates = found; entranceWalks = others; widenedFrom = house; }
       }

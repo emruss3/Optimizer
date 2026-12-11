@@ -85,6 +85,11 @@ export interface UtilitiesInput {
    *  pavement's own centrelines, with the grading plan's height at each station (render3d/serviceCorridor). Read only
    *  when `profiles` is empty. */
   corridors?: ServiceCorridor[];
+  /** Drawn driveway (or private-drive) centreline from a home to the street it meets: one-lot / infill plans run
+   *  water, sewer and electric along this path so the service length matches the driveway (LIVE-8). */
+  accessPaths?: Array<{ home: string; path: P[] }>;
+  /** The engine's stated drive length, feet, when it differs from the drawn driveway (flagged, not used for length). */
+  engineDriveFt?: number | null;
 }
 export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
 export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null; existing?: boolean }
@@ -438,10 +443,18 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
   }
   const atBuilding = (h: UtilityHome): Lateral | null => { const at = privateAt.get(h.id); return at ? { home: h.id, label: h.label, path: [at, at], lengthFt: 0 } : null; };
+  // one-lot / infill: services follow the drawn driveway to the street (LIVE-8), not a straight cut across the parcel
+  const accessByHome = new Map((input.accessPaths ?? []).filter(a => a.path.length >= 2).map(a => [a.home, a.path] as const));
+  const alongAccess = (h: UtilityHome): Lateral | null => {
+    const path = accessByHome.get(h.id);
+    if (!path) return null;
+    const lengthFt = Math.round((lineLength(path) / FT) * 10) / 10;
+    return { home: h.id, label: h.label, path, lengthFt };
+  };
   const laterals: SewerLateral[] = [];
   for (const h of input.homes) {
     if (onExisting.has(h.id)) {
-      const s = atBuilding(h) ?? service(h, existing);
+      const s = atBuilding(h) ?? alongAccess(h) ?? service(h, existing);
       // the public main's depth is not on record: the gravity check cannot be made
       if (s) laterals.push({ ...s, mainInvertFt: NaN, houseDrainFt: h.floorM == null ? null : Math.round((toFt(h.floorM) - HOUSE_DRAIN_FT) * 10) / 10, marginFt: null, gravity: null, existing: true });
       continue;
@@ -454,8 +467,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const marginFt = houseDrainFt == null || !Number.isFinite(mainInvertFt) ? null : Math.round((houseDrainFt - s.lengthFt * LATERAL_SLOPE - mainInvertFt) * 10) / 10;
     laterals.push({ ...s, mainInvertFt: Math.round(mainInvertFt * 10) / 10, houseDrainFt: houseDrainFt == null ? null : Math.round(houseDrainFt * 10) / 10, marginFt, gravity: marginFt == null ? null : marginFt >= 0 });
   }
-  const waterServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? service(h, existing) : service(h, waterMains))).filter((s): s is Lateral => !!s);
-  const electricServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? service(h, existing) : service(h, conduit))).filter((s): s is Lateral => !!s);
+  const waterServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? alongAccess(h) ?? service(h, existing) : service(h, waterMains))).filter((s): s is Lateral => !!s);
+  const electricServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? alongAccess(h) ?? service(h, existing) : service(h, conduit))).filter((s): s is Lateral => !!s);
 
   // a dip in a street's profile inside the site: the gravity main would run uphill out of it
   const sags: UtilitiesPlan['sags'] = [];
@@ -523,6 +536,17 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       detail: `the mains follow the plan's ${[runs.some(c => !c.tie && !c.court) ? 'streets' : '', runs.some(c => !c.tie && c.court) ? 'alleys' : ''].filter(Boolean).join(' and ')}, at the grading plan's heights; no street profile is designed for them` }] : []),
     ...(privateRuns.length ? [{ id: 'site.private', label: 'On-site private lines', value: `${ft(privateRuns.reduce((t, l) => t + lineLength(l), 0))} ft each of sewer, water and electric`, limit: 'one tap at the public street, a run to each building', pass: true,
       detail: `${onSite.length} buildings share one line per utility from a single tap at the street: sewer ${Math.max(6, ...onSite.map(h => sizeOf(h.id).sewerIn))} in, water ${onSite.some(h => sizeOf(h.id).fireIn != null) ? `${Math.max(6, ...onSite.map(h => sizeOf(h.id).waterIn))} in, a fire service main (NFPA 24, 6 in minimum)` : `${Math.max(...onSite.map(h => sizeOf(h.id).waterIn))} in`}` }] : []),
+    // LIVE-8: the drawn driveway is the length; an engine note that disagrees is flagged, not used for cost
+    ...(() => {
+      const along = [...accessByHome.values()].map(p => Math.round((lineLength(p) / FT) * 10) / 10);
+      if (!along.length) return [];
+      const planFt = Math.max(...along);
+      const engineFt = input.engineDriveFt;
+      const disagrees = engineFt != null && Number.isFinite(engineFt) && engineFt > 0 && Math.abs(planFt - engineFt) > 25;
+      return [{ id: 'access.drive', label: 'Driveway and service length', value: `${planFt} ft along the drawn driveway`,
+        limit: disagrees ? `the engine note says ${engineFt} ft; the plan's drawn driveway is used` : 'services follow the drawn driveway to the street',
+        pass: true, ...(disagrees ? { detail: `Engine note ${engineFt} ft disagrees with the drawn driveway (${planFt} ft); Grading, Utilities and the budget use the plan` } : {}) }];
+    })(),
   ];
   return { sewer: { mains: [...sewerMains, ...privateSewer], manholes, laterals }, water: { mains: [...waterMains, ...privateWater], hydrants, services: waterServices }, electric: { conduit: [...conduit, ...privateConduit], services: electricServices, lights },
     storm: { trunks: [...trunks, ...parkingRuns], inlets, crossings, outfall }, quantities, checks, sags,

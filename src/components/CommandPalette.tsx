@@ -6,7 +6,7 @@ import {
   Clock, Star, Zap
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { searchParcels } from '../lib/parcelSearch';
+import { acresLabel, searchParcels } from '../lib/parcelSearch';
 
 interface CommandItem {
   id: string;
@@ -164,19 +164,20 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       const results: CommandItem[] = [];
       
       if (supabase) {
-        const parcels = (await searchParcels(searchQuery, 10, signal)).map(h => ({ ogc_fid: h.ogcFid, parcelnumb: h.parcelNumber, address: h.address, zoning: h.zoning }));
+        const parcels = await searchParcels(searchQuery, 10, signal);
         if (signal.aborted) return;
 
         if (parcels) {
-          parcels.forEach(parcel => {
-            const address = parcel.address || 'Unknown Address';
+          parcels.forEach(h => {
+            const address = h.address || 'Unknown Address';
+            const subtitle = [h.parcelNumber, acresLabel(h.acres), h.zoning].filter(Boolean).join(' · ');
             results.push({
-              id: `parcel-${parcel.ogc_fid}`,
+              id: `parcel-${h.ogcFid}`,
               title: address,
-              subtitle: `${parcel.parcelnumb} • ${parcel.zoning}`,
+              subtitle,
               category: 'parcel',
               icon: <MapPin className="w-4 h-4" />,
-              action: () => { void openParcel(Number(parcel.ogc_fid), address); },
+              action: () => { void openParcel(Number(h.ogcFid), address); },
             });
           });
         }

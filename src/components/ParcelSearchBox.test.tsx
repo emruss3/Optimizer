@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 const { searchParcels, nearestOnStreet } = vi.hoisted(() => ({ searchParcels: vi.fn(), nearestOnStreet: vi.fn() }));
-vi.mock('../lib/parcelSearch', () => ({ searchParcels, nearestOnStreet }));
+vi.mock('../lib/parcelSearch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/parcelSearch')>();
+  return { ...actual, searchParcels, nearestOnStreet };
+});
 import ParcelSearchBox from './ParcelSearchBox';
 
 describe('ParcelSearchBox nearby fallback (audit 22f25e7, P2)', () => {

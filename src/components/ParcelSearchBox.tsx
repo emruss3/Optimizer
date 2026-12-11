@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Search, MapPin, ArrowRight } from 'lucide-react';
-import { nearestOnStreet, searchParcels, type ParcelHit } from '../lib/parcelSearch';
+import { acresLabel, nearestOnStreet, searchParcels, type ParcelHit } from '../lib/parcelSearch';
+
+function hitMeta(h: ParcelHit): string {
+  return [h.parcelNumber, acresLabel(h.acres), h.zoning].filter(Boolean).join(' · ');
+}
 
 /**
  * The one parcel search: a field, and under it the parcels that match by
@@ -96,7 +100,10 @@ const ParcelSearchBox: React.FC<{
                   <li key={h.ogcFid}>
                     <button onClick={() => pick(h)} className="w-full text-left px-3 py-1.5 flex items-center gap-3 hover:bg-gray-50">
                       <MapPin className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                      <span className="min-w-0 flex-1 text-sm text-gray-900 truncate">{h.address}<span className="text-xs text-gray-500">{h.zoning ? ` · ${h.zoning}` : ''}</span></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-gray-900 truncate">{h.address}</span>
+                        <span className="block text-xs text-gray-500 truncate">{hitMeta(h)}</span>
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -107,11 +114,11 @@ const ParcelSearchBox: React.FC<{
             <ul className={`divide-y divide-gray-100 bg-white ${floating ? '' : 'border border-gray-200 rounded-lg'}`} data-testid={`${idPrefix}-results`}>
               {hits.map(h => (
                 <li key={h.ogcFid}>
-                  <button onClick={() => pick(h)} className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-gray-50">
+                  <button onClick={() => pick(h)} className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-gray-50" data-acres={h.acres ?? undefined}>
                     <MapPin className="w-4 h-4 text-gray-400 flex-shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-gray-900 truncate">{h.address}</span>
-                      <span className="block text-xs text-gray-500 truncate">{[h.parcelNumber, h.zoning].filter(Boolean).join(' · ')}</span>
+                      <span className="block text-xs text-gray-500 truncate">{hitMeta(h)}</span>
                     </span>
                     <ArrowRight className="w-4 h-4 text-gray-300" />
                   </button>
