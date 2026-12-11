@@ -161,6 +161,39 @@ before land rises $70,123 (98,765 sq ft x $0.71).
 
 Migration `mf_square_ring_revoke_public_2026_12_11`: `revoke execute ... from public` on `fn_mf_square_ring_pass`, `fn_mf_square_ring` and `fn_generate_podium_site_plan`. anon, authenticated and service_role keep their explicit grants (checked in `pg_proc.proacl` after), so no caller changes and no function body changed (md5s as recorded above). `fn_generate_podium_site_plan` search_path ("public, extensions", no pg_temp) is left for the next time that function is patched, as the review asked.
 
+### 2026-12-11 (evening) MF-4 engine half: garage counted from bays (off)
+
+Files: `docs/handoff/2026-12-11/engine/eng-garage-bays/` (01 new function, 02 floor of 330 sq ft a stall, 03 podium patch).
+Switch: `training.ai_config` `mf_garage_bays.on` false (opts: 9 x 18 ft stalls, 24 ft aisle, 10 ft rise at 12%, 24 ft
+landings, 2 stairs + 1 elevator bank, `min_sf_per_stall` 330); `set_config('mf.garage_bays','on',true)` for one
+transaction.
+
+- `fn_mf_garage_bays(geometry, jsonb)` new, md5 `fc6d4295...`, security invoker, search_path pinned, PUBLIC revoked.
+- `fn_generate_podium_site_plan` md5 `02e72a5d...` to `b278d875...`. When on, the garage level (`stalls_per_level`) is
+  the bay count instead of plate / 370, and `parking.garage_bays` carries the count, losses, sq ft a stall and the flat
+  number it replaced. Flag `garage_counted_from_bays_v1`.
+- Off: 553602, 558613 and 659461 podium plans byte-identical before and after (md5 `6b43eba8`, `4b646dc5`, `42615958`).
+  Anon through PostgREST: 200, same md5.
+- On (one transaction): 1023 21st Ave N 202 -> 218 a level (343 sq ft a stall), 353 -> 381 stalls; 2700 Charlotte 216 ->
+  243 (330), 378 -> 425; 468 Ponder 237 -> 265 (held to 330 from 310 bays), stalls stay 186 (the target). Homes
+  unchanged on all three (UZO: parking does not limit homes). 330 to 870 ms a call.
+- Release `mf_garage_bays_off_2026-12-11`. Drift 0.
+
+### 2026-12-11 (evening) Garage-parking option in fn_max_buildout (off)
+
+File: `docs/handoff/2026-12-11/engine/eng-garage-option/proposal.sql.txt`. Owner ruling 12-11: the engine keeps the
+parking (supersedes `p487850-max/ENGINE.md` item 3) and returns the garage option so Compare options can price it.
+Switch: `max_buildout_garage_option.on` false (`garage_sf_per_stall` 340); `set_config('mf.garage_option','on',true)`.
+
+- `fn_max_buildout_attach_garage(jsonb, text)` new, md5 `05db1688...`, security definer, search_path pinned, PUBLIC
+  revoked. `fn_max_buildout` md5 `26bb430a...` to `85692a82...` (one line: the attacher after the base call).
+- Off: `fn_max_buildout` 487850, 553602, 659461 byte-identical (md5 `4324fdcf`, `c4c3a71a`, `9a4f3d28`); anon 200, same md5.
+- Incident: the first version ran as the caller, and anon cannot read `training.ai_config`, so `fn_max_buildout` returned
+  401 through PostgREST for about 22 s (22:59:09 to 22:59:31 UTC) until the attacher was made security definer.
+- On, 1011 21st Ave N: `garage_parking_option` 240,240 GSF (FAR binds), 320 homes at 750 sq ft (410 stalls, 2 garage
+  levels under a 72,072 sq ft plate), 274 at 875 (373 stalls, 2 levels), 154 at 1,550; surface maximum 108, so +212.
+- Release `max_buildout_garage_option_off_2026-12-11`. Drift 0.
+
 ## 2026-12-11: GRD-6 engine half, townhome mews walks to every door (off)
 
 New `fn_th_v3_walks` (md5 `c245ef77cbc2b7b30a30fc3ca6b7d252`) and its switch `fn_th_v3_walks_apply` (md5
@@ -181,3 +214,29 @@ Owner chose "Switch it on now" on the decision card. `training.ai_config th_walk
 (drift 0, release `th_walks_off_2026-12-11` still current). Checked as anon with a 20 s limit and no session override:
 451 Ponder app answer carries walks, 58 of 58 doors reach a hard surface, 0 garages facing no drive, 58 homes.
 To switch off: `update training.ai_config set value = jsonb_set(value, '{live}', 'false') where key = 'th_walks';`
+
+### 2026-12-11 (late) Handoff C: court and floors so the drive meets the street (off)
+
+Source: `docs/handoff/2026-12-11/engine/eng-court-floors/proposal.sql` at commit `3bf75291` on main, applied as one
+migration (`eng_c_court_drive_tie_off_2026_12_11`): the migration fetched the file byte for byte (72,976 bytes, md5
+`e1b1d10a...`), checked its md5 and ran it, so its own DO block ran too. Switch `training.ai_config mf_court_drive_tie.on`
+false; `set_config('mf.court_drive_tie','on',true)` for one transaction.
+
+- Before (tests.sql A1): every live md5 and anchor count as the handoff states; drift 0.
+- After: `fn_mf_entry_grading_core` `fa4b8ef3...` -> `ff89248c...`; `fn_mf_apply_entry_grading` `66ae2059...` -> `c39a2993...`;
+  new `fn_mf_court_drive_tie` `fb83e678...` (definer), `fn_mf_drive_ramp_grade` `e8392f4d...`, `fn_mf_grading_cost_prep`
+  `f8e5920b...`, `fn_mf_grading_cost_eval` `9a279524...`, `fn_mf_court_drive_keeps` `a56a784d...` (the local md5s, the same
+  on live's PostgreSQL 15); anon cannot execute the five new functions (direct PostgREST call 401).
+- Off (B1): the gate on the four stored plans byte-identical before and after (660125 `5bd3506f`, 659461 `826fc90e`,
+  659512 `12f371a1`, 667574 `9393cb68`); as anon (C2) 200, same md5; a fresh Mt View app plan as anon (C0/C1) 200,
+  body md5 `83dd87ef` before and after.
+- On (B2, one transaction): 5525 Mt View Rd stored plan `set`: court -8.5 ft, drive 20.1% -> 11.9%, floors 620.5 / 641.6
+  -> 612.0 / 641.6 ft, 32 homes, non-unit 0, one `drive_ramp` terrace on Mount View Rd, estimate $110,680 -> $115,658,
+  1 core call, **1,200 ms on live**. 468 Ponder `met_by_drive` (6.4%), 451 Ponder `met`, 2622 W Heiman `met_by_drive`
+  (2.9%), all unchanged. B7: a second pass is reused (203 ms, same floors); a 4-story layout is searched again (1,879 ms).
+- **Open, before it goes on: fresh app plans have no drive mouth.** On today's app plans (owner channel, switch on) 5525
+  Mt View Rd, 468 Ponder and 1023 21st Ave N all return `no_street_mouth`: their access drives stop 3.0 ft inside the
+  parcel line, and the mouth test needs a drive within 2 ft of it. The stored 12-09 plan the handoff tested reached the
+  line. So switched on today, nothing moves on the live app path. The fix belongs to the handoff's authors (the mouth
+  tolerance, or drives drawn to the line).
+- Release `court_drive_tie_off_2026-12-11` (86). Drift 0.

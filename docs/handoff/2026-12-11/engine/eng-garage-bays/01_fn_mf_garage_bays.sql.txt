@@ -1,0 +1,115 @@
+-- Applied as migration mf_garage_bays_fn_2026_12_11 (new function; nothing calls it until 03).
+create or replace function public.fn_mf_garage_bays(p_plate geometry, p_opts jsonb default '{}'::jsonb)
+returns jsonb language plpgsql stable
+set search_path = pg_catalog, public, extensions, pg_temp
+as $fn$
+-- MF-4 engine half (audit 12-10): a garage level's stalls counted from bays, one arm at a time, the way the app draws
+-- them (src/features/site-plan/api/connectedGarageLayout.ts): every long wall of the plate offers bays parallel to
+-- itself (60 ft double-loaded: 18 ft stalls, 24 ft aisle, 18 ft stalls; 42 ft single-loaded), bays are taken greatest
+-- first, and a bay that crosses one already taken is cut back to it. A stall counts only where its full 9 x 18 ft and
+-- the aisle in front of it lie inside the plate. Then one ramp bay (rise / grade + both landings, one stall row) and
+-- the stair and elevator cores are taken out. Returns the count and the sq ft a stall it implies.
+declare
+  sw_ numeric := coalesce((p_opts->>'stall_w_ft')::numeric, 9);
+  sd_ numeric := coalesce((p_opts->>'stall_d_ft')::numeric, 18);
+  aw_ numeric := coalesce((p_opts->>'aisle_ft')::numeric, 24);
+  tol numeric := coalesce((p_opts->>'wall_tol_ft')::numeric, 1.5);
+  max_bays int := coalesce((p_opts->>'max_bays')::int, 40);
+  budget_ms numeric := coalesce((p_opts->>'budget_ms')::numeric, 4000);
+  rise numeric := coalesce((p_opts->>'ramp_rise_ft')::numeric, 10);
+  grade numeric := coalesce((p_opts->>'ramp_grade')::numeric, 0.12);
+  landing numeric := coalesce((p_opts->>'ramp_landing_ft')::numeric, 24);
+  with_ramp boolean := coalesce((p_opts->>'ramp')::boolean, true);
+  stairs int := coalesce((p_opts->>'stairs')::int, 2);
+  elevators int := coalesce((p_opts->>'elevators')::int, 1);
+  stair_stalls numeric := coalesce((p_opts->>'stalls_per_stair')::numeric, 2);
+  elev_stalls numeric := coalesce((p_opts->>'stalls_per_elevator_bank')::numeric, 3);
+  P geometry; rem geometry; ring geometry; c geometry; t0 timestamptz := clock_timestamp();
+  walls jsonb := '[]'::jsonb; w jsonb; i int; n int; a numeric; p1 geometry; p2 geometry; len numeric;
+  best jsonb; cand jsonb; picked jsonb := '[]'::jsonb; total int := 0; it int := 0;
+  rr geometry; ymin numeric; ymax numeric; xmin numeric; xmax numeric; yw numeric; s int; k int; kmax int; y0 numeric;
+  r1 jsonb; r2 jsonb; cut geometry; lost_ramp int; lost_cores int; net int;
+begin
+  if p_plate is null or st_isempty(p_plate) then return null; end if;
+  P := (select dd.geom from st_dump(st_collectionextract(st_makevalid(p_plate), 3)) dd order by st_area(dd.geom) desc limit 1);
+  c := st_centroid(P);
+  ring := st_exteriorring(st_simplifypreservetopology(P, tol));
+  n := st_npoints(ring);
+  -- the walls: sides of the simplified outline at least three stalls long
+  for i in 1 .. n - 1 loop
+    p1 := st_pointn(ring, i); p2 := st_pointn(ring, i + 1); len := st_distance(p1, p2);
+    continue when len < 3 * sw_;
+    a := atan2(st_y(p2) - st_y(p1), st_x(p2) - st_x(p1));
+    walls := walls || jsonb_build_object('a', a, 'mx', (st_x(p1) + st_x(p2)) / 2, 'my', (st_y(p1) + st_y(p2)) / 2, 'len', round(len));
+  end loop;
+  rem := P;
+  loop
+    exit when it >= max_bays or extract(epoch from clock_timestamp() - t0) * 1000 > budget_ms;
+    it := it + 1; best := null;
+    for w in select * from jsonb_array_elements(walls) loop
+      a := (w->>'a')::numeric;
+      rr := st_rotate(rem, -a, c);
+      continue when rr is null or st_isempty(rr);
+      xmin := st_xmin(rr) - 1; xmax := st_xmax(rr) + 1; ymin := st_ymin(rr); ymax := st_ymax(rr);
+      yw := st_y(st_rotate(st_setsrid(st_makepoint((w->>'mx')::numeric, (w->>'my')::numeric), st_srid(P)), -a, c));
+      -- the plate lies on one side of its wall; bays step away from the wall on that side
+      s := case when st_contains(st_rotate(P, -a, c), st_setsrid(st_makepoint(st_x(st_rotate(st_setsrid(st_makepoint((w->>'mx')::numeric, (w->>'my')::numeric), st_srid(P)), -a, c)), yw + 1), st_srid(P))) then 1 else -1 end;
+      kmax := ceil(case when s = 1 then ymax - yw else yw - ymin end / (2 * sd_ + aw_))::int;
+      for k in 0 .. greatest(kmax, 0) loop
+        y0 := k * (2 * sd_ + aw_);
+        begin
+          -- double-loaded, then single-loaded (stalls on the wall side)
+          for cand in select jsonb_build_object('t', t.t, 'depth', t.d) from (values ('double', 2 * sd_ + aw_), ('single', sd_ + aw_)) t(t, d) loop
+            declare lo numeric; f numeric[]; segs geometry; stl int := 0; aisle geometry; rws numeric[][]; ri int; seg geometry; q record;
+            begin
+              lo := yw + s * y0;
+              -- rws as offsets from the wall-side edge: [stall band from, stall band to, aisle from, aisle to]
+              if cand->>'t' = 'double' then rws := array[[0, sd_, sd_, sd_ + aw_], [sd_ + aw_, 2 * sd_ + aw_, sd_, sd_ + aw_]];
+              else rws := array[[0, sd_, sd_, sd_ + aw_]]; end if;
+              aisle := null;
+              for ri in 1 .. array_length(rws, 1) loop
+                segs := null;
+                foreach f slice 1 in array array[array[rws[ri][1] + 0.25, 0], array[rws[ri][2] - 0.25, 0], array[rws[ri][3] + 0.25, 0], array[rws[ri][4] - 0.25, 0]] loop
+                  seg := st_intersection(st_setsrid(st_makeline(st_makepoint(xmin, lo + s * f[1]), st_makepoint(xmax, lo + s * f[1])), st_srid(P)), rr);
+                  seg := st_translate(st_collectionextract(seg, 2), 0, -(lo + s * f[1]));
+                  segs := case when segs is null then seg else st_collectionextract(st_intersection(segs, seg), 2) end;
+                  exit when segs is null or st_isempty(segs);
+                end loop;
+                continue when segs is null or st_isempty(segs);
+                for q in select (st_dump(st_linemerge(segs))).geom g loop
+                  stl := stl + floor(st_length(q.g) / sw_)::int;
+                  if floor(st_length(q.g) / sw_) >= 1 then aisle := case when aisle is null then q.g else st_union(aisle, q.g) end; end if;
+                end loop;
+              end loop;
+              if stl >= 2 and (best is null or stl > (best->>'stalls')::int) then
+                best := jsonb_build_object('stalls', stl, 'a', a, 'lo', lo, 's', s, 't', cand->>'t', 'depth', (cand->>'depth')::numeric,
+                  'x0', st_xmin(aisle), 'x1', st_xmax(aisle), 'wall_len', w->'len', 'k', k);
+              end if;
+            end;
+          end loop;
+        end;
+      end loop;
+    end loop;
+    exit when best is null;
+    -- take the bay out of the plate: its strip over the run its stalls use
+    cut := st_rotate(st_setsrid(st_makeenvelope((best->>'x0')::numeric, least((best->>'lo')::numeric, (best->>'lo')::numeric + (best->>'s')::int * (best->>'depth')::numeric),
+             (best->>'x1')::numeric, greatest((best->>'lo')::numeric, (best->>'lo')::numeric + (best->>'s')::int * (best->>'depth')::numeric)), st_srid(P)), (best->>'a')::numeric, c);
+    rem := st_collectionextract(st_makevalid(st_difference(rem, cut)), 3);
+    total := total + (best->>'stalls')::int;
+    picked := picked || jsonb_build_array(jsonb_build_object('type', best->>'t', 'stalls', (best->>'stalls')::int, 'wall_deg', round(degrees((best->>'a')::numeric)::numeric, 1),
+      'wall_ft', best->'wall_len', 'step', best->'k', 'run_ft', round((best->>'x1')::numeric - (best->>'x0')::numeric)));
+    exit when rem is null or st_isempty(rem) or st_area(rem) < (sd_ + aw_) * 3 * sw_;
+  end loop;
+  lost_ramp := case when with_ramp then ceil((rise / grade + 2 * landing) / sw_)::int else 0 end;
+  lost_cores := ceil(stairs * stair_stalls + elevators * elev_stalls)::int;
+  net := greatest(0, total - lost_ramp - lost_cores);
+  return jsonb_build_object('version', 'garage_bays_v1', 'stalls', net, 'stalls_in_bays', total,
+    'lost', jsonb_build_object('ramp', lost_ramp, 'cores', lost_cores),
+    'plate_sf', round(st_area(P)::numeric), 'sf_per_stall', round(st_area(P)::numeric / nullif(net, 0)),
+    'bays', picked, 'walls', jsonb_array_length(walls), 'ms', round(extract(epoch from clock_timestamp() - t0) * 1000),
+    'basis', format('%s x %s ft stalls on a %s ft aisle; bays parallel to each wall, greatest first; one ramp (%s ft rise at %s%%, %s ft landings) and %s stairs + %s elevator bank taken out',
+      sw_, sd_, aw_, rise, round(grade * 100), landing, stairs, elevators));
+end $fn$;
+
+revoke execute on function public.fn_mf_garage_bays(geometry, jsonb) from public;
+grant execute on function public.fn_mf_garage_bays(geometry, jsonb) to anon, authenticated, service_role;

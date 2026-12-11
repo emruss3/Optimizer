@@ -1,0 +1,64 @@
+-- 1011 21st Ave N (487850): the engine keeps the parking (owner ruling 12-11, which supersedes p487850-max/ENGINE.md
+-- item 3) and also returns the garage-parking option, so Compare options can price it. fn_max_buildout gains
+-- garage_parking_option when training.ai_config max_buildout_garage_option.on is true (default false);
+-- set_config('mf.garage_option','on',true) turns it on for one transaction. Off: the output is unchanged.
+insert into training.ai_config(key, value) values ('max_buildout_garage_option', jsonb_build_object('on', false,
+  'garage_sf_per_stall', 340,
+  'source', '2026-12-11 owner: the engine keeps the parking and returns the garage option so Compare options can price it. 340 sq ft a stall is the middle of the MF-4 scope range (330-350) for a garage counted from bays'))
+on conflict (key) do nothing;
+
+create or replace function public.fn_max_buildout_attach_garage(p_m jsonb, p_typology text default 'multifamily')
+returns jsonb language plpgsql stable
+set search_path = pg_catalog, public, extensions, pg_temp
+as $fn$
+-- The garage-parking option: the floor area with no parking land (structured_parking_ceiling), the homes it holds at
+-- each average home size in the band, the stalls those homes take at the market ratio, and the garage floor area and
+-- levels under the building plate that hold them. Nothing here caps homes; it states what the garage takes.
+declare cfg jsonb := (select value from training.ai_config where key = 'max_buildout_garage_option');
+  sc jsonb; gsf numeric; st int; plate numeric; sfps numeric; dcap numeric; opts jsonb := '[]'::jsonb; ug numeric; u int; pkr numeric; stl int;
+  best jsonb; surf int;
+begin
+  if p_m is null or p_m ? 'error' or not (p_m ? 'structured_parking_ceiling') then return p_m; end if;
+  if coalesce(nullif(current_setting('mf.garage_option', true), ''), case when coalesce(cfg->'on' = 'true'::jsonb, false) then 'on' else 'off' end) <> 'on' then return p_m; end if;
+  sc := p_m->'structured_parking_ceiling';
+  gsf := (sc->>'gsf')::numeric; st := greatest(1, coalesce((sc->>'stories')::int, 1));
+  if gsf is null or gsf <= 0 then return p_m; end if;
+  plate := least(coalesce((p_m#>>'{assumptions,usable_land_sqft}')::numeric, gsf / st), coalesce((p_m#>>'{entitlement_capacity,max_impervious_sqft}')::numeric, 1e12));
+  sfps := coalesce((cfg->>'garage_sf_per_stall')::numeric, 340);
+  dcap := nullif(p_m#>>'{entitlement_capacity,max_units}', '')::numeric;
+  for ug in select unnest(array[750, 875, 950, 1150, 1350, 1550]::numeric[]) loop
+    u := floor(gsf / ug)::int;
+    if dcap is not null then u := least(u, floor(dcap)::int); end if;
+    pkr := public.fn_parking_ratio_for_unit_gsf(p_typology, ug);
+    stl := ceil(u * pkr)::int;
+    opts := opts || jsonb_build_array(jsonb_build_object('unit_gsf', ug, 'units', u, 'gsf', round(u * ug), 'parking_ratio', round(pkr, 2),
+      'stalls', stl, 'garage_sf', round(stl * sfps), 'garage_levels', ceil(stl * sfps / nullif(plate, 0))::int));
+  end loop;
+  best := opts->0;
+  surf := coalesce((p_m#>>'{program_frontier,units_max_option,units}')::int, (p_m->>'units_at_max')::int);
+  return p_m || jsonb_build_object('garage_parking_option', jsonb_build_object(
+    'version', 'garage_option_v1', 'gsf', round(gsf), 'stories', st, 'binding', sc->'binding',
+    'units_max', (best->>'units')::int, 'stalls_at_units_max', (best->>'stalls')::int, 'garage_levels_at_units_max', (best->>'garage_levels')::int,
+    'surface_units_max', surf, 'homes_over_surface', (best->>'units')::int - coalesce(surf, 0),
+    'garage_plate_sf', round(plate), 'garage_sf_per_stall', sfps, 'options', opts,
+    'basis', format('No parking land: %s GSF (%s), homes at each average home size, stalls at the market ratio, garage at %s sq ft a stall under a %s sq ft plate (the smaller of the usable land and the impervious cap). Price it; it does not cap homes',
+      round(gsf), sc->>'binding', sfps, round(plate))));
+end $fn$;
+revoke execute on function public.fn_max_buildout_attach_garage(jsonb, text) from public;
+grant execute on function public.fn_max_buildout_attach_garage(jsonb, text) to anon, authenticated, service_role;
+
+do $$
+declare src text; a1 text;
+begin
+  select pg_get_functiondef('public.fn_max_buildout(integer,text)'::regprocedure) into src;
+  if md5(src) <> '26bb430a34246ef42ae36e931e4545b8' then raise exception 'fn_max_buildout drifted: %', md5(src); end if;
+  a1 := '  m := public.fn_max_buildout_base(p_ogc_fid, p_typology);';
+  if (length(src) - length(replace(src, a1, ''))) / length(a1) <> 1 then raise exception 'anchor'; end if;
+  src := replace(src, a1, a1 || chr(10) || '  m := public.fn_max_buildout_attach_garage(m, p_typology);  -- garage option (ai_config max_buildout_garage_option, default off)');
+  execute src;
+end $$;
+
+-- Applied as migration max_buildout_garage_option_off_2026_12_11, then max_buildout_attach_garage_definer_2026_12_11:
+-- fn_max_buildout runs as the caller, and anon cannot read training.ai_config, so the switch read returned 401 through
+-- PostgREST for about 22 seconds (22:59:09 to 22:59:31 UTC) until the attacher was made security definer.
+alter function public.fn_max_buildout_attach_garage(jsonb, text) security definer;

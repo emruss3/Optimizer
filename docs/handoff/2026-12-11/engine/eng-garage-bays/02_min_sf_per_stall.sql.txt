@@ -1,0 +1,22 @@
+-- Applied as migration mf_garage_bays_min_sf_2026_12_11.
+-- The bay count leaves out the cross-aisles that join bays end to end, so on a clean rectangle it packs to about
+-- 283 sq ft a stall (468 Ponder). Hold the count to the plate over a stated minimum of 330 sq ft a stall (the low end
+-- of the scope's 330-350 range), and say when that binds (capped_from).
+update training.ai_config set value = jsonb_set(value, '{opts,min_sf_per_stall}', '330'::jsonb) where key = 'mf_garage_bays';
+do $$
+declare src text; a1 text; a2 text;
+begin
+  select pg_get_functiondef('public.fn_mf_garage_bays(geometry,jsonb)'::regprocedure) into src;
+  a1 := '  net := greatest(0, total - lost_ramp - lost_cores);';
+  a2 := '''lost'', jsonb_build_object(''ramp'', lost_ramp, ''cores'', lost_cores),';
+  if (length(src) - length(replace(src, a1, ''))) / length(a1) <> 1 then raise exception 'a1'; end if;
+  if (length(src) - length(replace(src, a2, ''))) / length(a2) <> 1 then raise exception 'a2'; end if;
+  src := replace(src, a1, a1 || chr(10) ||
+'  -- cross-aisles joining the bays are not drawn here: the count is held to the plate over a stated minimum sq ft a stall
+  if coalesce((p_opts->>''min_sf_per_stall'')::numeric, 330) > 0 and net > floor(st_area(P)::numeric / coalesce((p_opts->>''min_sf_per_stall'')::numeric, 330)) then
+    capped := net; net := floor(st_area(P)::numeric / coalesce((p_opts->>''min_sf_per_stall'')::numeric, 330))::int;
+  end if;');
+  src := replace(src, a2, a2 || ' ''capped_from'', capped, ''min_sf_per_stall'', coalesce((p_opts->>''min_sf_per_stall'')::numeric, 330),');
+  src := replace(src, 'lost_cores int; net int;', 'lost_cores int; net int; capped int;');
+  execute src;
+end $$;
