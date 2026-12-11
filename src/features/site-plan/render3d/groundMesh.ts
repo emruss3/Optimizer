@@ -137,6 +137,8 @@ export interface GroundStats {
   faceTriangles: number;
   /** calls made to the plan */
   planReads: number;
+  /** the plan's reads in each stage, and after the mesh is drawn (the wall check) */
+  readsBy?: Record<string, number>;
   cells: number;
   cellsAtFloor: number;
   cutCells: number;
@@ -564,7 +566,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     }
   };
   markOnEdge();
-  const tPaint = now();
+  const tPaint = now(), rPaint = planReads;
 
   // ---- cells: split where a line crosses a cell larger than the break size, or where the plan bends inside it
   const leaves = new GI(1 << 15);       // i, j, n (lattice squares)
@@ -655,7 +657,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const NL = leafCut.n;
   /** the square a cell covers: its middle, x and y, and its side, metres */
   const cellOf = (l: number): [number, number, number] => [ox + (leaves.a[l * 3]! + leaves.a[l * 3 + 2]! / 2) * pitch, oy + (leaves.a[l * 3 + 1]! + leaves.a[l * 3 + 2]! / 2) * pitch, leaves.a[l * 3 + 2]! * pitch];
-  const tRefine = now();
+  const tRefine = now(), rRefine = planReads;
 
   // ---- points. One id per place (to 0.1 mm), so a line's crossing of a cell border is the same point in both cells.
   const vid = new PairTable(1 << 15);
@@ -850,7 +852,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const latticeCorners = (): void => { for (let l = 0; l < NL; l++) latticeLeaf(l); };
   latticeCorners();
   ((): void => { for (let l = 0; l < NL; l++) if (leafCut.a[l]) { cellPieces[l] = cutCell(l, leaves.a[l * 3]!, leaves.a[l * 3 + 1]!, leaves.a[l * 3 + 2]!); cutCells++; } })();
-  const tCut = now();
+  const tCut = now(), rCut = planReads;
 
   // ---- every piece and whole cell as a polygon that carries every point lying on its outline
   const pStart = new GI(1 << 15), pRegion = new GI(1 << 15), pLeaf = new GI(1 << 15), pIn = new GF(1 << 15), pCx = new GF(1 << 15), pCy = new GF(1 << 15), pSign = new GI(1 << 15);
@@ -1396,7 +1398,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   };
   const weldPoints = (): void => { for (let v = 0; v < NV; v++) weldPoint(v); };
   weldPoints();
-  const tHeights = now();
+  const tHeights = now(), rHeights = planReads;
 
   // ---- triangles
   const groupOf = new Map<string, number>();
@@ -1800,7 +1802,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   ((): void => { for (let t = 0; t < FA.n; t++) push(FA.a[t]!, FB.a[t]!, FC.a[t]!); })();
   let triangles = 0;
   for (const g of groups) triangles += g.tris;
-  const tEmit = now();
+  const tEmit = now(), rEmit = planReads;
 
   // ---- the drawn top at a point: the cell under it, then the few triangles of that cell
   const leafOf = new Int32Array(NX * NY);
@@ -1903,6 +1905,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
         ...planDefect(['plan', PLAN_NO_LINE], noLine, noLineWorst, noLineAt), ...planDefect(['plan', PLAN_OFF_LINE], offLine, offLineWorst, offLineAt), ...squares],
       unexplainedSteps: unexplained, unexplainedAt,
       shortcutChecks, shortcutMisses, shortcutWorstIn: Math.round((shortcutWorst / IN_M) * 1000) / 1000, shortcutMissesBy, wallRereads: wallReread, wallChecks: wallChecked,
+      readsBy: { paint: rPaint, refine: rRefine - rPaint, cut: rCut - rRefine, heights: rHeights - rCut, emit: rEmit - rHeights, after: planReads - rEmit },
       ms: { paint: tPaint - t0, refine: tRefine - tPaint, cut: tCut - tRefine, heights: tHeights - tCut, emit: tEmit - tHeights, total: tEmit - t0 },
     },
   };

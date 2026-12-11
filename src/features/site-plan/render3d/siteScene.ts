@@ -72,7 +72,7 @@ export interface GroundStats {
   /** Polygon cuts that fell back to cutting triangle by triangle. None are made yet. */
   fallbacks: number;
   /** The single ground mesh's own account, once it is in the scene. Absent until then. */
-  mesh?: { triangles: number; planReads: number; cells: number; openEdges: number; unexplainedSteps: number; unexplainedAt: Array<[number, number, number]>;
+  mesh?: { triangles: number; planReads: number; readsBy?: Record<string, number>; wallChecks?: { points: number; off: number }; cells: number; openEdges: number; unexplainedSteps: number; unexplainedAt: Array<[number, number, number]>;
     steps: Array<{ between: [string, string]; lengthFt: number; maxIn: number }>; ms: Record<string, number> };
 }
 
@@ -1534,7 +1534,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     ms.draw = performance.now() - drawStart;
     ms.ground = performance.now() - groundStart;
-    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, unexplainedAt: st.unexplainedAt, steps: st.steps, ms };
+    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, ...(st.readsBy ? { readsBy: st.readsBy } : {}), ...(st.wallChecks ? { wallChecks: st.wallChecks } : {}), cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, unexplainedAt: st.unexplainedAt, steps: st.steps, ms };
     // past the mesh the survey is level: one plate runs on to the horizon from the mesh's border, at that level
     const [wx0, wx1, wy0, wy1] = mesh.window;
     const far: number[] = [];
