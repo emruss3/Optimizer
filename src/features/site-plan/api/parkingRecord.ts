@@ -171,12 +171,14 @@ export interface GarageLevelPricing { label: string; drawn: number; sqFt: number
 /**
  * How the pricing answer prices the garage levels the plan draws (NUM-9: the pro forma prices what is drawn). A level is
  * priced when the answer carries its "Structured parking, level <label>" line with an amount, inside the building rate
- * when the line says so, and otherwise not priced. `note` says the gap in words for the Financials tab, null when every
- * level drawn is on a line. The garage lines of the pro forma (release proforma_garage_levels) are off until LIVE-4.
+ * when the line says so, and otherwise not priced. The engine says when it could not price a level (fn_plan_proforma
+ * flag `structured_parking_unpriced`, release proforma_garage_delux_2026-12-11: no rate loaded). `note` says the gap
+ * in words for the Financials tab, and is null when every level drawn is on a priced line and the engine raises no flag.
  */
 export function garagePricing(
   levels: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null | undefined,
   budget: ReadonlyArray<{ line: string; amount?: number | null }> | null | undefined,
+  flags?: ReadonlyArray<string> | null,
 ): { levels: GarageLevelPricing[]; note: string | null } | null {
   if (!levels?.length) return null;
   const lines = (budget ?? []).filter(b => /^Structured parking, level /.test(b.line));
@@ -187,16 +189,18 @@ export function garagePricing(
         : (line.amount ?? 0) > 0 ? 'line' as const : 'not priced' as const;
     return { label: l.label, drawn: l.drawn, sqFt: l.sqFt ?? null, priced };
   });
+  const unpricedFlag = (flags ?? []).find(f => f.startsWith('structured_parking_unpriced'));
   const unpriced = out.filter(l => l.priced === 'not priced');
-  if (!unpriced.length) return { levels: out, note: null };
+  if (!unpriced.length && !unpricedFlag) return { levels: out, note: null };
   const stalls = out.reduce((t, l) => t + l.drawn, 0);
   const byLevel = out.map(l => `${l.label} ${l.drawn.toLocaleString()}`).join(', ');
   const level = (l: GarageLevelPricing) => `${l.label} (${l.drawn.toLocaleString()} stalls${l.sqFt ? `, ${l.sqFt.toLocaleString()} sq ft` : ''})`;
   const below = unpriced.some(l => l.label.startsWith('B'));
-  const rest = unpriced.filter(l => l !== out[0]);
-  const note = lines.length
-    ? `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). Not priced: ${unpriced.map(level).join(', ')}, with no garage rate loaded${below ? ', and the excavation below grade' : ''}.`
-    : `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). The pro forma has no garage cost line yet: the podium building rate is taken to include ${out[0]!.label}${
-      rest.length ? `, and ${rest.map(level).join(', ')}${below ? ' and the excavation below grade are' : ' are'} not priced until a garage rate is loaded` : ''}.`;
+  const flagSqFt = Number(/(\d+) SF/.exec(unpricedFlag ?? '')?.[1] ?? NaN);
+  const note = !lines.length
+    ? `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). The pricing answer has no garage line: the garage is priced only as part of the podium building rate, not level by level${below ? ', and the excavation below grade is not priced' : ''}.`
+    : unpriced.length
+      ? `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). Not priced: ${unpriced.map(level).join(', ')}, with no garage rate loaded${below ? ', and the excavation below grade' : ''}.`
+      : `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). The pro forma reports ${Number.isFinite(flagSqFt) ? `${flagSqFt.toLocaleString()} sq ft of ` : ''}garage with no garage rate loaded.`;
   return { levels: out, note };
 }

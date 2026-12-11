@@ -11,6 +11,7 @@ import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { workbookBudgetDetail } from './exportWorkbook';
 import type { BudgetTemplate } from './BudgetDetail';
 import type { FinancialsResult } from '../api/planFinancials';
+import { PRICED_553602 } from '../tieout/__fixtures__/pricedAnswer553602';
 
 const basis = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
 const cases = (o: Partial<ModelValues> = {}) => Object.fromEntries(CASES.map(c => [c, { ...caseValues(basis, c), ...o }])) as Record<(typeof CASES)[number], ModelValues>;
@@ -235,4 +236,28 @@ describe('the Excel export, in the reference pro forma format', () => {
     const totCol = tot.findIndex(x => typeof x === 'string' && /-yr total$/.test(x));
     expect(res(p.getRow(43).getCell(totCol)) as number).toBeLessThan(0);
   }, 240000);
+});
+
+// LIVE-4 / NUM-4: the garage the engine prices (release proforma_garage_delux_2026-12-11) reaches the model and sheet 05
+describe('the Excel export, with the garage priced level by level (1023 21st Ave N, recorded 2026-12-11)', () => {
+  it('carries the garage in the building line and lists each garage line under it', async () => {
+    const gb = buildBasis({ fin: PRICED_553602, src: VANTAGE_SOURCES, drawnUnits: 310, gsf: 306033, stories: 6, stalls: 353 });
+    // the model's building (GSF x rate) is the engine's building uses: vertical line plus the net of the garage lines
+    expect(Math.round(gb.program.gsf * gb.inputs.hard_cost_psf.value)).toBe(PRICED_553602.uses!.building);
+    expect(gb.inputs.hard_cost_psf.source.text).toContain('includes structured parking, net $1,313,569');
+    expect(gb.costLedger.issues.join(' ')).not.toMatch(/negative|Confirm accounting category/);
+    const gcases = Object.fromEntries(CASES.map(c => [c, caseValues(gb, c)])) as Record<(typeof CASES)[number], ModelValues>;
+    const wb = await buildWorkbook({ basis: gb, cases: gcases, current: 'Base case', address: '1023 21st Ave N', zoning: 'MUN', planLine: 'Podium', fin: PRICED_553602 });
+    const s = wb.getWorksheet('05 Capex & Basis')!;
+    const labels = (s.getColumn(2).values as unknown[]).map(x => (typeof x === 'string' ? x.trim() : x));
+    const at = (label: string) => labels.findIndex(x => typeof x === 'string' && x.startsWith(label));
+    const total = (label: string) => { const v = s.getCell(`E${at(label)}`).value as { formula?: string } | number; return typeof v === 'number' ? v : Number(v.formula); };
+    expect(total('Structured parking, level P1')).toBe(7_152_837);
+    expect(total('Structured parking, level B1')).toBe(7_965_881);
+    expect(total('Garage inside the building rate, taken out')).toBe(-13_805_149);
+    expect(total('Structured parking, net (memo)')).toBe(1_313_569);
+    // the basement dig is site work: listed once, under Separate site construction
+    expect(at('Earthwork excavation (basement')).toBeGreaterThan(at('Separate site construction'));
+    expect(at('Structured parking, level P1')).toBeLessThan(at('Separate site construction'));
+  });
 });

@@ -69,7 +69,11 @@ export function compRecommendations(comps: RentComp[], radius: number, excluded:
 export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; drawnUnits?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; siteAcres?: number | null; fittedMix?: Record<string,number> | undefined; plateNote?: string | null | undefined }): FinanceBasis {
   const { fin, src } = i;
   const costLedger = rentalCostLedger(fin);
-  const { hardLine, hardRate, feeLines, sitework, cityFees } = costLedger;
+  const { hardLine, hardRate, feeLines, sitework, cityFees, garageLines, garage } = costLedger;
+  // the garage levels ride on the building line (costLedger): its source says so, level by level
+  const garageText = garageLines.length
+    ? ` · includes structured parking, net $${Math.round(garage).toLocaleString('en-US')}: ${garageLines.map(l => `${l.line} $${Math.round(l.amount).toLocaleString('en-US')}`).join('; ')}`
+    : '';
   const flags = [...(fin.flags ?? []), ...costLedger.issues.map(issue => `caveat: budget · ${issue}`)];
   const A = (product: string, key: string): AssumptionRow | undefined => src.assumptions.find(a => a.product === product && a.key === key);
   const fromA = (product: string, key: string): Source => {
@@ -155,8 +159,8 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     spec('city_fees', 'Permits, capacity and taps', 'Budget', 'usd', cityFees, { kind: 'Database', ref: 'cost.fee_schedule · fn_dev_fees', text: `${feeLines.length} Metro fee lines priced on the plan (detail on the Development Budget tab)`, caveat: flags.filter(f => /^fees_/.test(f)).join('; ') || null }),
     spec('hard_cost_psf', costLedger.basis === 'vertical + separate sitework' ? 'Vertical construction' : 'Building allowance', 'Budget', 'psf', hardRate ?? val(hardProduct, 'hard_cost_psf', 175),
       costLedger.basis === 'vertical + separate sitework' && hardLine
-        ? { kind: 'Engine', ref: hardLine.input ?? 'fn_plan_financials_app · budget', text: hardLine.line, proxy: hardLine.proxy ?? false }
-        : fromA(hardProduct, 'hard_cost_psf')),
+        ? { kind: 'Engine', ref: hardLine.input ?? 'fn_plan_financials_app · budget', text: `${hardLine.line}${garageText}`, proxy: hardLine.proxy ?? false }
+        : garageText ? { ...fromA(hardProduct, 'hard_cost_psf'), text: `${fromA(hardProduct, 'hard_cost_psf').text}${garageText}` } : fromA(hardProduct, 'hard_cost_psf')),
     spec('sitework', 'Separate site construction', 'Budget', 'usd', sitework, {
       kind: 'Engine', ref: 'fn_plan_financials_app · construction ledger', text: costLedger.basis,
       caveat: costLedger.issues.join(' ') || null,
