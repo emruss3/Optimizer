@@ -76,3 +76,19 @@ plans and report before and after.
   record the release. Never read, print or store a key.
 - Text people read uses feet, inches and sq ft.
 - When several agents work at once, each works in its own git worktree, and only reviewed work is merged.
+
+## One branch and one PR per task
+
+Owner, 2026-12-11: clean up the Cursor branches that left finished work off `main`.
+
+- One task owns one branch and one pull request. Push follow-ups to that same branch; do not open a second branch or PR
+  for the same task.
+- Before you start, search open and recently merged PRs and existing `cursor/*` (or task) branches for the same topic.
+  Reuse the branch that already owns it.
+- Finished means merged to `main`, then checked on the live site. A push to GitHub on a feature branch is not "on main"
+  and is not done.
+- After the PR merges: confirm `origin/main` has the commit, confirm the production build stamp on
+  optimizer-omega-three.vercel.app moved (or say when it has not), then delete the merged task branch on the remote.
+- Do not leave superseded or already-landed `cursor/*` branches hanging. If the useful change is already on `main`,
+  delete the remote ref and record the covering PR or commit; if a small useful piece remains, port it onto current
+  `main` in a focused PR rather than merging the old branch wholesale.
