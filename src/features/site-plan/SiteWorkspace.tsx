@@ -134,7 +134,7 @@ import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
 import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
-import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
+import { drawnMixToPrice, fetchPlanFinancials, financialsPlan, financialsReasonText, pricingSheetWithDrawnMix, type Financials, type FinancialsOptions } from './api/planFinancials';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -4841,6 +4841,23 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const rows = reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0);
     return rows.length ? Object.fromEntries(rows.map(r => [r.type, r.units])) as Record<string, number> : null;
   }, [financialsSheet, elements, metrics]);
+  // The last pricing answer's home count, used only when this plan does not already say what limits it. Cleared with
+  // the revision so one plan's maximum never authorizes the next plan's mix.
+  const [answerMaximum, setAnswerMaximum] = useState<{ homes: number; binding: string | null } | null>(null);
+  const countLimitHomes = planLineage?.countLimits?.homes ?? null;
+  const drawnMixMaximum = countLimitHomes ?? answerMaximum?.homes ?? null;
+  const drawnMixLimitedBy = planLineage?.countLimits?.binding ?? answerMaximum?.binding ?? null;
+  const drawnMixDecision = useMemo(() => (
+    financialsSheet?.kind === 'mf'
+      ? drawnMixToPrice({ drawnUnits: financialsSheet.units, drawnMix: financialsDrawnMix, maximumHomes: drawnMixMaximum, ...(drawnMixLimitedBy ? { limitedBy: drawnMixLimitedBy } : {}) })
+      : { mix: null, gap: null }
+  ), [financialsSheet, financialsDrawnMix, drawnMixMaximum, drawnMixLimitedBy]);
+  const drawnMixGap = drawnMixDecision.gap;
+  // The request gains the drawn mix only when that mix will be sent. A plan under the maximum keeps today's request.
+  const pricingSheet = useMemo(
+    () => pricingSheetWithDrawnMix(financialsSheet, financialsDrawnMix, drawnMixMaximum, drawnMixLimitedBy),
+    [financialsSheet, financialsDrawnMix, drawnMixMaximum, drawnMixLimitedBy],
+  );
   const [financialsOpt, setFinancialsOpt] = useState<FinancialsOptions>({ hold_years: 5, refinance: true, use_market_stats: true });
   // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
   // with the same units and GSF but different geometry are different revisions, so they never share a result.
@@ -4866,7 +4883,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     || (!!starterReport.skipped?.includes('height limit') && !homeHistory && heightStories?.fid !== contextOgcFid));
   const takeoffReady = !scene || (topo ? takeoffMeasured === takeoffBasis : topoAnswered === contextOgcFid);
   const { financials, financialsKey, financialsCurrent, runFinancials, landState } = usePlanPricing({
-    ogcFid: contextOgcFid, revision: planRevisionForPricing, sheet: financialsSheet, options: financialsOpt,
+    ogcFid: contextOgcFid, revision: planRevisionForPricing, sheet: pricingSheet, options: financialsOpt,
     designState, wanted: pricingWanted, planFinal: !engineWorkNow && !homesPending, takeoffReady,
   });
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
@@ -4877,6 +4894,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const { restoreLegacy, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
     setRental: setV5Overrides, setSale: setFsOverrides } = usePlanScenario(contextOgcFid, scenarioPlanKey, financialsSheet?.kind === 'mf');
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
+  useEffect(() => { setAnswerMaximum(null); }, [planRevisionForPricing]);
+  useEffect(() => {
+    if (countLimitHomes != null) return;
+    const program = pricedFin?.unit_program;
+    if (!program) return;
+    const known = [program.units, program.units_engine].filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    if (!known.length) return;
+    const homes = Math.max(...known);
+    const binding = program.binding ?? null;
+    setAnswerMaximum(prev => prev?.homes === homes && prev.binding === binding ? prev : { homes, binding });
+  }, [pricedFin, countLimitHomes]);
   // The Grading tab: the cut/fill measured on the 3D's own finished surface, with the engine's figures beside it, priced at the
   // pro forma's earthwork and wall rates when it has run (owner, 12-07: "build it")
   const [gradingState, setGradingState] = useState<GradingState>({ status: 'idle' });
@@ -4969,6 +4997,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       metro: src?.market?.[0]?.market ?? src?.market_rent?.[0]?.market ?? null,
     });
   }, [parcel.municipality_name, parcel.address, sourcesForParcel]);
+  const financeNote = [plateNote, drawnMixGap].filter((s): s is string => !!s).join(' ') || null;
   const selectedModel = useMemo(() => {
     if (!pricedFin || !financialsSheet?.units || !planRevisionForPricing || sourcesForParcel?.status !== 'done') return null;
     const identity = {
@@ -4978,7 +5007,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     };
     try {
       if (financialsSheet.kind === 'mf') {
-        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null, plateNote);
+        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null, financeNote);
         const selected = selectedRentalScenario(planBasis, v5Current, v5Overrides);
         const receipt = createPublicationReceipt({ ...identity, modelVersion: `${selected.basis.costLedger.version}/${BUILD_SHA}`, scenario: v5Current },
           [selected.basis.program, selected.cases, selected.basis.costLedger, v5Overrides]);
@@ -4989,7 +5018,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const receipt = createPublicationReceipt({ ...identity, modelVersion: `for-sale/${BUILD_SHA}`, scenario: 'Rolling build and sell' }, [values, fsOverrides]);
       return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
-  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, plateNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
   // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
@@ -7517,7 +7546,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7621,7 +7650,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
               garageLevels={'garageLevels' in financialsSheet ? financialsSheet.garageLevels ?? null : null}
-              plateNote={plateNote}
+              plateNote={financeNote}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
@@ -7661,7 +7690,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}
