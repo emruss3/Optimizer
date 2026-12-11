@@ -13,7 +13,7 @@ import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import type { MassingData } from '../ui/massingData';
 import type { Grade } from './terrain';
 import { EASE_M, SLOPE_AWAY_M } from './terrain';
-import type { GroundLine, GroundRegion } from './groundMesh';
+import type { GroundLine, GroundMesh, GroundRegion } from './groundMesh';
 import { CURB_BACK_M, curbJoins, curbStrip, GUTTER_M } from './curbLines';
 
 type Polygon = MassingData['polygons'][number];
@@ -39,9 +39,6 @@ export interface GroundPlan {
   /** walk ribbons the scene lays (plan walks not replaced by a graded walk) */
   walks: Array<{ owner: string; path: number[][]; widthM: number; strip: boolean }>;
   walk: { concrete: readonly number[]; strip: readonly number[] };
-  /** Outlines the scene paints over the ground (a hazard hatch): the mesh is cut on them, so the paint can be the mesh's
-   *  own triangles inside the outline and lie on the ground everywhere. */
-  painted: number[][][][];
   /** drawn by their own code, so only cut out of the ground: graded walks, basins, stoop walks, aprons, pools */
   cutOut: Array<{ owner: string; polygon: ClipPolygon }>;
   /** The plan's curb lines (curbLines.ts), each with the paving it edges (its gutter stays on that paving). The curb's
@@ -101,35 +98,47 @@ export interface GroundRegions {
   fine: (x: number, y: number) => boolean;
   /** the plan polygons that are regions: the scene draws no solid for them */
   drawn: Set<Polygon>;
+  /** Each region's finish worked out again from another look's plan (`refinish`), in the order of `regions`: null where
+   *  that look would not draw it as the same region. */
+  finishes: Array<(plan: GroundPlan) => GroundFinish | null>;
+  /** the same for each line's faces (a wall's, a pad's edge), null for a line with no finish of its own */
+  lineFinishes: Array<((plan: GroundPlan) => { slot: string; color: readonly number[] }) | null>;
 }
 
 export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan): GroundRegions {
   const regions: GroundRegion[] = [];
   const drawn = new Set<Polygon>();
+  // (each region keeps how its finish is read from the plan, so a model of the same plan in another look takes the
+  // regions and the mesh as they were cut and only reads its finishes again: refinish)
+  const finishes: GroundRegions['finishes'] = [];
   let shade = 1;       // paving shades as its own surface; every lawn-like finish shades as one (class 0)
-  const lawn = (f: GroundFinish, priority: number, rings: number[][][]) => regions.push({ ...f, priority, rings, heightClass: 0 });
-  const hard = (f: GroundFinish, priority: number, rings: number[][][], cls = shade++) => regions.push({ ...f, priority, rings, heightClass: cls, paved: true });
+  type Finisher = (plan: GroundPlan) => GroundFinish | null;
+  const lawn = (finish: Finisher, priority: number, rings: number[][][]) => { finishes.push(finish); regions.push({ ...finish(plan)!, priority, rings, heightClass: 0 }); };
+  const hard = (finish: Finisher, priority: number, rings: number[][][], cls = shade++) => { finishes.push(finish); regions.push({ ...finish(plan)!, priority, rings, heightClass: cls, paved: true }); };
+  const only = (f: GroundFinish & { grass?: boolean }): GroundFinish => ({ owner: f.owner, slot: f.slot, color: f.color });
 
-  if (plan.inferredStreets) for (const p of plan.inferredStreets.polygons) hard({ owner: 'streets', slot: plan.inferredStreets.slot, color: plan.inferredStreets.color }, GROUND_PRIORITY.inferredStreet, xy(p));
+  if (plan.inferredStreets) for (const p of plan.inferredStreets.polygons) hard(q => q.inferredStreets && { owner: 'streets', slot: q.inferredStreets.slot, color: q.inferredStreets.color }, GROUND_PRIORITY.inferredStreet, xy(p));
   if (plan.neighbourLawn) for (const c of data.contextPolygons) {
-    if (c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3) lawn({ owner: 'context-parcels', slot: 'grass|flat', color: plan.neighbourLawn }, GROUND_PRIORITY.neighbour, xy([c.polygon[0]!]));
+    if (c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3) lawn(q => q.neighbourLawn && { owner: 'context-parcels', slot: 'grass|flat', color: q.neighbourLawn }, GROUND_PRIORITY.neighbour, xy([c.polygon[0]!]));
   }
-  for (const l of data.lawn) if ((l.polygon[0]?.length ?? 0) >= 3) lawn({ owner: 'site', slot: 'grass|flat', color: plan.parcelLawn }, GROUND_PRIORITY.parcel, xy([l.polygon[0]!]));
-  if (plan.lotLawn) data.lots.forEach((lot, i) => { if (lot.length >= 3) lawn({ owner: `lot:${i + 1}`, slot: 'grass|flat', color: plan.lotLawn!(i) }, GROUND_PRIORITY.lot, xy([lot])); });
+  for (const l of data.lawn) if ((l.polygon[0]?.length ?? 0) >= 3) lawn(q => ({ owner: 'site', slot: 'grass|flat', color: q.parcelLawn }), GROUND_PRIORITY.parcel, xy([l.polygon[0]!]));
+  if (plan.lotLawn) data.lots.forEach((lot, i) => { if (lot.length >= 3) lawn(q => q.lotLawn && { owner: `lot:${i + 1}`, slot: 'grass|flat', color: q.lotLawn(i) }, GROUND_PRIORITY.lot, xy([lot])); });
   for (const p of data.polygons) {
     if (p.building || plan.court.pieces.has(p) || (p.polygon[0]?.length ?? 0) < 3) continue;
     const f = plan.polygon(p);
     if (!f) continue;
     drawn.add(p);
-    if (f.grass) lawn(f, GROUND_PRIORITY.planted, xy(p.polygon));
-    else hard(f, pavingPriority(p.kind), xy(p.polygon));
+    // (another look's finish stands for this region only while it is the same kind of ground: lawn or paving)
+    const again: Finisher = q => { const g = q.polygon(p); return g && g.grass === f.grass ? only(g) : null; };
+    if (f.grass) lawn(again, GROUND_PRIORITY.planted, xy(p.polygon));
+    else hard(again, pavingPriority(p.kind), xy(p.polygon));
   }
   for (const w of plan.walks) {
-    for (const outline of ribbonOutline(w.path, w.widthM)) hard({ owner: w.owner, slot: 'concrete|flat', color: plan.walk.concrete }, GROUND_PRIORITY.walkRibbon, xy(outline));
-    if (w.strip) for (const outline of ribbonOutline(w.path, w.widthM / 2)) lawn({ owner: w.owner, slot: 'grass|flat', color: plan.walk.strip }, GROUND_PRIORITY.walkStrip, xy(outline));
+    for (const outline of ribbonOutline(w.path, w.widthM)) hard(q => ({ owner: w.owner, slot: 'concrete|flat', color: q.walk.concrete }), GROUND_PRIORITY.walkRibbon, xy(outline));
+    if (w.strip) for (const outline of ribbonOutline(w.path, w.widthM / 2)) lawn(q => ({ owner: w.owner, slot: 'grass|flat', color: q.walk.strip }), GROUND_PRIORITY.walkStrip, xy(outline));
   }
   const courtShade = shade++;
-  plan.court.outlines.forEach((outline, i) => hard({ owner: `court-pavement:${i}`, slot: plan.court.slot, color: plan.court.color }, GROUND_PRIORITY.paving, xy(outline), courtShade));
+  plan.court.outlines.forEach((outline, i) => hard(q => ({ owner: `court-pavement:${i}`, slot: q.court.slot, color: q.court.color }), GROUND_PRIORITY.paving, xy(outline), courtShade));
   // A curb: its gutter, 24 in of concrete inside the line, is the paving's own ground in another finish, at the paving's
   // height (it lay 5/8 in over the paving as part of the swept curb, and flickered against it). Its top and back, 7 in
   // behind the line, are cut out: the curb's own section (streetDetails curbOnGround) closes them, standing 6 in over
@@ -143,10 +152,15 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     if (c.paving.length) {
       try { gutter = gutter.flatMap(g => polygonClipping.intersection(g, ...c.paving)); } catch { /* the strip as drawn */ }
     }
-    for (const g of gutter) if ((g[0]?.length ?? 0) >= 4) hard({ owner: c.owner, slot: plan.curb.slot, color: plan.curb.color }, GROUND_PRIORITY.gutter, xy(g));
-    for (const band of curbStrip(c.path, 0, CURB_BACK_M, joins[ci])) regions.push({ owner: c.owner, slot: plan.curb.slot, color: plan.curb.color, priority: GROUND_PRIORITY.curb, rings: xy(band), heightClass: shade++, paved: true, emit: false });
+    const curbFinish: Finisher = q => ({ owner: c.owner, slot: q.curb.slot, color: q.curb.color });
+    for (const g of gutter) if ((g[0]?.length ?? 0) >= 4) hard(curbFinish, GROUND_PRIORITY.gutter, xy(g));
+    for (const band of curbStrip(c.path, 0, CURB_BACK_M, joins[ci])) { finishes.push(curbFinish); regions.push({ ...curbFinish(plan)!, priority: GROUND_PRIORITY.curb, rings: xy(band), heightClass: shade++, paved: true, emit: false }); }
   }
-  for (const c of plan.cutOut) regions.push({ owner: c.owner, slot: 'plain|flat', color: [255, 255, 255, 255], priority: GROUND_PRIORITY.cutOut, rings: xy(c.polygon), heightClass: shade++, paved: true, emit: false });
+  for (const c of plan.cutOut) {
+    const cut: GroundFinish = { owner: c.owner, slot: 'plain|flat', color: [255, 255, 255, 255] };
+    finishes.push(() => cut);
+    regions.push({ ...cut, priority: GROUND_PRIORITY.cutOut, rings: xy(c.polygon), heightClass: shade++, paved: true, emit: false });
+  }
 
   // The ring each pad was levelled on is where the plan bends from level to the slope that ties it in: the ground is cut
   // on it, so that bend is an edge of the mesh and not a ramp across a 3.3 ft cell. A pad is not a finish of its own
@@ -230,8 +244,6 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   // crown is a ridge of the mesh and not shaved off by cells that straddle it (0.4 in low along 2400 W Heiman St's
   // street without it, and its running grade out by up to 2.3%).
   for (const l of data.streetLines ?? []) if (l.path.length >= 2) lines.push({ kind: 'crease', path: l.path.map(p => [p[0] ?? 0, p[1] ?? 0]) });
-  // (a painted outline is no bend of the plan; as a line of this kind it is only an edge, at the plan's height)
-  for (const outline of plan.painted) for (const ring of outline) if (ring.length >= 3) lines.push({ kind: 'crease', path: [...ring, ring[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]) });
 
   // ---- the window: everything the plan draws, grown side by side until the survey has eased to one level all along
   // that side (it does so 200 ft past its own grid). There the mesh's border is level and meets the plate that runs on
@@ -297,7 +309,90 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     }
     return f === 2 ? exactFine(x, y) : f === 1;
   };
-  return { regions, lines, window: w, fine, drawn };
+  const lineFinishes: GroundRegions['lineFinishes'] = lines.map(l => !l.owner ? null
+    : l.owner.startsWith('plinth:') ? (q: GroundPlan) => q.plinth : (q: GroundPlan) => q.wall);
+  return { regions, lines, window: w, fine, drawn, finishes, lineFinishes };
+}
+
+/**
+ * The same regions and lines with each finish read from another look's plan: what one plan looks like in Review and in
+ * the rendering differs only in its finishes (a lawn's colour, a street's material), so the second look keeps the
+ * regions, and the mesh cut from them, as they are. Null where the other look would not draw a region as the same
+ * kind of ground; that look then cuts its own regions.
+ */
+export function refinish(cut: GroundRegions, plan: GroundPlan): GroundRegions | null {
+  const regions: GroundRegion[] = [];
+  for (const [i, r] of cut.regions.entries()) {
+    const f = cut.finishes[i]!(plan);
+    if (!f) return null;
+    regions.push({ ...r, owner: f.owner, slot: f.slot, color: f.color });
+  }
+  const lines = cut.lines.map((l, i) => { const f = cut.lineFinishes[i]?.(plan); return f ? { ...l, slot: f.slot, color: f.color } : l; });
+  return { ...cut, regions, lines };
+}
+
+/**
+ * A mesh cut for one look, in another look's finishes: each part (every top of one owner and slot, or every face of
+ * one) takes the finish its regions, lines or open ground have in the other look. The positions, the heights and
+ * everything read from the mesh are shared. Null where two regions that were one part take different finishes in the
+ * other look: that look then cuts its own mesh.
+ */
+export function relook(mesh: GroundMesh, regions: GroundRegion[], lines: GroundLine[], open: GroundFinish,
+  again: Pick<GroundRegions, 'regions' | 'lines'>, openAgain: GroundFinish): GroundMesh | null {
+  const to = new Map<string, GroundFinish>();
+  let clash = false;
+  const add = (a: { owner: string; slot: string }, b: GroundFinish) => {
+    const k = `${a.owner}|${a.slot}`, had = to.get(k);
+    if (had && (had.owner !== b.owner || had.slot !== b.slot || had.color.join() !== b.color.join())) clash = true;
+    to.set(k, b);
+  };
+  add(open, openAgain);
+  regions.forEach((r, i) => {
+    const b = again.regions[i]!;
+    add(r, b);
+    if (r.face && b.face) add(r.face, b.face);
+  });
+  lines.forEach((l, i) => { const b = again.lines[i]!; if (l.owner && l.slot && b.owner && b.slot) add({ owner: l.owner, slot: l.slot }, { owner: b.owner, slot: b.slot, color: b.color ?? l.color ?? [] }); });
+  if (clash) return null;
+  const groups: GroundMesh['groups'] = [];
+  for (const g of mesh.groups) {
+    const b = to.get(`${g.owner}|${g.slot}`);
+    if (!b) return null;
+    groups.push({ ...g, owner: b.owner, slot: b.slot, color: b.color });
+  }
+  return { ...mesh, groups };
+}
+
+/**
+ * A key of everything in a plan that decides where the regions and lines of the ground lie (outlines, which polygons
+ * are drawn and as what kind of ground, walks, cut-outs, curbs) and nothing that only decides what they look like. Two
+ * looks of one plan with the same key cut the same mesh: the scene builds it once and gives each look its own finishes
+ * (refinish). The regions also depend on the plan's data and its grade, which the scene keys by already.
+ */
+export function groundShapeKey(data: MassingData, plan: GroundPlan): string {
+  // FNV-1a over the numbers (to a micron) and the strings, in order
+  let h1 = 0x811c9dc5, h2 = 0x01000193, n = 0;
+  const num = (v: number) => { const k = Math.round(v * 1e6); h1 = Math.imul(h1 ^ (k | 0), 16777619); h2 = Math.imul(h2 ^ ((k / 4294967296) | 0) ^ n, 2246822519); n++; };
+  const str = (s: string) => { num(s.length); for (let i = 0; i < s.length; i++) num(s.charCodeAt(i) / 1e6); };
+  const rings = (rs: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>>) => { num(rs.length); for (const r of rs) { num(r.length); for (const p of r) { num(p[0] ?? 0); num(p[1] ?? 0); } } };
+  num(plan.inferredStreets ? plan.inferredStreets.polygons.length : -1);
+  for (const p of plan.inferredStreets?.polygons ?? []) rings(p);
+  num(plan.neighbourLawn ? 1 : 0); num(plan.lotLawn ? 1 : 0); num(plan.padBends ? 1 : 0);
+  for (const p of data.polygons) {
+    if (p.building || plan.court.pieces.has(p) || (p.polygon[0]?.length ?? 0) < 3) { num(-1); continue; }
+    const f = plan.polygon(p);
+    num(f ? (f.grass ? 1 : 2) : 0);
+    if (f) str(f.owner);
+  }
+  num(plan.court.outlines.length);
+  for (const o of plan.court.outlines) rings(o);
+  num(plan.walks.length);
+  for (const w of plan.walks) { str(w.owner); num(w.widthM); num(w.strip ? 1 : 0); rings([w.path]); }
+  num(plan.cutOut.length);
+  for (const c of plan.cutOut) { str(c.owner); rings(c.polygon); }
+  num(plan.curbs.length);
+  for (const c of plan.curbs) { str(c.owner); rings([c.path]); num(c.paving.length); for (const q of c.paving) rings(q); }
+  return `${(h1 >>> 0).toString(36)}.${(h2 >>> 0).toString(36)}.${n}`;
 }
 
 /** how far to each side of a pad's bend the plan's step is looked for: 1 ft; and the least step that is one: 2 in */

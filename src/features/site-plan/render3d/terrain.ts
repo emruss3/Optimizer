@@ -591,6 +591,11 @@ export interface Grade {
   walls?: GradeWall[];
   /** The open ground raised (+) or lowered (−) to use the cut on the site before any is hauled, and the net it started from. */
   balance?: { offsetFt: number; netBeforeCy: number; capped: boolean };
+  /** Which grader made this plan: 'designed' for a plan with its own street centre lines (gradeDesigned: streets on a
+   *  profile, lots set from them), 'site' for one graded on its pads and paved planes (gradeSite: court, townhome and
+   *  apartment plans). Absent for an approved civil grade. The 3D view draws the ground as one mesh by default where
+   *  it is 'site' (siteScene groundMeshOn). */
+  gradedBy?: 'site' | 'designed';
 }
 
 /** The surfaces the grading carries: every paved surface the plan draws, its own streets, lanes and alleys included
@@ -817,6 +822,16 @@ function stepWalls(
  *  rebuild of the same model (a quality change, React's development remount) does not grade it again. */
 const gradedModels = new WeakMap<MassingData, Grade | null>();
 
+/** What is built from one grading plan and drawn the same in every look: the single ground mesh and the regions it was
+ *  cut from (siteScene), by a key of what decides their shape (groundRegions groundShapeKey), so turning from Review to
+ *  the rendering does not cut the ground again. Kept with the grade, so it goes when the model's data does. */
+const builtFromGrades = new WeakMap<Grade, Map<string, unknown>>();
+export function builtFromGrade(grade: Grade): Map<string, unknown> {
+  let built = builtFromGrades.get(grade);
+  if (!built) builtFromGrades.set(grade, built = new Map());
+  return built;
+}
+
 /** Shared grading inputs for the section, interactive model and render export. */
 export function gradeMassingSite(data: MassingData): Grade | null {
   if (gradedModels.has(data)) return gradedModels.get(data)!;
@@ -898,7 +913,8 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
-    return balanced(data, limits, offset => gradeDesigned(survey, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
+    const designed = balanced(data, limits, offset => gradeDesigned(survey, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
+    return { ...designed, gradedBy: 'designed' };
   }
   // MF surface parking generally has no designed street centerlines. Its
   // mapped public frontage still receives a distinct concept driveway tie.
@@ -916,7 +932,7 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     lineAprons.length ? { aprons: lineAprons, limitAt } : undefined));
   // the courtyard terrace is graded like a pad but is not a building: it stays out of the pad schedule
   return courtStructures.length || buildings.some(b => b.id.startsWith('court:'))
-    ? { ...result, padList: result.padList.filter(p => !p.building.startsWith('court:')) } : result;
+    ? { ...result, padList: result.padList.filter(p => !p.building.startsWith('court:')), gradedBy: 'site' } : { ...result, gradedBy: 'site' };
 }
 
 /** Rough grading raises or lowers the open ground by at most this much to balance the cut and fill on the site, ft: yards

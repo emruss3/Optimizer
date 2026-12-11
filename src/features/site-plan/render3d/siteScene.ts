@@ -28,10 +28,10 @@ import { Surfaces } from './textures';
 import { placePoolCoordinates } from './poolSurface';
 import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
-import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade, type Terrain } from './terrain';
+import { builtFromGrade, COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade, type Terrain } from './terrain';
 import { GROUND, GROUND_DATUM_M, PAINT_OVER_GROUND_M } from './groundLayers';
 import { buildGroundMesh, type GroundLine, type GroundMesh, type GroundRegion } from './groundMesh';
-import { groundRegions } from './groundRegions';
+import { groundRegions, groundShapeKey, refinish, relook, type GroundFinish, type GroundPlan, type GroundRegions } from './groundRegions';
 import { CURB_BACK_M, curbJoins } from './curbLines';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
 import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, curbSeat, curbTopOnMesh, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
@@ -76,17 +76,28 @@ export interface GroundStats {
 /** On the single ground mesh a planting bed is laid this far under its rim's own 5 mm, so the rim stands 3/8 in over the
  *  lawn (PAINT_OVER_GROUND_M), clear of the 1/4 in at which two surfaces flicker. */
 const BED_RIM_OVER_MESH_M = PAINT_OVER_GROUND_M - 0.005;
-/** Whether the ground is to be drawn as one mesh cut from the grading plan. Off unless asked for: by the option, or by
- *  GROUND_MESH=1 where the model is built outside a browser (tests, the measuring harness), or by VITE_GROUND_MESH=1
- *  in a browser build. The 3D view keys its parked models by it so that a model built one way is never handed to a view
- *  that wants the other. Asked for, it is acted on where the plan is graded and the ground is the grading plan's own:
- *  not yet under an approved civil grade, a display yard, the existing ground, or satellite or photographed
- *  surroundings, which keep the ground they had. */
-export const groundMeshOn = (opts: SiteModelOptions): boolean => {
-  if (opts.groundMesh != null) return opts.groundMesh;
+/** The switch for the single ground mesh: 'on' and 'off' force it, 'by-plan' (the default) draws it for the plans whose
+ *  grading it has been checked on. Set by the option, else by GROUND_MESH=1 or =0 where the model is built outside a
+ *  browser (tests, the measuring harness), else in a browser by `groundMesh=1` or `groundMesh=0` in the page's address
+ *  or VITE_GROUND_MESH=1 or =0 in the build, so the owner can turn it back without a release. The 3D view keys its
+ *  parked models by it so that a model built one way is never handed to a view that wants the other. */
+export type GroundMeshSwitch = 'on' | 'off' | 'by-plan';
+export const groundMeshSwitch = (opts: SiteModelOptions): GroundMeshSwitch => {
+  if (opts.groundMesh != null) return opts.groundMesh ? 'on' : 'off';
+  const word = (v: string | null | undefined): GroundMeshSwitch | null => v === '1' ? 'on' : v === '0' ? 'off' : null;
   const node = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GROUND_MESH;
+  const page = (globalThis as { location?: { search?: string } }).location?.search;
   const web = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GROUND_MESH;
-  return node === '1' || web === '1';
+  return word(node) ?? (page ? word(new URLSearchParams(page).get('groundMesh')) : null) ?? word(web) ?? 'by-plan';
+};
+/** Whether the ground of a plan is drawn as one mesh cut from its grading plan. By default it is for a plan graded on its
+ *  pads and paved planes (court, townhome and apartment plans: terrain gradeSite); a plan with designed streets
+ *  (gradeDesigned) keeps the ground it had until its street edges are drawn from the plan too (ground mesh step 8).
+ *  Either way it is acted on only where the ground is the grading plan's own: not under an approved civil grade, a
+ *  display yard, the existing ground, or satellite or photographed surroundings, which keep the ground they had. */
+export const groundMeshOn = (opts: SiteModelOptions, grade?: Grade | null): boolean => {
+  const at = groundMeshSwitch(opts);
+  return at === 'on' || (at === 'by-plan' && grade?.gradedBy === 'site');
 };
 
 export interface SiteModel {
@@ -937,7 +948,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // With the single ground mesh (`meshed`) none of that applies: the ground is drawn once, at the plan's own heights, and
   // nothing ground-like is lifted. Every lift below is 0, whatever still rides on the ground (a curb, a fence, a mulch
   // bed, paint) is laid on the mesh's own top, and what trees, cars and cameras stand on is that top.
-  const meshed = groundMeshOn(opts) && !!grade && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
+  const meshed = groundMeshOn(opts, grade) && !!grade && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
     && !opts.photoSurroundings && !opts.satelliteSurroundings;
   let groundMesh: SiteModel['groundMesh'] = null;
   /** the mesh's top as a ground to lay parts on, once it is built */
@@ -1356,16 +1367,24 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // streets. Each is a finish of one surface, so no point is drawn twice and no edge is left open between two of
     // them; the height everywhere is the plan's own (owner, 12-10: "the grading plane and the 3d model need ot match").
     // The test below mirrors the paving loop further down, which skips what is drawn here.
-    const regionsStart = performance.now();
-    const cut = groundRegions(data, grade, {
-      open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor },
+    const groundStart = performance.now();
+    const open = { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor };
+    const plan: GroundPlan = {
+      open,
       inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
       neighbourLawn: opts.noContext ? null : neighbourLawn,
       parcelLawn,
       lotLawn: data.lots.length && !opts.review ? lotLawn : null,
       polygon: p => {
         const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
-        if (!m || (p.hazard && (opts.review || opts.planLines))) return null;
+        if (!m) return null;
+        // A hazard is the same region in every look, so one mesh serves them all: where its hatch is painted over it
+        // (Review, Plan lines) it is drawn in the parcel's lawn under the hatch, as it was when the hatch lay on the lawn.
+        if (p.hazard && (opts.review || opts.planLines)) {
+          const as = p.hazard === 'wetland' ? { owner: `wetland:${p.id ?? p.hazard}`, grass: true }
+            : { owner: `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`, grass: m.surface === 'grass' };
+          return { ...as, slot: 'grass|flat', color: parcelLawn };
+        }
         if (p.hazard === 'wetland') return { owner: `wetland:${p.id ?? p.hazard}`, slot: 'grass|flat', color: WETLAND_TURF, grass: true };
         if (depictStormwater && p.stormwaterRole) return basins.has(p) ? null : { owner: `stormwater:${p.id ?? p.label}:0`, slot: 'grass|flat', color: STORMWATER_TURF, grass: true };
         // a frontage apron is drawn as bands at its own heights and a street connection as a ramp: neither is ground yet
@@ -1376,7 +1395,6 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       court: { slot: real ? 'fresh-asphalt|flat' : 'plain|flat', color: COURT_ASPHALT, outlines: court, pieces: new Set(courtPolygons) },
       walks: [...data.walks.entries()].flatMap(([index, w]) => skippedWalk(w) ? [] : [{ owner: `walk:${w.id ?? index}`, path: w.path, widthM: w.widthM, strip: w.strip }]),
       walk: { concrete: WALK, strip: LAWN },
-      painted: opts.review || opts.planLines ? data.polygons.filter(p => !p.building && !!p.hazard && !!(real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''])).map(p => p.polygon) : [],
       cutOut: [
         ...[...basins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
         ...hardCuts.map(polygon => ({ owner: cutOwner.get(polygon) ?? 'approach', polygon })),
@@ -1389,15 +1407,37 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       wall: { slot: 'concrete|solid', color: WALL_CONCRETE },
       plinth: { slot: 'concrete|solid', color: PLINTH_CONCRETE },
       padBends: true,
-    });
-    const regionsMs = performance.now() - regionsStart;
-    const mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine,
-      open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor } });
+    };
+    // One mesh for every look of the plan: the regions and the mesh are kept with the grade by what decides their shape,
+    // and a second look (Review, then the rendering) takes them as they were cut, with its own finishes. A look that
+    // would cut other regions (a hazard drawn differently, yards drawn one by one) has another key and cuts its own.
+    const built = builtFromGrade(grade), key = `ground-mesh|${groundShapeKey(data, plan)}`;
+    const kept = built.get(key) as { cut: GroundRegions; mesh: GroundMesh; open: GroundFinish } | undefined;
+    const again = kept && refinish(kept.cut, plan);
+    const reused = kept && again ? relook(kept.mesh, kept.cut.regions, kept.cut.lines, kept.open, again, open) : null;
+    let cut: GroundRegions, mesh: GroundMesh;
+    const ms: Record<string, number> = {};
+    if (again && reused) {
+      cut = again; mesh = reused;
+      ms.key = performance.now() - groundStart;
+      ms.reused = 1;
+    } else {
+      const regionsStart = performance.now();
+      ms.key = regionsStart - groundStart;
+      cut = groundRegions(data, grade, plan);
+      ms.regions = performance.now() - regionsStart;
+      mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine, open });
+      Object.assign(ms, mesh.stats.ms);
+      built.delete(key);
+      built.set(key, { cut, mesh, open });
+      // (two shapes at most per grade: a third look of other regions pushes out the oldest)
+      while (built.size > 2) built.delete(built.keys().next().value!);
+    }
     groundMesh = { mesh, regions: cut.regions, lines: cut.lines, window: cut.window, fine: cut.fine };
     onMesh = { ...grade.terrain, heightAt: mesh.heightAt };
     meshPolygons = cut.drawn;
     const st = mesh.stats;
-    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, unexplainedAt: st.unexplainedAt, steps: st.steps, ms: { regions: regionsMs, ...st.ms } };
+    const drawStart = performance.now();
     for (const g of mesh.groups) {
       if (!g.index.length) continue;
       const indexed = new THREE.BufferGeometry();
@@ -1411,6 +1451,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = g.owner;
       keep(g.slot, paint(flat, linear(g.color)));
     }
+    ms.draw = performance.now() - drawStart;
+    ms.ground = performance.now() - groundStart;
+    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, unexplainedAt: st.unexplainedAt, steps: st.steps, ms };
     // past the mesh the survey is level: one plate runs on to the horizon from the mesh's border, at that level
     const [wx0, wx1, wy0, wy1] = mesh.window;
     const far: number[] = [];

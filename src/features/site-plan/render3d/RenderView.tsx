@@ -10,7 +10,7 @@ import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { SceneInspector } from '../ui/SceneInspector';
 import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeGarageReviewOverlay } from './garageReviewOverlay';
-import { buildSiteModel, groundMeshOn, loadTreeKit, type SiteModel } from './siteScene';
+import { buildSiteModel, groundMeshSwitch, loadTreeKit, type SiteModel } from './siteScene';
 import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
@@ -832,7 +832,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const reviewLook = look === 'review' && !present;
     const progressive = budgetViewport(scene.buildings.length, light, reviewLook);
     const started = performance.now();
-    const modelKey = JSON.stringify([light, reviewLook, planLines && !present, usePavers, groundBasis === 'existing', googleActive, groundMeshOn({})]);
+    const modelKey = JSON.stringify([light, reviewLook, planLines && !present, usePavers, groundBasis === 'existing', googleActive, groundMeshSwitch({})]);
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };
     if (webGL2Available() === false) {
