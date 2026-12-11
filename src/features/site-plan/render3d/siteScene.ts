@@ -75,8 +75,29 @@ export interface GroundStats {
 
 /** On the single ground mesh a planting bed is laid this far under its rim's own 5 mm, so the rim stands 1/2 in over the
  *  lawn, clear of the 1/4 in at which two surfaces flicker even where the ground bends between the rim's points (at
- *  3/8 in, as paint stands, it came within 1/4 in of the lawn there: 3 sq ft at 2400 W Heiman St). */
-const BED_RIM_OVER_MESH_M = 0.0127 - 0.005;
+ *  3/8 in, as paint stands, it came within 1/4 in of the lawn there: 3 sq ft at 2400 W Heiman St). Exported for its test. */
+export const BED_RIM_OVER_MESH_M = 0.0127 - 0.005;
+
+/** Each ground mesh part's unindexed arrays, by the part's index array: two looks of one plan share the mesh's parts. */
+const unindexedGround = new WeakMap<object, { position: Float32Array; normal: Float32Array; uv: Float32Array }>();
+
+/**
+ * The pitch, m, a part is cut at to be laid on the single ground mesh point for point: the plate past the mesh at the far
+ * ground's 26 ft, a street's details every 10 ft, a planting bed's mound under 20 ft across every 10 in, any other thin
+ * sheet every 3.3 ft, and a solid (a curb, a fence: already made in short lengths) on the lattice it was cut on before.
+ * Exported for its test.
+ */
+export function meshLayPitch(owner: string, g: THREE.BufferGeometry, lattice: number): number {
+  if (owner === 'ground') return 8;
+  if (owner.startsWith('street:')) return 3;
+  g.computeBoundingBox();
+  const b = g.boundingBox;
+  // (a planting bed's mound, a few feet across, every 10 in: laid on the mesh only at a coarser pitch its rim's
+  // straight edges cut across the bends of the ground under it, and on a steep bank the rim dipped to within 1/4 in
+  // of the lawn, 3 sq ft at 2400 W Heiman St)
+  if (b && /^(front-island|foundation-bed|entry-bed)/.test(owner) && Math.max(b.max.x - b.min.x, b.max.y - b.min.y) < 6) return 0.25;
+  return b && b.max.z - b.min.z < 0.02 ? 1 : lattice;
+}
 /** The switch for the single ground mesh: 'on' and 'off' force it, 'by-plan' (the default) draws it for the plans whose
  *  grading it has been checked on. Set by the option, else by GROUND_MESH=1 or =0 where the model is built outside a
  *  browser (tests, the measuring harness), else in a browser by `groundMesh=1` or `groundMesh=0` in the page's address
@@ -1191,17 +1212,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       bins.set(key, list);
     }
   };
-  const meshPitch = (g: THREE.BufferGeometry): number => {
-    if (owner === 'ground') return 8;
-    if (owner.startsWith('street:')) return 3;
-    g.computeBoundingBox();
-    const b = g.boundingBox;
-    // (a planting bed's mound, a few feet across, every 10 in: laid on the mesh only at a coarser pitch its rim's
-    // straight edges cut across the bends of the ground under it, and on a steep bank the rim dipped to within 1/4 in
-    // of the lawn, 3 sq ft at 2400 W Heiman St)
-    if (b && /^(front-island|foundation-bed|entry-bed)/.test(owner) && Math.max(b.max.x - b.min.x, b.max.y - b.min.y) < 6) return 0.25;
-    return b && b.max.z - b.min.z < 0.02 ? 1 : lattice;
-  };
+  const meshPitch = (g: THREE.BufferGeometry): number => meshLayPitch(owner, g, lattice);
 
   // ground: a wide plate that runs out into the haze, then the neighbourhood on it
   const paved = real ? data.polygons.flatMap(p => {
@@ -1486,14 +1497,26 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const hidden = new Set(plan.cutOut.flatMap(c => c.fill?.hidden ? [c.fill.owner] : []));
     for (const g of mesh.groups) {
       if (!g.index.length || hidden.has(g.owner)) continue;
-      const indexed = new THREE.BufferGeometry();
-      indexed.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
-      indexed.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
-      indexed.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
-      indexed.setIndex(new THREE.BufferAttribute(g.index, 1));
-      // (every other part of the model is kept unindexed, and parts of one material are merged)
-      const flat = indexed.toNonIndexed();
-      indexed.dispose();
+      // (every other part of the model is kept unindexed, and parts of one material are merged. A second look of the
+      // plan shares the mesh's arrays, so it shares their unindexed copy too and only paints its own colours on it)
+      let arrays = unindexedGround.get(g.index);
+      if (!arrays) {
+        const indexed = new THREE.BufferGeometry();
+        indexed.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
+        indexed.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
+        indexed.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
+        indexed.setIndex(new THREE.BufferAttribute(g.index, 1));
+        const unindexed = indexed.toNonIndexed();
+        indexed.dispose();
+        arrays = { position: unindexed.getAttribute('position').array as Float32Array, normal: unindexed.getAttribute('normal').array as Float32Array, uv: unindexed.getAttribute('uv').array as Float32Array };
+        unindexed.dispose();
+        unindexedGround.set(g.index, arrays);
+      }
+      // (copied, not shared: a part may be moved in place once it is kept, for an export)
+      const flat = new THREE.BufferGeometry();
+      flat.setAttribute('position', new THREE.BufferAttribute(arrays.position.slice(), 3));
+      flat.setAttribute('normal', new THREE.BufferAttribute(arrays.normal.slice(), 3));
+      flat.setAttribute('uv', new THREE.BufferAttribute(arrays.uv.slice(), 2));
       owner = g.owner;
       keep(g.slot, paint(flat, linear(g.color)));
     }
