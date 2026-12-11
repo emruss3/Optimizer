@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 vi.mock('../../../lib/supabase', () => ({ supabase: null }));
 import { FinancialsV5 } from './FinancialsV5';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
+import { PRICED_553602 } from '../tieout/__fixtures__/pricedAnswer553602';
 
 const renderTab = () => render(<FinancialsV5 fin={VANTAGE_FIN} ogcFid={659493} address="45 VANTAGE WAY" zoning="MUG" drawnUnits={272} gsf={300000} stories={4} stalls={400} initialSources={{ status: 'done', data: VANTAGE_SOURCES }} />);
 const kpi = (label: string) => within(screen.getByTestId('fin5-kpis')).getByText(label).nextElementSibling!.textContent;
@@ -141,6 +142,19 @@ describe('every input is editable, the building program included (owner, 12-02)'
     unmount();
     render(<FinancialsV5 fin={VANTAGE_FIN} ogcFid={659493} address="45 VANTAGE WAY" zoning="MUG" drawnUnits={272} gsf={300000} stories={4} stalls={353}
       garageLevels={[{ label: 'P1', drawn: 157, sqFt: 74797 }, { label: 'B1', drawn: 196, sqFt: 74797 }]} initialSources={{ status: 'done', data: VANTAGE_SOURCES }} />);
-    expect(screen.getByTestId('fin5-garage-unpriced').textContent).toContain('B1 (196 stalls, 74,797 sq ft) and the excavation below grade are not priced');
+    // VANTAGE_FIN carries no garage line: the garage is only inside the podium rate, and the basement is not priced
+    expect(screen.getByTestId('fin5-garage-unpriced').textContent).toContain('the garage is priced only as part of the podium building rate, not level by level, and the excavation below grade is not priced');
+  });
+
+  it('LIVE-4: once the engine prices every garage level there is no unpriced note, and the budget lists the garage lines', () => {
+    render(<FinancialsV5 fin={PRICED_553602} ogcFid={553602} address="1023 21ST AVE N" zoning="MUN" drawnUnits={310} gsf={306033} stories={6} stalls={353}
+      garageLevels={[{ label: 'P1', drawn: 157, sqFt: 74797 }, { label: 'B1', drawn: 196, sqFt: 74797 }]} initialSources={{ status: 'done', data: VANTAGE_SOURCES }} />);
+    expect(screen.queryByTestId('fin5-garage-unpriced')).toBeNull();
+    fireEvent.click(screen.getByTestId('fin5-tab-development-budget'));
+    const card = screen.getByTestId('fin5-garage').textContent ?? '';
+    expect(card).toContain('Structured parking, level P1, above grade (157 stalls)');
+    expect(card).toContain('74,797 sq ft of garage');
+    expect(card).toContain('Structured parking, net');
+    expect(screen.queryByTestId('fin5-budget-evidence')?.textContent ?? '').not.toMatch(/negative|Confirm accounting category/);
   });
 });

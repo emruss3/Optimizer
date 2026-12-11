@@ -104,7 +104,7 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const garageNote = garagePricing(garageLevels, fin?.budget)?.note ?? null;
+  const garageNote = garagePricing(garageLevels, fin?.budget, fin?.flags)?.note ?? null;
   const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
@@ -567,6 +567,12 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
           land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), sitework: usd(b.sitework), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}
       </Card>
+      {!!basis.costLedger.garageLines.length && <Card title="Structured parking" subtitle="Each garage level priced by its floor area, and the garage the podium rate already carries taken out. Included in the building line above." testid="fin5-garage">
+        <Table cols={['Cost item', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.costLedger.garageLines.length]} rows={[...basis.costLedger.garageLines.map(line => [
+          line.line, line.qty != null ? `${n0(line.qty)} ${line.qty_unit === 'SF garage' ? 'sq ft of garage' : line.qty_unit === 'GSF' ? 'GSF' : line.qty_unit ?? ''}` : '—',
+          line.rate != null ? `$${n0(line.rate, 2)}` : '—', usd(line.amount),
+        ]), ['Structured parking, net', '', '', usd(basis.costLedger.garage)]]} />
+      </Card>}
       <Card title="Separate site construction" subtitle="Detail behind the selected site budget. Costs are drawn during construction, not charged as fees." testid="fin5-sitework">
         <Table cols={['Cost item', 'Quantity', 'Amount']} rows={basis.costLedger.siteLines.map(line => [
           line.line, line.qty != null ? `${n0(line.qty, 1)} ${line.qty_unit ?? ''}` : '—', usd(line.amount),

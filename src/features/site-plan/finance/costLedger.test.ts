@@ -8,6 +8,7 @@ import { rentalCostLedger } from './costLedger';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { buildWorkbook } from './excelExport';
 import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
+import { PRICED_553602 } from '../tieout/__fixtures__/pricedAnswer553602';
 
 const fees: Array<[string, number]> = [
   ['Water capacity fee', 34375], ['Sewer capacity fee', 57500], ['Water tap', 7500], ['Sewer connection', 360],
@@ -109,4 +110,19 @@ it('includes the Meharry capital landscape allowance in separate sitework but ho
   const allIn = rentalCostLedger({ available: true, budget: [mt.budget![0]!, landscaping] });
   expect(allIn.sitework).toBe(0);
   expect(allIn.issues.join(' ')).toMatch(/overlapping scope/);
+});
+
+it('files the structured-parking lines as building cost, keeps the negative garage credit, and adds their net to the building rate', () => {
+  const ledger = rentalCostLedger(PRICED_553602);
+  expect(ledger.garageLines.map(l => [l.input, l.amount])).toEqual([
+    ['garage_above_psf', 7_152_837], ['garage_below_psf', 7_965_881], ['garage_in_building_rate', -13_805_149]]);
+  expect(ledger.garage).toBe(1_313_569);
+  expect(ledger.buildingRate).toBeCloseTo(74_037_505 / 306_033, 9);
+  expect(ledger.hardRate! * 306_033).toBeCloseTo(75_351_074, 3);
+  expect(ledger.issues).toEqual([]);
+  // the basement dig is site work, and the site lines still reconcile to the engine's site uses
+  expect(ledger.siteLines.some(l => l.line.startsWith('Earthwork excavation (basement'))).toBe(true);
+  expect(ledger.sitework).toBe(PRICED_553602.uses!.sitework);
+  // a negative amount on any other line is still held for review
+  expect(rentalCostLedger({ available: true, budget: [split, { line: 'Sidewalk', amount: -5 }] }).issues.join(' ')).toMatch(/negative/);
 });

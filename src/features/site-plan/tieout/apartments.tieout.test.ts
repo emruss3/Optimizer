@@ -12,6 +12,7 @@ import { knownGap, tie } from './rows';
 import { parkingDrawnTotal } from '../ui/parkingCounts';
 import { requiredByCode } from '../api/parkingRequired';
 import { garagePricing } from '../api/parkingRecord';
+import { rentalCostLedger } from '../finance/costLedger';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 
 const UTILITIES = [
@@ -170,29 +171,33 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     expect(sent.units).toBe(plan.metrics.totalUnits);
   });
 
-  // the garage's quantities reach the pricing request, but the pro forma's garage lines (release proforma_garage_levels)
-  // are off on live (training.ai_config mf_garage_cost.enabled false, no garage rate loaded): the podium rate is taken to
-  // carry P1, and B1 and its basement excavation have no cost. The recorded pricing answer has no budget lines at all
-  // (the audit kept only the unit program), so it holds no priced garage line either
-  knownGap('garage stalls priced', {
-    owner: 'LIVE-4 (GP-2)',
-    closesWhen: 'mf_garage_cost is switched on with a garage rate, and the pricing answer is recorded again with its Structured parking lines',
-    today: { 'stalls drawn in the garage': 353, 'garage stalls on a priced budget line': 0 },
-    closesUpward: true,
-  }, () => ({
+  // the garage's quantities reach the pricing request and the pro forma prices every level (release
+  // proforma_garage_delux_2026-12-11, rates from DELUX WeHo): the stalls drawn are the stalls on priced garage lines
+  // (was a known gap: 353 drawn, 0 priced, until LIVE-4 switched the lines on with a rate)
+  tie('garage stalls priced', () => ({
     'stalls drawn in the garage': plan.metrics.stallsStructured ?? null,
     'garage stalls on a priced budget line': (PRICED_553602.budget ?? [])
-      .filter(l => (l.amount ?? 0) > 0 || /inside the building rate/.test(l.line))
-      .reduce((t, l) => t + Number(/Structured parking, level .*\((\d+) stalls\)/.exec(l.line)?.[1] ?? 0), 0),
+      .filter(l => (l.amount ?? 0) > 0)
+      .reduce((t, l) => t + Number(/^Structured parking, level .*\((\d+) stalls\)/.exec(l.line)?.[1] ?? 0), 0),
   }));
 
-  // until the gap closes the Financials tab says it, level by level, from the same garage levels and pricing answer
-  it('NUM-9: the Financials tab names the garage levels the pro forma does not price', () => {
+  // the garage lines are building cost: the app's model (GSF x the building rate, which carries them) equals the
+  // engine's building uses, so the Financials tab and the workbook price the garage the engine priced
+  tie('building cost with the garage, $', () => {
+    const ledger = rentalCostLedger(PRICED_553602);
+    return {
+      'engine building uses': PRICED_553602.uses?.building ?? null,
+      'app model building (GSF x rate)': Math.round(plan.workbook.gsf * (ledger.hardRate ?? 0)),
+      'engine building line + garage lines': (ledger.hardLine?.amount ?? 0) + ledger.garage,
+    };
+  });
+
+  // the Financials tab says nothing about an unpriced garage: the engine priced every level and raised no flag
+  it('NUM-9: the Financials tab has no garage-unpriced note once every level is priced', () => {
     const levels = plan.sheet.kind === 'mf' && 'garageLevels' in plan.sheet ? plan.sheet.garageLevels ?? null : null;
-    const pricing = garagePricing(levels, PRICED_553602.budget);
-    expect(pricing?.levels.map(l => [l.label, l.drawn, l.priced])).toEqual([['P1', 157, 'not priced'], ['B1', 196, 'not priced']]);
-    expect(pricing?.note).toBe('The garage draws 353 stalls (P1 157, B1 196). The pro forma has no garage cost line yet: the podium building rate '
-      + 'is taken to include P1, and B1 (196 stalls, 74,797 sq ft) and the excavation below grade are not priced until a garage rate is loaded.');
+    const pricing = garagePricing(levels, PRICED_553602.budget, PRICED_553602.flags);
+    expect(pricing?.levels.map(l => [l.label, l.drawn, l.priced])).toEqual([['P1', 157, 'line'], ['B1', 196, 'line']]);
+    expect(pricing?.note).toBeNull();
   });
 
   tie('paving, sq ft', () => plan.figures.surface('pave_sf'));

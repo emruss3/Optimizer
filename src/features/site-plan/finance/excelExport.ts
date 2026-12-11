@@ -549,6 +549,15 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `G${row}`, fx(`SUM(G${first}:G${row - 1})`), { fmt: P1, grey: true });
       row++;
     }
+    // structured parking (fn_plan_proforma garage lines): building cost, carried in the $ / GSF above, listed level by level
+    if (basis.costLedger.garageLines.length) {
+      lbl(s, row, 'of which, structured parking by level (included in the building line above; memo detail)', { i: true }); row++;
+      for (const line of basis.costLedger.garageLines) {
+        lineRow(line.line, { qty: line.qty ?? null, unit: line.rate ?? null, total: String(line.amount), ind: 2,
+          noteText: [line.qty_unit === 'SF garage' ? 'sq ft of garage' : line.qty_unit, line.code, 'Memo only · included in the building line above'].filter(Boolean).join(' · ') });
+      }
+      lineRow('Structured parking, net (memo)', { total: String(basis.costLedger.garage), ind: 2, noteText: 'Memo only · the garage levels less the garage the podium rate already carries' });
+    }
     const siteRow = row;
     lineRow('Separate site construction', { total: String(v.sitework), inTotal: true, key: 'sitework', noteText: srcText(spec('sitework').source) });
     A.sitework = p05(abs('E', siteRow));
