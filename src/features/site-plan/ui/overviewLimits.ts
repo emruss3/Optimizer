@@ -7,10 +7,15 @@
  *  - apartments: density × acres (17.12.020B); with no density cap (MUL, MUG, ORI...), the homes the max buildout fits:
  *    for a plan that parks in a structure, the structured-parking ceiling ÷ the plan's floor area per home (the same
  *    ceiling the floor-area cap reads), otherwise the surface-parking bound's homes (owner, 12-01: "202 unit design and
- *    it says 126 unit max").
+ *    it says 126 unit max"). Where the code requires no parking (the Urban Zoning Overlay, 17.20.040.G) the surface
+ *    lot's land is not a limit, so the same ceiling with no parking land applies to a surface-parked plan too
+ *    (1011 21st Ave N, MUG, 2026-12-11: "Units 127 / 73 max", where 73 was 113,150 GSF of surface-parking bound
+ *    ÷ 1,550 GSF, the largest average home the buildout allows; not a code cap).
  * The engine's own entitlement maximum wins when it has one. Nothing is invented: with no source the detail says why.
  */
 import type { ZoningUnitCaps } from '../api/zoningCaps';
+import type { MfCountLimits } from '../api/countLimits';
+import { captureBasis, maxBuildoutMostHomes, parksInStructure, type CaptureBasis, type MaxBuildout } from '../api/maxBuildout';
 
 export type HousingKind = 'lots' | 'townhomes' | 'apartments';
 export interface UnitCapInput {
@@ -24,8 +29,9 @@ export interface UnitCapInput {
   minLotSf?: number | null | undefined;
   /** homes the max buildout envelope fits (FAR, height, parking) */
   unitsAtMax?: number | null | undefined;
-  /** the plan parks in a structure, and the ceiling with no parking land (fn_max_buildout structured_parking_ceiling) */
-  structured?: { ceilingGsf: number; planGsf: number; planUnits: number } | null;
+  /** the plan parks in a structure, or the code requires no parking, and the ceiling with no parking land
+   *  (fn_max_buildout structured_parking_ceiling). `codePlace` names where the code requires none. */
+  structured?: { ceilingGsf: number; planGsf: number; planUnits: number; noParkingRequired?: boolean; codePlace?: string | null } | null;
   zoning: string;
 }
 export interface UnitCap { max: number | null; detail: string }
@@ -59,6 +65,9 @@ export function unitCap(i: UnitCapInput): UnitCap {
     const st = i.structured;
     if (st && st.ceilingGsf > 0 && st.planGsf > 0 && st.planUnits > 0) {
       const perHome = st.planGsf / st.planUnits;
+      if (st.noParkingRequired) {
+        return { max: Math.floor(st.ceilingGsf / perHome), detail: `no density cap in ${i.zoning}, and the code requires no parking here${st.codePlace ? ` (${st.codePlace})` : ''}: the floor-area ceiling (${n(st.ceilingGsf)} GSF by FAR, height and coverage) ÷ ${n(perHome)} GSF per home in this plan` };
+      }
       return { max: Math.floor(st.ceilingGsf / perHome), detail: `no density cap in ${i.zoning}; the structured-parking ceiling (${n(st.ceilingGsf)} GSF) ÷ ${n(perHome)} GSF per home in this plan` };
     }
     if (i.unitsAtMax && i.unitsAtMax > 0) return { max: i.unitsAtMax, detail: `no density cap in ${i.zoning}; the most homes the max buildout fits with surface parking (floor area, height and parking)` };
@@ -83,4 +92,50 @@ export function rezoneUnitCap(
     return { max: Math.floor((far * lotSf) / perHome), detail: `rezoning scenario: no density cap in ${rz.district}; FAR ${far} × ${n(lotSf)} sf ÷ ${n(perHome)} GSF per home in this plan` };
   }
   return { max: null, detail: `rezoning scenario: no unit cap found in ${rz.district}` };
+}
+
+/** Whether the code requires parking for this plan, from the engine's count limits (the Urban Zoning Overlay requires none). */
+export function parkingByCode(limits: MfCountLimits | null | undefined): { noParkingRequired: boolean; codePlace: string | null } {
+  return { noParkingRequired: limits?.parking?.codeRequiresParking === false, codePlace: limits?.parking?.codePlace ?? null };
+}
+
+/** The header's words for the floor-area ceiling a plan is measured against. */
+export function floorAreaCapDetail(cap: CaptureBasis, codePlace: string | null): string {
+  if (cap.label === 'structured-parking ceiling') return 'the ceiling when it parks in a structure';
+  if (cap.label === 'floor-area ceiling') return `the floor-area ceiling by FAR, height and coverage; the code requires no parking here${codePlace ? ` (${codePlace})` : ''}`;
+  return 'the upper bound with surface parking';
+}
+
+export interface ApartmentCeilingsInput {
+  units: number;
+  planGsf: number | null | undefined;
+  parkingStrategy: string | null | undefined;
+  maxBuildout: Pick<MaxBuildout, 'max_gsf' | 'units_at_max' | 'program_frontier' | 'structured_parking_ceiling'> | null | undefined;
+  countLimits: MfCountLimits | null | undefined;
+  caps?: ZoningUnitCaps | null | undefined;
+  entitlementMaxUnits?: number | null | undefined;
+  densityDuAc?: number | null | undefined;
+  acres: number | null | undefined;
+  zoning: string;
+}
+
+/**
+ * One maximum for an apartment plan's homes and one for its floor area, on one basis (1011 21st Ave N, 12-11: "Units
+ * 127 / 73 max" and "SF 111,127 / 113,150 max" on a parcel where the code requires no parking and FAR 3 allows
+ * 240,239 GSF). The homes' maximum is the floor-area ceiling over the plan's floor area per home wherever the plan is
+ * measured against a ceiling with no parking land; otherwise the district's density, else the most homes the
+ * surface-parking buildout fits. The header, the plan basis and the exhibit read the same capture.
+ */
+export function apartmentCeilings(i: ApartmentCeilingsInput): { units: UnitCap; floorArea: { capture: CaptureBasis | null; detail: string | null } } {
+  const { noParkingRequired, codePlace } = parkingByCode(i.countLimits);
+  const capture = i.planGsf ? captureBasis(i.planGsf, i.maxBuildout, i.parkingStrategy, noParkingRequired) : null;
+  const ceiling = i.maxBuildout?.structured_parking_ceiling?.gsf;
+  const units = unitCap({
+    kind: 'apartments', entitlementMaxUnits: i.entitlementMaxUnits, densityDuAc: i.densityDuAc, acres: i.acres, caps: i.caps ?? null,
+    unitsAtMax: maxBuildoutMostHomes(i.maxBuildout), zoning: i.zoning,
+    structured: capture && capture.label !== 'upper bound' && ceiling && i.planGsf
+      ? { ceilingGsf: ceiling, planGsf: i.planGsf, planUnits: i.units, noParkingRequired: !parksInStructure(i.parkingStrategy) && noParkingRequired, codePlace }
+      : null,
+  });
+  return { units, floorArea: { capture, detail: capture ? floorAreaCapDetail(capture, codePlace) : null } };
 }

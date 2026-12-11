@@ -40,12 +40,14 @@ function signed(v: number, fmt: (x: number) => string): string {
 /** One row: the current figure, and the change against the saved one when both exist. */
 function row(key: ImpactRow['key'], label: string, now: number | null | undefined, then: number | null | undefined, higherIsBetter: boolean, money: boolean): ImpactRow {
   const has = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
-  const current = has(now) ? (money ? usd(now, true) : pct(now, 1)) : '—';
+  // a rate reads to two decimals, as the KPI strip and the pro forma print it: one figure, not 4.09% beside 4.1%
+  // (1011 21st Ave N, 12-11)
+  const current = has(now) ? (money ? usd(now, true) : pct(now, 2)) : '—';
   if (!has(now)) return { key, label, current, delta: null, tone: null, note: 'The model did not report it for this plan.' };
   if (!has(then)) return { key, label, current, delta: null, tone: null };
   const d = now - then;
-  if (Math.abs(d) < EPS[key]) return { key, label, current, delta: money ? '±$0' : '±0.0 pp', tone: 'same' };
-  const delta = money ? signed(d, x => usd(x, true)) : signed(d * 100, x => `${x.toFixed(1)} pp`);
+  if (Math.abs(d) < EPS[key]) return { key, label, current, delta: money ? '±$0' : '±0.00 pp', tone: 'same' };
+  const delta = money ? signed(d, x => usd(x, true)) : signed(d * 100, x => `${x.toFixed(2)} pp`);
   return { key, label, current, delta, tone: (d > 0) === higherIsBetter ? 'better' : 'worse' };
 }
 

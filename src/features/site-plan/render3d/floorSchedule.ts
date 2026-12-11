@@ -226,9 +226,17 @@ export function homeCountReading(check: FloorScheduleCheck, planHomes: number): 
   const explained = roomHomes > 0 && roomHomes === check.short && homes === check.scheduled && onlyGround;
   const roomBuildings = check.buildings.filter(b => Object.values(b.groundRooms).some(count => count > 0)).length;
   const floors = check.floorsPast.map(f => `${f.building}, floor ${f.story}, draws ${n(f.drawn)} of ${n(f.engine)}`);
+  // where the rooms do not account for the shortfall, each building's drawn against scheduled, so the whole gap is named
+  // (1011 21st Ave N, 12-11: "The plates draw 121. Ground-floor rooms take 5 homes" left one home and a building
+  // drawing more than it schedules unexplained: A draws 55 of 64, B 66 of 63)
+  const apart = check.buildings.filter(b => b.drawn !== b.scheduled);
+  const byBuilding = check.buildings.length > 1 && apart.length
+    ? `By building: ${apart.map(b => `${b.building} draws ${n(b.drawn)} of ${n(b.scheduled)}`).join(', ')}.`
+    : '';
   const cause = explained
     ? `${roomBuildings > 1 ? 'Ground floors give' : 'The ground floor gives'} ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'} to ${roomBuildings > 1 ? 'their rooms' : 'its rooms'}: ${rooms}.`
     : [
+        byBuilding,
         rooms ? `Ground-floor rooms take ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'}: ${rooms}.` : '',
         floors.length ? `${floors.join('; ')}.` : `The plates draw ${n(drawn)}.`,
         homes !== check.scheduled ? `The buildings schedule ${n(check.scheduled)}.` : '',

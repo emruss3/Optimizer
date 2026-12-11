@@ -33,6 +33,7 @@ import {
 } from './parkingFacility';
 import { isEntryRouteKind } from '../scene/entryRoute';
 import { mfCountLimitsOf, noParkingRequiredBasis, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
+import { readablePlanBasis } from './planBasisText';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -465,7 +466,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   return {
     elements,
     metrics,
-    basis: resp.plan_basis ?? null,
+    basis: readablePlanBasis(resp.plan_basis),
     flags: [
       ...new Set([
         // Deduped: best-effort pinned solves append their marker once per
@@ -1796,7 +1797,7 @@ export function seedFamilyPlanToElements(
   return {
     elements: outElements,
     metrics: outMetrics,
-    basis: resp.plan_basis ?? null,
+    basis: readablePlanBasis(resp.plan_basis),
     flags,
     parkingFacility,
     limits: countLimits,
