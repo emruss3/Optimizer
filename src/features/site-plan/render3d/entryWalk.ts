@@ -45,13 +45,30 @@ const clearMesh=(walk:FinishedWalk, parcel:Polygon, obstacles:readonly Paving[])
       && obstacles.every(o=>!overlaps(shape,o.polygon));
   });
 
+/** Free metres along the door normal before a vehicle, building, hazard or the parcel edge.
+ * A protected corridor needs the landing plus a clear start cell outside the drive. */
+export function clearAlongNormal(
+  at: XY, normal: XY, parcel: XY[], obstacles: readonly Paving[], maxM = 40,
+): number {
+  if(parcel.length<3)return 0;
+  let clear=0;
+  for(let d=.5;d<=maxM;d+=.5){
+    const p=axis(at,normal,d);
+    if(!pointInPolygon(...p,[parcel])||obstacles.some(o=>pointInPolygon(...p,o.polygon)))break;
+    clear=d;
+  }
+  return clear;
+}
+
 /** Door illustration may favour the mapped street-facing facade only if its
- * landing fits outside the drive. Indices match the building's outside ring. */
+ * landing fits outside the drive and a short clear run leaves the landing for a corridor.
+ * Indices match the building's outside ring. */
 export function chooseEntryFace(
   walls: readonly { at: XY; normal: XY; length: number; index: number }[], parcel: XY[], frontage: XY[], obstacles: Paving[],
 ) {
   if(parcel.length<3||frontage.length<2)return undefined;
   const targets=sampleWalk(frontage,4).map(p=>p.at);
+  const need=landingM+1;
   return walls.flatMap(w=>{
     if(w.length<3.9)return [];
     const candidates=targets.filter(t=>(t[0]-w.at[0])*w.normal[0]+(t[1]-w.at[1])*w.normal[1]>2);
@@ -62,8 +79,13 @@ export function chooseEntryFace(
       const landing=landArea({at:axis(w.at,w.normal,0,i),normal:w.normal,z:0});
       return !polygonClipping.difference(landing,[parcel]).some(p=>area(p)>.004)&&!obstacles.some(o=>overlaps(landing,o.polygon));
     });
-    return clear?[{ index:w.index, distance:Math.min(...candidates.map(t=>distance(t,w.at))) }]:[];
-  }).sort((a,b)=>a.distance-b.distance)[0]?.index;
+    if(!clear)return [];
+    const open=clearAlongNormal(w.at,w.normal,parcel,obstacles);
+    // Prefer a face with room for the landing and a corridor start; a face that
+    // opens straight into parking (451 Ponder Bldg 2 engine door) never connects.
+    if(open<need)return [];
+    return [{ index:w.index, distance:Math.min(...candidates.map(t=>distance(t,w.at))), open }];
+  }).sort((a,b)=>b.open-a.open||a.distance-b.distance)[0]?.index;
 }
 
 function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
@@ -82,20 +104,25 @@ function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
   };
   const line=points.map((p,i)=>doc(p.at,i));
   const groups:XY[][]=[];let group:XY[]=[];
+  // A thin driveway mouth may carry the frontage strip: grade those cells to the
+  // public baseline (survey) so door corridors match. A finished apron crossing,
+  // when present, still wins for height. Large incompatible vehicle ties are
+  // chopped later by the supported() height check against the apron/crossing.
   const accepted=(q:XY)=>{
     if(!pointInPolygon(...q,[parcel])||contains(q,[...buildings,...hazards]))return false;
-    return !contains(q,vehicles) || crossing(...q)!=null;
+    return true;
   };
   const emit=()=>{if(group.length>1)groups.push(group);group=[];};
   for(let i=0;i<line.length;i++){
     const q=line[i];
-    const p=i?line[i-1]:null;
-    if(!q||!accepted(q)|| (p&&contains(towards(p,q,.5),vehicles)&&crossing(...towards(p,q,.5))==null)){emit();continue;}
+    if(!q||!accepted(q)){emit();continue;}
     group.push(q);
   }
   emit();
   let unsupported=groups.length===1&&groups[0]?.length===line.length?0:Math.max(1,groups.length-1);
   const walks=groups.flatMap((g,i)=>{
+    // Prefer a modeled apron/drive crossing height when the grade plan has one;
+    // otherwise hold the public baseline so entry walks and the strip share a datum.
     const datum=(x:number,y:number)=>crossing(x,y)??baseline(x,y);
     const profile=fitSidewalk(g,datum);
     const w=sectionWalk(`mapped-frontage-${i+1}`,'frontage',profile,PROTECTED_WALK_M,datum);
@@ -107,7 +134,15 @@ function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
       if(polygonClipping.difference(shape,[parcel]).some(p=>area(p)>.025))return false;
       if([...hazards,...buildings].some(o=>overlaps(shape,o.polygon)))return false;
       return !vehicles.some(v=>polygonClipping.intersection(shape,v.polygon).some(poly=>area(poly)>.005&&
-        poly[0]!.some(p=>{const old=crossing(...p), proposed=deck.heightAt(...p);return old==null||proposed==null||Math.abs(old-proposed)>.022;})));
+        poly[0]!.some(p=>{
+          // Modeled apron/drive crossing must match the strip. A thin driveway
+          // mouth with no apron (crossing null) keeps the public baseline — do
+          // not gap the frontage there (451 Ponder GRD-8 follow-up).
+          const cross=crossing(...p);
+          if(cross==null)return false;
+          const proposed=deck.heightAt(...p);
+          return proposed==null||Math.abs(cross-proposed)>.022;
+        })));
     };
     const segments:boolean[]=[];
     for(let j=0;j<w.triangles.length;j+=2) {
@@ -182,20 +217,28 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
   publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
-  // Count setup against the budget (SPD-9): frontage walks, the grid and free tests used to run before the clock started.
-  const started=typeof performance!=='undefined'?performance.now():Date.now();
+  const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
+  // Frontage strip first (not on the door-search clock): a long strip must not starve doors.
+  // The per-door search budget still bounds grid free tests and corridor search (SPD-9).
+  const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
+  const walks=[...front], entries:EntryCheck[]=[];
+  const {parcel,buildings,hazards,vehicles,frontage}=site;
+  if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
+  const started=now();
   const deadline=started+budgetMs;
   const fallbackDeadline=deadline+ENTRY_WALK_FALLBACK_GRACE_MS;
-  const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
   let timedOut=false;
   const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
   /** Fallback runs after the search clock; do not reuse `over()` or every try exits immediately. */
   const fallbackOver=()=>now()>fallbackDeadline;
-
-  const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
-  const walks=[...front], entries:EntryCheck[]=[];
-  const {parcel,buildings,hazards,vehicles}=site;
-  if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
+  // Nearest door to mapped frontage first so a long far-door search cannot burn the
+  // shared budget before a nearby door that can connect (451 Ponder Bldg 3).
+  const doorOrder=[...site.entries].sort((a,b)=>{
+    if(frontage.length<1)return 0;
+    const da=Math.min(...frontage.map(f=>distance(f,a.door.at)));
+    const db=Math.min(...frontage.map(f=>distance(f,b.door.at)));
+    return da-db;
+  });
 
   const barriers=[...buildings,...hazards,...vehicles], limit=[parcel];
   const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
@@ -267,7 +310,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
 
   if(over()) {
     timedOut=true;
-    for(const {id,door} of site.entries) {
+    for(const {id,door} of doorOrder) {
       const startZ=pads.get(id);
       if(startZ==null){entries.push({id,state:'blocked',reason:'No model threshold elevation.'});continue;}
       const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
@@ -281,20 +324,26 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     return {walks,entries,frontageGaps};
   }
 
-  for(const {id,door} of site.entries) {
+  let doorsLeft=doorOrder.length;
+  for(const {id,door} of doorOrder) {
     const startZ=pads.get(id);
     const reject=(reason:string,landing?:FinishedWalk,walk?:FinishedWalk)=>entries.push({id,state:'blocked',reason,...(landing?{landing}:{}),...(walk?{walk}:{})});
-    if(startZ==null){reject('No model threshold elevation.');continue;}
+    if(startZ==null){reject('No model threshold elevation.');doorsLeft--;continue;}
     const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
     const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
-    if(!landing||!clearMesh(landing,limit,barriers)){reject('The door landing intersects vehicle pavement, a building or the site limit.');continue;}
+    if(!landing||!clearMesh(landing,limit,barriers)){reject('The door landing intersects vehicle pavement, a building or the site limit.');doorsLeft--;continue;}
     const fail=(reason:string,walk?:FinishedWalk)=>{reject(reason,landing,walk);walks.push(landing); if(walk)walks.push(walk);};
-    if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');continue;}
+    if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');doorsLeft--;continue;}
     if(timedOut||over()){
       timedOut=true;
       acceptPartial(id,door,z,start,landing);
+      doorsLeft--;
       continue;
     }
+    // Leave a short reserve for each remaining door; the active door may use the rest.
+    const reserveMs=Math.max(0, doorsLeft-1)*350;
+    const doorDeadline=Math.min(deadline, Math.max(now()+200, deadline-reserveMs));
+    const doorOver=()=>now()>doorDeadline||over();
     const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
     for(let i=0;i<graph.length;i++)if(freeAt(i)&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
       scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
@@ -304,9 +353,10 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
     for(let v=q.pop();v&&!found;v=q.pop()){
-      // the deadline is checked on every pop: near the frontage one pop can take 20 to 300 ms (the shortcut loop), so
-      // checking every 256th let 451 Ponder Pl run about 35 s past its 2.5 s budget (PR #560 moved its deadline past a check)
-      if(over()){timedOut=true;break;}
+      // Check every pop: near the frontage one pop can take 20 to 300 ms (the shortcut
+      // loop), so checking every 256th let 451 Ponder run ~35 s past its 2.5 s budget.
+      // doorOver also ends this door early so remaining doors keep their reserve.
+      if(doorOver()){if(over())timedOut=true;break;}
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
@@ -365,6 +415,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     } else {
       fail('A protected corridor reached the frontage, but none of the tested profiles fit the slope, earthwork and sidewalk tie-in limits. Rework the entry level or regrade the corridor.');
     }
+    doorsLeft--;
   }
   return {walks,entries,frontageGaps};
 }
