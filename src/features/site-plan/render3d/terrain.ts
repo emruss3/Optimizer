@@ -797,23 +797,43 @@ function stepWalls(
   // stays a slope, reported by the grading check, not a band of wall pieces a metre apart
   const c = 1, limit = Math.max(c / run + 0.03, 0.6);
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
-  const cells = new Set<number>();
+  // every metre square of the boxes, once, in the order the boxes list them; and each square's ground and whether it is
+  // on the work, read once. (Held in arrays over the boxes' extent: the Maps keyed by a number too large for a small
+  // integer took 1 1/2 s of each grading at 2400 W Heiman St. A plan whose boxes span more than 16 million squares keeps
+  // the Maps.)
+  let gi0 = Infinity, gi1 = -Infinity, gj0 = Infinity, gj1 = -Infinity;
+  for (const [x0, x1, y0, y1] of around) { gi0 = Math.min(gi0, Math.floor(x0)); gi1 = Math.max(gi1, Math.ceil(x1)); gj0 = Math.min(gj0, Math.floor(y0)); gj1 = Math.max(gj1, Math.ceil(y1)); }
+  const GN = gi1 - gi0 + 1, GM = gj1 - gj0 + 1, dense = around.length > 0 && GN * GM <= 16_000_000;
   const key = (i: number, j: number) => (i + 50_000) * 100_003 + (j + 50_000);
-  for (const [x0, x1, y0, y1] of around) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) cells.add(key(i, j));
+  const order: number[] = [];
+  const inSet = dense ? new Uint8Array(GN * GM) : null, cellSet = dense ? null : new Set<number>();
+  for (const [x0, x1, y0, y1] of around) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) {
+    if (inSet) { const g = (i - gi0) * GM + (j - gj0); if (!inSet[g]) { inSet[g] = 1; order.push(i, j); } }
+    else { const k = key(i, j); if (!cellSet!.has(k)) { cellSet!.add(k); order.push(i, j); } }
+  }
+  const has = (i: number, j: number) => inSet ? i >= gi0 && i <= gi1 && j >= gj0 && j <= gj1 && inSet[(i - gi0) * GM + (j - gj0)] === 1 : cellSet!.has(key(i, j));
+  const zG = inSet ? new Float64Array(GN * GM) : null, zR = inSet ? new Uint8Array(GN * GM) : null, wG = inSet ? new Int8Array(GN * GM).fill(-1) : null;
   const z = new Map<number, number>(), work = new Map<number, boolean>();
-  const at = (i: number, j: number) => { const k = key(i, j); let v = z.get(k); if (v === undefined) { v = shaped(i + 0.5, j + 0.5); z.set(k, v); } return v; };
-  const paved = (i: number, j: number) => { const k = key(i, j); let v = work.get(k); if (v === undefined) { v = onWork(i + 0.5, j + 0.5); work.set(k, v); } return v; };
+  // (only squares of the boxes are read)
+  const at = (i: number, j: number) => {
+    if (zG) { const g = (i - gi0) * GM + (j - gj0); if (!zR![g]) { zG[g] = shaped(i + 0.5, j + 0.5); zR![g] = 1; } return zG[g]!; }
+    const k = key(i, j); let v = z.get(k); if (v === undefined) { v = shaped(i + 0.5, j + 0.5); z.set(k, v); } return v;
+  };
+  const paved = (i: number, j: number) => {
+    if (wG) { const g = (i - gi0) * GM + (j - gj0); if (wG[g]! < 0) wG[g] = onWork(i + 0.5, j + 0.5) ? 1 : 0; return wG[g] === 1; }
+    const k = key(i, j); let v = work.get(k); if (v === undefined) { v = onWork(i + 0.5, j + 0.5); work.set(k, v); } return v;
+  };
   const segs = existing.flatMap(w => w.path.slice(1).map((b, n) => [w.path[n]!, b] as const));
   const walled = (x: number, y: number) => segs.some(([a, b]) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 1.2;
   });
   const pieces: Array<{ a: [number, number]; b: [number, number]; lo: number; hi: number }> = [];
-  for (const k of cells) {
-    const i = Math.floor(k / 100_003) - 50_000, j = (k % 100_003) - 50_000;
+  for (let o = 0; o < order.length; o += 2) {
+    const i = order[o]!, j = order[o + 1]!;
     if (paved(i, j)) continue;
     for (const [di, dj] of [[1, 0], [0, 1]] as const) {
-      if (!cells.has(key(i + di, j + dj)) || paved(i + di, j + dj)) continue;
+      if (!has(i + di, j + dj) || paved(i + di, j + dj)) continue;
       const z1 = at(i, j), z2 = at(i + di, j + dj);
       // at the property line a tie-in cut off by the line is a step there: anything steeper than the tie-in slope is a
       // short wall at the line, not over-steep ground (4255 Brick Church read 4.2% steeper than 3:1)
@@ -1410,7 +1430,19 @@ export function gradeDesigned(
   const steepest = Math.max(0, ...profiles.map(p => p.maxGrade));
   const engineWalls = wallsOnGround(shaped, engine?.walls);
   // the finished ground's own steps get walls too, around every house and drive
-  const onWork = (x: number, y: number) => street(x, y).inside || buildings.some((b, i) => { const bb = bboxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, b.ring); })
+  // (inside a street's pavement and in none of its holes: what street(x, y).inside answers, without the distances)
+  const inStreet = (x: number, y: number): boolean => {
+    for (let i = 0; i < streets.length; i++) {
+      const b = sbox[i]!;
+      if (x < b[0] || x > b[1] || y < b[2] || y > b[3] || !within(x, y, streets[i]!)) continue;
+      const holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
+      let inHole = false;
+      for (let k = 0; k < holes.length && !inHole; k++) { const bb = hb[k]!; if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, holes[k]!)) inHole = true; }
+      if (!inHole) return true;
+    }
+    return false;
+  };
+  const onWork = (x: number, y: number) => inStreet(x, y) || buildings.some((b, i) => { const bb = bboxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, b.ring); })
     || ramps.some(r => r.z && x >= r.box[0] && x <= r.box[1] && y >= r.box[2] && y <= r.box[3] && within(x, y, r.ring))
     || lots.some(g => g.rings.some((r, i) => { const bb = g.boxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); }));
   // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
