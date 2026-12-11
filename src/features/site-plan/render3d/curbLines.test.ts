@@ -16,7 +16,10 @@ import { mfPlanToElements, seedFamilyPlanToElements, type MfPlanResponse, type S
 import { createGroundFrame } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
-import { curbLength, planCurbLines } from './curbLines';
+import { CURB_BACK_M, curbJoins, curbLength, curbStrip, GUTTER_M, planCurbLines } from './curbLines';
+import { buildGroundMesh, type GroundRegion } from './groundMesh';
+import { openTopEdges } from './groundMeshEdges';
+import polygonClipping from 'polygon-clipping';
 import { buildSiteModel, type SiteModel } from './siteScene';
 import { planUtilities, siteTakeoff } from './siteTakeoff';
 import { curbAndGutter, curbSeat } from './streetDetails';
@@ -295,5 +298,116 @@ describe('the curb the takeoff prices', () => {
         expect(Math.abs(drawnFt - takeoff.curb_lf) / takeoff.curb_lf, `${review ? 'Review' : 'Rendering'}: drawn ${drawnFt.toFixed(0)} ft, priced ${takeoff.curb_lf} ft`).toBeLessThan(0.02);
       } finally { model.dispose(); }
     }
+  });
+});
+
+describe('curb and gutter on the single ground mesh', () => {
+  // the same plan: a subdivision street with a driveway off it; a parking court on a drive
+  const elements = [
+    el('lot-1', 'Lot 1', 'other', 0, 0, 55, 110),
+    el('street-1', 'Street', 'circulation', -10, -30, 200, 26),
+    el('pad-1', 'House 1 · provisional pad', 'building', 12, 25, 34, 40, { house: true, floors: 2, lotId: 'lot-1' }),
+    el('drive-1', 'Driveway', 'circulation', 30, -4, 12, 29, { kind: 'driveway', lotId: 'lot-1' }),
+    el('bay-1', 'Parking', 'parking-bay', 100, 30, 90, 18, { parkingSpaces: 10 }),
+    el('aisle-1', 'Drive aisle', 'circulation', 100, 6, 90, 24),
+    el('stub-1', 'Drive', 'circulation', 130, -4, 24, 10),
+  ];
+  // a survey that falls 3% toward the street, so the plan is graded and the mesh is used
+  const slope = (_x: number, y: number) => 0.03 * y;
+  const terrain = { heightAt: slope, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + slope(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
+  const data = { ...buildMassingData(elements, {}), trees: [], terrain };
+
+  for (const look of ['Review', 'Rendering'] as const) {
+    it(`${look}: the curb's top stands 6 in over its paving's edge at every station, and its gutter is the paving's own ground`, () => {
+      const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true, groundMesh: true, ...(look === 'Review' ? { review: true } : {}) });
+      try {
+        const mesh = model.groundMesh!.mesh, plan = model.grade!.terrain;
+        expect(mesh).toBeTruthy();
+        const solids = model.parts.filter(p => p.owner.startsWith('curb:')).map(p => p.geometry);
+        const rises: number[] = [];
+        for (const line of data.curbs) for (let i = 1; i < line.path.length; i++) {
+          const a = line.path[i - 1]!, b = line.path[i]!, length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (length < 1) continue;
+          const ux = (b[0] - a[0]) / length, uy = (b[1] - a[1]) / length;
+          // every station of the curb (0.5 m apart), short of the line's corners where the top turns
+          for (let s = 0.5; s < length - 0.4; s += 0.5) {
+            const x = a[0] + ux * s, y = a[1] + uy * s;
+            // the top 3 1/2 in behind the line; the paving's edge as the mesh draws it, 3/4 in inside
+            const top = surfaceAt(solids, x + uy * 0.09, y - ux * 0.09), edge = mesh.heightAt(x - uy * 0.02, y + ux * 0.02);
+            const step = plan.heightAt(x + uy * 0.02, y - ux * 0.02) - plan.heightAt(x - uy * 0.02, y + ux * 0.02);
+            // where the plan steps at the line by about a curb's height, the curb is that step; elsewhere 6 in
+            const want = step > 5.5 * IN && step < 8 * IN ? step : 6 * IN;
+            rises.push((top - edge - want) / IN);
+          }
+        }
+        expect(rises.length).toBeGreaterThan(300);
+        expect(Math.max(...rises.map(Math.abs)), 'curb top less its height over the paving edge, in').toBeLessThan(1 / 16);
+        // the gutter: a concrete finish of the mesh on every line, at the plan's own height (it lay 5/8 in over the paving)
+        const gutters = mesh.groups.filter(g => !g.face && g.owner.startsWith('curb:'));
+        expect(new Set(gutters.map(g => g.owner))).toEqual(new Set(data.curbs.map(c => `curb:${c.id}`)));
+        for (const g of gutters) for (let k = 0; k < g.position.length; k += 3) {
+          expect(Math.abs(g.position[k + 2]! - plan.heightAt(g.position[k]!, g.position[k + 1]!)) / IN).toBeLessThan(1 / 16);
+        }
+        // and no curb face lies within 1/4 in over the ground beside it, where it would flicker
+        let close = 0;
+        for (const g of solids) {
+          const p = g.getAttribute('position');
+          for (let i = 0; i + 2 < p.count; i += 3) {
+            const zs = [0, 1, 2].map(k => p.getZ(i + k) - mesh.heightAt(p.getX(i + k), p.getY(i + k)));
+            if (zs.every(z => z > 0.002 && z < 0.25 * IN)) close++;
+          }
+        }
+        expect(close).toBe(0);
+      } finally { model.dispose(); }
+    });
+  }
+});
+
+describe('two curbs that meet at a court corner', () => {
+  // As the plan gives them at 468 Ponder Pl: a bay's curb runs to the court's corner and on by a 1/32 in stub, and the
+  // drive's curb starts at the stub's end and turns the corner. The paving is on the left of each. Behind the curb the
+  // ground stands 15 in below the paving.
+  const A = [[0, 0], [10, 0], [10.0003, 0.0007]];
+  const B = [[10.0003, 0.0007], [10, 10]];
+  const area = (polys: number[][][][]) => polys.reduce((t, poly) => t + poly.reduce((u, ring, k) => {
+    let a = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j]![0]! * ring[i]![1]! - ring[i]![0]! * ring[j]![1]!;
+    return u + (k ? -1 : 1) * Math.abs(a) / 2;
+  }, 0), 0);
+
+  it('mitres the two lines\' strips on one line, with no overlap and no wedge between them', () => {
+    const [ja, jb] = curbJoins([A, B]);
+    expect(ja!.after).toBeTruthy();
+    expect(jb!.before).toBeTruthy();
+    for (const [from, to] of [[-GUTTER_M, 0], [0, CURB_BACK_M]] as const) {
+      const sa = curbStrip(A, from, to, ja), sb = curbStrip(B, from, to, jb);
+      const both = polygonClipping.union(sa as never, sb as never) as unknown as number[][][][];
+      // no overlap: the two areas add up; no wedge: they are one outline without a hole
+      expect(Math.abs(area(both) - area(sa) - area(sb))).toBeLessThan(1e-6);
+      expect(both.length).toBe(1);
+      expect(both[0]!.length).toBe(1);
+      // and the full strip round the corner: as long as the strip of one line bent at that corner
+      const one = curbStrip([[0, 0], [10, 0], [10, 10]], from, to);
+      expect(Math.abs(area(both) - area(one))).toBeLessThan(1e-4);
+    }
+  });
+
+  it('cuts the ground mesh with no slit at the corner', () => {
+    const plan = (x: number, y: number) => (x > 0 && x < 10 && y > 0 ? 0 : -15 * IN);
+    const joins = curbJoins([A, B]);
+    const regions: GroundRegion[] = [
+      { owner: 'site', slot: 'grass|flat', color: [0, 0, 0, 255], priority: 10, rings: [[[-5, -5], [15, -5], [15, 15], [-5, 15]]], heightClass: 0 },
+      { owner: 'court-pavement:0', slot: 'asphalt|flat', color: [0, 0, 0, 255], priority: 60, rings: [[[0, 0], [10, 0], [10, 10], [0, 10]]], heightClass: 1, paved: true },
+    ];
+    [A, B].forEach((path, i) => {
+      for (const g of curbStrip(path, -GUTTER_M, 0, joins[i])) regions.push({ owner: `curb:${i}`, slot: 'concrete|flat', color: [0, 0, 0, 255], priority: 72, rings: g, heightClass: 2 + i, paved: true });
+      for (const b of curbStrip(path, 0, CURB_BACK_M, joins[i])) regions.push({ owner: `curb:${i}`, slot: 'concrete|flat', color: [0, 0, 0, 255], priority: 75, rings: b, heightClass: 4 + i, paved: true, emit: false });
+    });
+    const mesh = buildGroundMesh(plan, regions, [], [-5, 15, -5, 15]);
+    expect(mesh.stats.openEdges).toBe(0);
+    const e = openTopEdges(mesh, (x, y) => regions[mesh.finishAt(x, y)]?.emit === false);
+    expect(e.open, e.examples.join('; ')).toBe(0);
+    // the gutter at the corner is the paving's height, not the ground's behind the curb
+    expect(Math.abs(mesh.heightAt(9.7, 0.3))).toBeLessThan(0.001);
   });
 });

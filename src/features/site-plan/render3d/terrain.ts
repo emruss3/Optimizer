@@ -560,6 +560,9 @@ export interface Grade {
    *  that draws a pad's edge reads it here (owner, 12-10: "the grading plane and the 3d model need ot match"). Absent
    *  where nothing was graded. */
   padRings?: Map<string, Array<[number, number]>>;
+  /** How far past its ring each pad is held level for the walk round it, metres (absent: none). Past that the ground
+   *  falls away at SLOPE_AWAY_GRADE for SLOPE_AWAY_M and then ties in: the plan bends at both. */
+  padAprons?: Map<string, number>;
   /** The same, for a reader: elevations in feet, and the cut and fill at each pad. */
   padList: Array<{ building: string; pad_elevation_ft: number; lowest_ground_ft: number; highest_ground_ft: number; deepest_cut_ft: number; deepest_fill_ft: number;
     /** Floor minus the paving it opens onto, ft, for a building whose walk meets paving: ENTRY_RISE_FT when it meets it, more
@@ -1373,7 +1376,7 @@ export function gradeDesigned(
   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
   const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing)];
   return {
-    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
+    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
     grading: {
       rule: `Assumed for the picture, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
       existing_slope_pct: 0,
@@ -1711,7 +1714,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   };
   const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
   return {
-    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padList,
+    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList,
     ...(hasPlane ? { pavementHeightAt } : {}),
     ...(frontage ? { frontage } : {}),
     ...(conceptDrive ? {conceptDrive:conceptDrive.receipt} : {}),
