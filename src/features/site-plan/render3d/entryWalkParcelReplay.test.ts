@@ -13,7 +13,7 @@ import meharryBoundary from '../code/__fixtures__/meharry-option20-site.json';
 import meharry from './__fixtures__/meharry-dec08-frontage.json';
 import mt from './__fixtures__/mt-view-dec08-court.json';
 import mtDraft from '../studies/mtViewStreetEntryDraft.json';
-import { gradingReport } from './gradingReport';
+import { gradingReport, walkReadingFromFinished } from './gradingReport';
 import { buildSiteModel } from './siteScene';
 import { gradeMassingSite, type Grade } from './terrain';
 import { PROTECTED_WALK_M, type FinishedWalk } from './walkGrading';
@@ -96,7 +96,21 @@ it('builds continuous streetside sidewalk sections on the Bowfield subdivision c
   expect(Math.max(...walks.map(w=>w.maxRunningPct))).toBeLessThan(10);
   expect(Math.max(...walks.map(w=>w.maxCrossPct))).toBeLessThan(2);
   const report=gradingReport({existing:data.terrain!,grade,polygons:data.polygons,walks:data.walks});
-  expect(report.checks.find(c=>c.id==='walk.steps')).toMatchObject({value:'0 found',pass:true});
+  // GP-7: finished walks are measured for steps (they used to be forced to 0). Tab and panel agree.
+  for (const walk of walks) {
+    const panel = walkReadingFromFinished(walk);
+    const tab = report.walks.find(w => w.id === walk.id)!;
+    expect(tab.steps).toBe(panel.steps);
+    expect(tab.maxRunningPct).toBe(panel.maxRunningPct);
+    expect(tab.maxCrossPct).toBe(panel.maxCrossPct);
+  }
+  // The one modeled step is on public sidewalk sfv1-street-1:0: a ≥10 cm jump in a 0.5 m
+  // sample near station 57 (about local 105.1, −95.4). Running stays under 10% and cross under 2%.
+  const stepped = report.walks.filter(w => w.steps > 0);
+  expect(stepped).toHaveLength(1);
+  expect(stepped[0]!.id).toBe('sfv1-street-1:0');
+  expect(stepped[0]!.steps).toBe(1);
+  expect(report.checks.find(c => c.id === 'walk.steps')).toMatchObject({ value: '1 found', pass: false });
   meshMatchesGrade(data,grade,walks[0]!);
 },20_000);
 

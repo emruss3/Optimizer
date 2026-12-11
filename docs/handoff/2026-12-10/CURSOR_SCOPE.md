@@ -439,7 +439,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | GP-3 | Disturbed area larger than the site | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done) | 14 |
 | GP-5 (3D-8) | Floors below existing ground, cuts to 6 ft, no walls | P1 | S report; M to L plan | live-seen report (#525, 2026-12-11); plan half waiting on ground mesh — verified (ledger) | 14, 39 |
 | GP-6 | No earthwork cost on the Grading tab without walls | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done) | 14 |
-| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | not started — verified (ledger) | 15 |
+| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | Built (branch `cursor/gp7-grading-3d-agree-86be`); not live-seen — verified (ledger) | 15 |
 | 3D-1 | Frontage drawn twice | P0 | M | waiting on ground mesh (step 8) — verified (section 2 + ledger) | 39 |
 | 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | not started; part waiting on ground mesh — verified (ledger) | 22, 39 |
 | 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | not started — verified (ledger) | 21 |
