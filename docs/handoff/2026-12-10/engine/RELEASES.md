@@ -132,3 +132,17 @@ On for one transaction, 468 Ponder Pl: pending, target 117, floors hold 113. The
 buildable limit at these stories, the floors hold 113 of 117, and the plan keeps 117 homes. Through engine-long as anon:
 the new entry 200 and "the rework switch is off" while off; without `p_rework` 400; the apartment entry still 200
 (117 homes, 20.1 s).
+
+## 2026-12-11: MF-1 engine half, squaring the podium ring (off)
+
+New `fn_mf_square_ring_pass` (md5 `ad430b154de70fdec3cdfb7c33ac13f0`) and `fn_mf_square_ring` (two passes, md5
+`18c64ea4240a158c1fec0fdf41ba5084`); `fn_generate_podium_site_plan` md5 `b6c452f06f275fcbb186dfbd83243125` to
+`02e72a5dd05feaa619fb562f644e0cb1`, behind `mf_square_ring.on` false (session override `mf.square_ring`). Release
+`mf_square_ring_off_2026-12-11`; drift 0. SQL: `docs/handoff/2026-12-11/engine/eng-square-ring/proposal.sql` (the
+final form; it went on in two migrations, `mf_square_ring_off_2026_12_11` then `mf_square_ring_outward_off_2026_12_11`).
+
+The first form snapped walls inward and cost homes on 1023 21st Ave N (280 to 273), so within the hour, with the switch
+still off and nothing calling it, it was changed to snap outward, clip to the podium, and keep the squared ring only when
+no floor is lost and the courtyard stays at least `court_min` across. Measured on the drafter alone, off against on:
+1023 21st Ave N rejected by that guard (unchanged); 2700 Charlotte Ave squared, 409 to 411 homes, but the engine's floor
+fit 462 to 430. Not switched on: the measure that matters is the app's module fit on a squared ring.
