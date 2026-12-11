@@ -11,6 +11,8 @@ import { SceneInspector } from '../ui/SceneInspector';
 import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeGarageReviewOverlay } from './garageReviewOverlay';
 import { buildSiteModel, groundMeshSwitch, loadTreeKit, type SiteModel } from './siteScene';
+import { gradeMassingSite } from './terrain';
+import { stageSiteBuild, type BuildPhase } from './stageSiteBuild';
 import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
@@ -213,6 +215,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const canvas = useRef<HTMLCanvasElement>(null);
   const rig = useRef<Rig | null>(null);
   const [ready, setReady] = useState(false);
+  const [buildPhase, setBuildPhase] = useState<BuildPhase>('grading');
   const [exteriorFailures, setExteriorFailures] = useState<string[] | null>(null);
   // initialised (model and stage built) is not the same as a picture on screen: data-ready waits for the
   // first frame actually drawn (navigation audit 11-27: an empty canvas read as ready on 211 N 7th)
@@ -853,17 +856,38 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       return;
     }
     mark('3d-building', detail);
+    // The cleanup is filled in once the model exists. Until then, dropping the view only stops the build.
+    let alive = true;
+    const releaseHolder: { current: () => void } = { current: () => { alive = false; } };
+    void (async () => {
     try {
       const review = look === 'review' && !present;
-      // a model of this plan built this way before, kept when its view went away (modelPark.ts)
-      const parked = modelPark.take(data, modelKey);
-      if (parked) mark('3d-model-reused', detail);
-      model = pendingModel = parked ?? buildSiteModel(data, {
-        light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
-        ...(googleActive ? { photoSurroundings: true } : {}),
+      const staged = await stageSiteBuild({
+        active: () => alive,
+        yieldFrame: () => new Promise(resolve => { requestAnimationFrame(() => resolve()); }),
+        onPhase: phase => { if (alive) setBuildPhase(phase); },
+        grade: () => { gradeMassingSite(data); },
+        build: () => {
+          // a model of this plan built this way before, kept when its view went away (modelPark.ts)
+          const parked = modelPark.take(data, modelKey);
+          if (parked) mark('3d-model-reused', detail);
+          const next = pendingModel = parked ?? buildSiteModel(data, {
+            light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
+            ...(googleActive ? { photoSurroundings: true } : {}),
+          });
+          const nextStage = createStage(cv, next, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length, depthFit: !googleActive,
+            ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
+          return { model: next, stage: nextStage };
+        },
       });
-      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length, depthFit: !googleActive,
-        ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
+      if (!staged || !alive) {
+        staged?.stage.dispose();
+        staged?.model.releaseGpu();
+        staged?.model.dispose();
+        return;
+      }
+      model = staged.model;
+      stage = staged.stage;
     } catch (err) {
       pendingModel?.dispose();
       mark('3d-unavailable', { ...detail, phase: 'initialization' });
@@ -1168,7 +1192,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         refresh();
       }
     });
-    return () => {
+    releaseHolder.current = () => {
       active = false;
       for (const [timer, finish] of idleWaiters) { clearTimeout(timer); finish(false); }
       idleWaiters.clear();
@@ -1202,6 +1226,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       modelPark.park(data, modelKey, model);
       rig.current = null;
     };
+    })();
+    return () => releaseHolder.current();
   }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis]);
 
   // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
@@ -1690,7 +1716,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       )}
       {!painted && (
         <div className="absolute inset-0 z-[1] grid place-items-center pointer-events-none" data-testid="3d-drawing" role="status">
-          <span className="rounded bg-white/85 px-2 py-1 text-[11px] text-gray-700 shadow-sm">{ready ? 'Drawing the model…' : 'Building the model…'}</span>
+          <span className="rounded bg-white/85 px-2 py-1 text-[11px] text-gray-700 shadow-sm" data-phase={ready ? 'drawing' : buildPhase}>{ready ? 'Drawing the model…' : buildPhase === 'grading' ? 'Grading the site…' : 'Building the model…'}</span>
         </div>
       )}
       {sightNote && !shotNote && (
