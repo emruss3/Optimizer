@@ -1375,6 +1375,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       open,
       inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
       // Mapped public streets as mesh regions (step 8): same widths the put() ribbons used. Heights come from the plan.
+      // Residual spikes at street junctions (e.g. mf553602 road-5 max ~7 in above plan while p95 is under 0.5 in)
+      // are a step-9 vertex/edge follow-up, not a second sheet.
       mappedRoads: !satellite && !photo && data.roads.length
         ? data.roads.map((r, index) => ({ owner: `street:${r.id ?? String(index)}`, path: r.path }))
         : null,
@@ -1389,13 +1391,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       frontageAprons: frontage?.drives.length
         ? frontage.drives.map(d => ({
           owner: `pavement:${d.id}`,
+          // Clip each apron band to the drive polygon. On a missing drive or a clip error, drop the
+          // band (do not fall back to the full unclipped ring — that spilled asphalt past the drive).
           bands: d.apronBands.flatMap(band => {
+            const poly = data.polygons.find(p => p.id === d.id);
+            if (!poly) return [];
             const ring: ClipPolygon = [band.map(p => [p[0], p[1]])];
             try {
-              const poly = data.polygons.find(p => p.id === d.id);
-              if (!poly) return [ring];
               return polygonClipping.intersection(clipPoly(poly.polygon), ring);
-            } catch { return [ring]; }
+            } catch {
+              return [];
+            }
           }),
         }))
         : null,
