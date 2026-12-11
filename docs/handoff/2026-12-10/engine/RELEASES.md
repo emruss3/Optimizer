@@ -156,3 +156,7 @@ fit 462 to 430. Not switched on: the measure that matters is the app's module fi
 Off: a test plan for 1023 21st Ave N gives md5 `b7c6971cae351e1594796f4ff99eeb45` before and after; through PostgREST as
 anon `fn_plan_financials_app` 200 and the fee still flagged. On for one transaction: the flag is gone and the cost
 before land rises $70,123 (98,765 sq ft x $0.71).
+
+### 2026-12-11 PR 553 review follow-up: PUBLIC execute revoked (MF-1 functions)
+
+Migration `mf_square_ring_revoke_public_2026_12_11`: `revoke execute ... from public` on `fn_mf_square_ring_pass`, `fn_mf_square_ring` and `fn_generate_podium_site_plan`. anon, authenticated and service_role keep their explicit grants (checked in `pg_proc.proacl` after), so no caller changes and no function body changed (md5s as recorded above). `fn_generate_podium_site_plan` search_path ("public, extensions", no pg_temp) is left for the next time that function is patched, as the review asked.
