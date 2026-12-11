@@ -104,9 +104,13 @@ it('builds continuous streetside sidewalk sections on the Bowfield subdivision c
     expect(tab.maxRunningPct).toBe(panel.maxRunningPct);
     expect(tab.maxCrossPct).toBe(panel.maxCrossPct);
   }
-  const stepsCheck = report.checks.find(c => c.id === 'walk.steps')!;
-  expect(stepsCheck.notEvaluated).toBeFalsy();
-  expect(stepsCheck.value).toMatch(/^\d+ found$/);
+  // The one modeled step is on public sidewalk sfv1-street-1:0: a ≥10 cm jump in a 0.5 m
+  // sample near station 57 (about local 105.1, −95.4). Running stays under 10% and cross under 2%.
+  const stepped = report.walks.filter(w => w.steps > 0);
+  expect(stepped).toHaveLength(1);
+  expect(stepped[0]!.id).toBe('sfv1-street-1:0');
+  expect(stepped[0]!.steps).toBe(1);
+  expect(report.checks.find(c => c.id === 'walk.steps')).toMatchObject({ value: '1 found', pass: false });
   meshMatchesGrade(data,grade,walks[0]!);
 },20_000);
 
