@@ -46,7 +46,10 @@ import podium from '../render3d/__fixtures__/21st-ave-n-553602-podium.json';
 import { buildDrawingScene } from '../scene/buildScene';
 import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
-import { parkingCounts, parkingStallsUntraced } from '../ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced, stallsOverRequired } from '../ui/parkingCounts';
+import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } from '../ui/tabulationRows';
+import { apartmentParkingInput, exhibitSchedule } from '../api/exhibitSchedule';
+import { schemeStalls } from '../api/parkingRecord';
 import { builtSummary } from '../ui/BuiltHeadline';
 import { stallsStat } from '../ui/KpiStrip';
 import { buildStackParking } from '../render3d/buildingStack';
@@ -164,7 +167,8 @@ export function replayApartments553602() {
   const capture = podium as unknown as { plan: SeedFamilyResponse; topo: unknown; parcelGeometry: unknown; frontage: unknown; roads: Array<{ geom: unknown }> };
   const answer = capture.plan.metrics as { units?: number; gsf?: number; stories?: number; floors?: number; stalls?: number; unit_mix?: Record<string, number> };
   const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon)!;
-  const mapped = seedFamilyPlanToElements(capture.plan, { parcelRing, frontageLines: frontageLinesInPlanFrame(capture.frontage as ParcelFrontage) });
+  const frontageLines = frontageLinesInPlanFrame(capture.frontage as ParcelFrontage);
+  const mapped = seedFamilyPlanToElements(capture.plan, { parcelRing, frontageLines });
   const metrics = mapped.metrics!;
   const site = measureSite({
     parcelId: 553602, elements: mapped.elements, parcelGeometry: capture.parcelGeometry, topo: capture.topo, frontage: capture.frontage, roads: capture.roads,
@@ -192,8 +196,21 @@ export function replayApartments553602() {
       header: builtSummary(metrics, mapped.elements),
       /** the KPI strip's Stalls figure and hover line */
       kpi: stallsStat(metrics),
-      /** the Building stack's garage plans and its scheme evidence */
-      garage: buildStackParking(site.scene, mapped.elements, metrics, null, null),
+      /** the Building stack's garage plans and its scheme evidence, with the parcel and street the workspace passes */
+      garage: buildStackParking(site.scene, mapped.elements, metrics, parcelRing, frontageLines[0] ?? null),
+      /** the Schedule (TabulationPanel): the unit table's "Pkg req" total, the Stalls line, the Ratio and the receipt */
+      schedule: (() => {
+        const { rows } = tabulationRows(mapped.elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'), metrics);
+        return { pkgReqTotal: rows.reduce((t, r) => t + r.pkgReq, 0), stalls: tabulationStalls(metrics), ratio: tabulationRatio(metrics), receipt: parkingReceipt(metrics) };
+      })(),
+      /** the Results tab: "Stalls" drawn / required and the parking ratio */
+      results: { stalls: stallsOverRequired(metrics), ratio: metrics.parkingRatio.toFixed(2) },
+      /** the "Parking stalls" fact in the workspace dock and Concept fit */
+      fact: parkingFact(metrics, metrics.totalUnits ?? null),
+      /** sheet A-01's decision schedule, Parking row (the workspace's apartment input; the facility's reachable count) */
+      exhibit: exhibitSchedule({ ...apartmentParkingInput(metrics), stallsUsable: metrics.stallsReachable ?? null }).find(r => r.label === 'Parking') ?? null,
+      /** Compare schemes: this scheme with its drawing replayed */
+      compare: schemeStalls(typeof answer.stalls === 'number' ? answer.stalls : null, mapped.elements),
       /** Code Compliance's parking row, with the open items the workspace passes it */
       checks: complianceFindings({
         contextState: 'applied', checks: { checks: [], failed: [], graded: 0, noAccess: null }, violations: [], actionableFlags: 0, rejected: 0,
