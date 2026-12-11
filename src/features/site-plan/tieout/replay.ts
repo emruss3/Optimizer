@@ -137,10 +137,13 @@ export function siteFigures(site: Site, sheet: Sheet | null, request: Record<str
       faceSf: { 'Grading tab (walls listed)': round1(report.wallGroups.reduce((t, w) => t + w.face_sf, 0)), takeoff: site.takeoff.walls.face_sf, 'pricing request': sent.retaining_wall_sf ?? 0 },
       lengthFt: { 'Grading tab (walls listed)': round1(report.wallGroups.reduce((t, w) => t + w.length_ft, 0)), takeoff: site.takeoff.walls.length_ft, 'pricing request': sent.retaining_wall_lf ?? 0 },
     },
-    disturbedSf: {
-      'Grading tab (disturbed acres, as sq ft)': Math.round(report.earthwork.disturbedAcres * SQFT_PER_ACRE),
-      'pricing request': sent.disturbed_sf ?? null,
-    },
+    disturbedSf: (() => {
+      // the permit, sod and silt fence use the disturbed ground on the property and in the street right-of-way the plan
+      // builds in, not what is graded past the line (site audit 12-10, GP-3)
+      const split = report.earthwork.disturbedSf;
+      const permitSf = split ? split.property + split.rightOfWay : Math.round(report.earthwork.disturbedAcres * SQFT_PER_ACRE);
+      return { 'Grading tab (permit area, sq ft)': permitSf, 'pricing request': sent.disturbed_sf ?? null };
+    })(),
     /** paving, curb and walks: the takeoff against what the engine is sent */
     surface: (key: 'pave_sf' | 'curb_lf' | 'sidewalk_sf') => ({ takeoff: site.takeoff.site?.[key] ?? null, 'pricing sheet': priced?.[key] ?? null, 'pricing request': sent[key] ?? null }),
     /** a utility quantity: the Utilities view against the takeoff and what the engine is sent */

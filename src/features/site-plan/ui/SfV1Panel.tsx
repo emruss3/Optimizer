@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import type { HoleOverlap, SfV1AutoBest, SfV1DeepProgress, SfV1Options, SfV1Summary, SfV1Test } from '../api/sfV1Plan';
+import { densityText, siteAcres } from '../api/siteAcres';
 import { FILL_BANDS, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
 
 /** What the by-right generator does not evaluate, named beside its passing checks (the scope's P0.2). */
@@ -476,7 +477,7 @@ export function SfV1Panel({
             {summary.densityDuAc != null && (
               <>
                 <dt className="text-slate-500">Density</dt>
-                <dd data-testid="sfv1-density">{summary.densityDuAc} du/ac gross</dd>
+                <dd data-testid="sfv1-density">{densityText(summary.lots, siteAcres({ mapped: site?.parcelAcres, planning: summary.siteAcres ?? site?.siteAcres, held: summary.heldAcres ?? site?.heldAcres }), summary.densityDuAc) ?? `${summary.densityDuAc} du/ac gross`}</dd>
               </>
             )}
             {(summary.pondSf != null || summary.lowPointFt != null) && (

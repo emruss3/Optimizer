@@ -50,7 +50,7 @@ const mtView = planChecks({
 const gradingReport: GradingReport = {
   map: { x0: 0, y0: 0, cellM: 2, nx: 2, ny: 2, depthM: new Float32Array([-1, 0.5, 0, 2]), existingFt: new Float32Array([500, 501, 502, 503]), finishedFt: new Float32Array([499, 501.5, 502, 505]) },
   streetArrows: [], earthwork: { cutCy: 10724, fillCy: 12059, netCy: 1335, streetCutCy: 2275, streetFillCy: 420, disturbedAcres: 9.1, cellFt: 7 },
-  pads: [], drives: [], walks: [], walls: [], wallGroups: [], tieIn: { maxSlopePct: 30, steepShare: 0 }, streets: [],
+  pads: [], padBanks: [], drives: [], walks: [], walls: [], wallGroups: [], tieIn: { maxSlopePct: 30, steepShare: 0 }, streets: [],
   checks: [{ id: 'street.grade', label: 'Street grade', value: '6.8% steepest', limit: '10% max', pass: true }, { id: 'drive.grade', label: 'Driveway grade', value: '12% steepest of 34 modeled segments', limit: '12% max', pass: true }],
   reconciliation: [], costs: { earthwork: null, walls: null }, outlines: [],
 };

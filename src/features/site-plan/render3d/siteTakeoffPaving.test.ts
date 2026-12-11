@@ -14,6 +14,8 @@ import type { ParcelTopo } from '../api/parcelTopo';
 import { polygonArea } from '../scene/frame';
 import { buildMassingData, type MassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
+import { financialsPlan } from '../api/planFinancials';
+import { disturbedForPricing, gradedEarthwork, gradedEarthworkOnSite } from './gradingReport';
 import { plantingTakeoff, planUtilities, siteTakeoff } from './siteTakeoff';
 import { gradeMassingSite, GRADED_KINDS, type Grade } from './terrain';
 import type { UtilitiesPlan } from './utilitiesPlan';
@@ -31,7 +33,7 @@ function replay(c: Capture) {
   const grade = gradeMassingSite(data)!;
   const frontage = street.map(l => l.map(p => { const q = data.toLocal(p); return [q[0]!, q[1]!] as [number, number]; }));
   const sqft = (q: { polygon: number[][][] }) => polygonArea(q.polygon) * SQFT_PER_M2;
-  return { data, sqft, takeoff: siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontage))! };
+  return { data, grade, sqft, takeoff: siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontage))! };
 }
 
 it('takes a podium garage off as structure, not site asphalt (1023 21st Ave N)', () => {
@@ -60,6 +62,40 @@ it('takes a podium garage off as structure, not site asphalt (1023 21st Ave N)',
   expect(takeoff.bioretention_cy).toBeLessThan(450); // 626 CY with the building counted twice
   // sod on the audit's 202,554 sq ft of disturbed ground: 3,716 SY when the garage plate was taken out as paving as well
   expect(plantingTakeoff(takeoff, 202554, takeoff.footprint_sf!, takeoff.perimeter_ft!).sod_sy).toBeGreaterThan(10000);
+});
+
+// site audit 12-10, GP-3 and NUM-10b: 4.65 acres disturbed on this 2.88-acre site, and the grading permit, the sod and
+// the silt fence priced on all 202,554 sq ft of it
+it('prices the disturbed ground on the property, never more than the site (1023 21st Ave N)', () => {
+  const { data, grade, takeoff } = replay(podium);
+  const parcelSf = polygonArea([data.parcelRing!]) * SQFT_PER_M2;
+  expect(Math.round(parcelSf / 100)).toBe(1255); // the 2.88 acres the Grading tab prints
+  const whole = gradedEarthwork(data.terrain!, grade.terrain, data.polygons, grade);
+  const split = gradedEarthworkOnSite(data.terrain!, grade.terrain, data.polygons, grade, data.parcelRing);
+  // the property line moves no earth: the cut and fill the pro forma prices are the same
+  expect(split.cutCy).toBe(whole.cutCy);
+  expect(split.fillCy).toBe(whole.fillCy);
+  expect(split.disturbedAcres).toBe(whole.disturbedAcres);
+  // before: everything the grading touched, on the property or not
+  const before = Math.round(whole.disturbedAcres * 43560);
+  expect(before).toBeGreaterThan(parcelSf * 1.5);
+  // after: on the property, in the street right-of-way the plan builds in, and past both; the three are the old total
+  const d = split.disturbedSf!;
+  expect(d.property).toBeLessThanOrEqual(parcelSf);
+  expect(d.offProperty).toBeGreaterThan(43560);
+  expect(Math.abs(d.property + d.rightOfWay + d.offProperty - before)).toBeLessThan(250); // the acres are kept to 0.01
+  const priced = disturbedForPricing(split);
+  expect(priced.permitSf).toBeLessThanOrEqual(parcelSf + d.rightOfWay);
+  expect(priced.permitSf).toBeLessThan(before * 0.7);
+  // sod on the planted part of the property: the roofs and paving come off the property's own disturbed ground
+  const sod = plantingTakeoff(takeoff, priced.plantedSf, takeoff.footprint_sf!, takeoff.perimeter_ft!).sod_sy!;
+  expect(sod).toBeLessThan(plantingTakeoff(takeoff, before, takeoff.footprint_sf!, takeoff.perimeter_ft!).sod_sy!);
+  expect(sod * 9).toBeLessThanOrEqual(parcelSf - takeoff.footprint_sf! - takeoff.pave_sf - takeoff.sidewalk_sf);
+  // and the hard surface sent for the stormwater capacity fee is the same takeoff's, less than the site
+  const sent = financialsPlan({ kind: 'mf', units: 329, gsf: 300000, siteTakeoff: { ...takeoff, disturbed_sf: priced.permitSf } })!.metrics as Record<string, number>;
+  expect(sent.disturbed_sf).toBe(priced.permitSf);
+  expect(sent.impervious_sf).toBe(takeoff.footprint_sf! + takeoff.pave_sf + takeoff.sidewalk_sf);
+  expect(sent.impervious_sf).toBeLessThanOrEqual(parcelSf);
 });
 
 it('leaves a surface-parked plan as it was: nothing stands over its paving (1710 Meharry Blvd)', () => {

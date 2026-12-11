@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
 import { checkLine, sectionVerdict, type PlanChecks } from '../api/planChecks';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from '../render3d/driveLimit';
 
 export { contourSegments };
 
@@ -248,6 +249,9 @@ export interface GradingSheet {
   /** the plan revision the 2D plan, the 3D model and the pro forma all read */
   revision?: string | null;
   pricingBasis?: string | null;
+  /** the site's acreage as the header states it, with its name ("13.18 ac mapped"); the report's own parcel-ring
+   *  area is used when it is not given */
+  acres?: string | null;
 }
 
 export function GradingPanel({ state, wide = false, sheet, planChecks = null }: { state: GradingState; wide?: boolean; sheet?: GradingSheet;
@@ -271,12 +275,15 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
     .sort((a, b) => (a.lot ?? 1e9) - (b.lot ?? 1e9));
   const unmatchedDrives = r.drives.filter(d => { const n = lotOf(d.id); return n == null || !r.pads.some(p => lotOf(p.id) === n); });
   const shownDrive = r.drives.find(d => d.id === drive) ?? r.drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
-  const driveLimit = 12.5;
+  const siteAcresText = sheet?.acres ?? (r.site ? `${r.site.acres} ac` : '');
   const tiles: Array<[string, string, string | undefined]> = [
     ['Cut', `${num(ew.cutCy)} CY`, undefined],
     ['Fill', `${num(ew.fillCy)} CY`, undefined],
     ['Net', net, undefined],
-    ['Disturbed', `${ew.disturbedAcres} ac`, r.site ? `of ${r.site.acres} ac site` : undefined],
+    // on the property, never more than the site; what is graded past the line is said beside it, not added to it
+    ['Disturbed', `${r.site ? r.site.onsiteAcres : ew.disturbedAcres} ac`, r.site ? [`on the property, of ${siteAcresText}`,
+      r.site.rightOfWayAcres > 0 ? `${r.site.rightOfWayAcres} ac in the street right-of-way` : null,
+      r.site.offsiteAcres > 0 ? `${r.site.offsiteAcres} ac off the property` : null].filter(Boolean).join(' · ') : undefined],
     ['Retaining walls', String(r.wallGroups.length), r.wallGroups.length ? `tallest ${tallest} ft` : undefined],
     ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'no quantity-based price applied' : ew.fillCy > ew.cutCy ? 'cut + imported fill' : ew.cutCy > ew.fillCy ? 'cut + export loads' : 'cut, balanced'],
   ];
@@ -286,7 +293,7 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Grading and earthwork</div>
           <h2 className="text-lg font-semibold text-slate-900">{sheet?.address ?? 'Current plan'}</h2>
-          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site ? `${r.site.acres} ac` : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
+          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site || sheet?.acres ? siteAcresText : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
         </div>
         <div className="text-right">
           <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Concept · not for construction</span>
@@ -384,13 +391,13 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
                     <td className={td}>{lot ?? '—'}</td><td className="py-1.5 pr-3">{p.label}</td><td className={td}>{p.modelFt} ft</td>
                     <td className={td}>{p.existingLowFt}–{p.existingHighFt} ft</td><td className={td}>{p.cutFt} ft</td><td className={td}>{p.fillFt} ft</td>
                     <td className={td}>{d ? `${d.lengthFt} ft · ${d.riseFt > 0 ? '+' : ''}${d.riseFt} ft` : '—'}</td>
-                    <td className={`${td} ${d && d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
+                    <td className={`${td} ${d && driveOverLimit(d.maxGradePct) ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
                   </tr>
                 ))}
                 {unmatchedDrives.map(d => (
                   <tr key={d.id} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={() => setDrive(d.id)}>
                     <td className={td}>—</td><td className="py-1.5 pr-3">{d.label}</td><td className={td} colSpan={4}>—</td>
-                    <td className={td}>{d.lengthFt} ft · {d.riseFt > 0 ? '+' : ''}{d.riseFt} ft</td><td className={`${td} ${d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d.maxGradePct}%</td>
+                    <td className={td}>{d.lengthFt} ft · {d.riseFt > 0 ? '+' : ''}{d.riseFt} ft</td><td className={`${td} ${driveOverLimit(d.maxGradePct) ? 'font-semibold text-red-700' : ''}`}>{d.maxGradePct}%</td>
                   </tr>
                 ))}
               </tbody></table>
@@ -399,7 +406,7 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
               <div>
                 <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Driveway profile{lotOf(shownDrive.id) != null ? ` · lot ${lotOf(shownDrive.id)}` : ''}</div>
                 <DriveProfileChart stations={shownDrive.stations} />
-                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% (12% concept benchmark).
+                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% ({DRIVE_LIMIT_PCT}% limit).
                   {shownDrive.basis === 'mapped-frontage' && shownDrive.worstFromFt != null ? ` Steepest sampled centerline interval ${shownDrive.worstFromFt}–${shownDrive.worstToFt} ft from the street. Not a verified vehicle or pedestrian route.` : ' Interior axis only. The complete turn-by-turn approach is not traced.'}</div>
               </div>
             )}

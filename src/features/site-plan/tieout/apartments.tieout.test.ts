@@ -121,15 +121,14 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     'workbook input': plan.workbook.stalls,
   }));
 
-  // a limit, not an equality: the grading permit, sod and silt fence are priced on ground outside the property line
-  knownGap('disturbed area priced against the site', {
-    owner: 'NUM-10(b) (GP-3)',
-    closesWhen: 'the permit, sod and silt fence are priced on the disturbed area inside the property line, with grading off the property as its own line',
-    closed: now => Number(now['pricing request (disturbed area, acres)']) <= Number(now['Grading tab (the site, acres)']),
-  }, () => ({
-    'Grading tab (the site, acres)': plan.figures.acres.parcelOnGradingTab,
-    'pricing request (disturbed area, acres)': Math.round(((plan.figures.sent.disturbed_sf ?? 0) / 43560) * 100) / 100,
-  }));
+  it('GP-3 / NUM-10(b): disturbed area priced is on the property, not past it', () => {
+    const siteAc = plan.figures.acres.parcelOnGradingTab!;
+    const pricedAc = Math.round(((plan.figures.sent.disturbed_sf ?? 0) / 43560) * 100) / 100;
+    expect(pricedAc).toBeLessThanOrEqual(siteAc);
+    // 1023 21st Ave N: was ~4.63 ac priced on a 2.88 ac site; the permit now uses the on-property part (~2.82 ac)
+    expect(pricedAc).toBeCloseTo(2.82, 1);
+    expect(plan.figures.acres.gradedOffTheProperty).toBeGreaterThan(1.5);
+  });
 
   // a limit: this plan's only parking is the garage under the building, which needs no lot drainage or lot lighting
   knownGap('surface-lot drainage and lighting for a garage', {
@@ -139,7 +138,13 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   }, () => ({ 'Utilities view (storm inlets)': plan.site.utilities.quantities.inlets, 'Utilities view (light poles)': plan.site.utilities.quantities.lights }));
 
   it.todo('NUM-10(a): one site acreage by name (deeded 2.90, header 2.89, Grading 2.88, workbook 2.8859); the header and workbook acreage are not built from a fixture yet');
-  it.todo('NUM-10(c): impervious area (roof, paving and walks of the takeoff) reaches the pricing request as impervious_sf');
+  it('NUM-10(c): impervious area reaches the pricing request', () => {
+    const sent = plan.figures.sent;
+    const takeoff = plan.figures.takeoff!;
+    expect(sent.impervious_sf).toBe((takeoff.footprint_sf ?? 0) + takeoff.pave_sf + takeoff.sidewalk_sf);
+    expect(sent.impervious_sf).toBeGreaterThan(0);
+    expect(sent.impervious_sf).toBeLessThanOrEqual(125500);
+  });
   it.todo('LIVE-4 (GP-2): the garage levels, areas and stalls reach the pricing request, and the basement volume shows on the Grading tab');
   it.todo('NUM-8: an accepted edit changes the revision, the stall count and the pricing request together');
   it.todo('NUM-11 / GP-7 (3D-7): the Grading tab and the 3D read one grading; walk steps and cross-slope agree');

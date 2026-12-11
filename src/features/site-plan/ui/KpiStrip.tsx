@@ -57,6 +57,9 @@ const KpiStrip: React.FC<{
     lots: number; densityDuAc: number | null; fails: string[]; status: string;
     /** what the count is ('Lots' by default; 'Townhomes' for the townhome engine's plan) */
     label?: string; densityLabel?: string;
+    /** the density on the land the layout is planned on, when land is held out of the site: `densityDuAc` is then
+     *  the gross figure and both are shown, each named (2400 W Heiman St: 3.91 read as gross; site audit 12-10) */
+    netDensityDuAc?: number | null;
     /** the ids of the checks the verdict covers, so "all pass" names its scope (4727 Post Rd, 2026-11-09) */
     tests?: string[];
     /** how many of `tests` are measurements with no pass or fail verdict: listed, not counted as passing */
@@ -169,6 +172,7 @@ const KpiStrip: React.FC<{
       <div data-testid="kpi-subdivision" className="flex flex-wrap items-center gap-x-5 gap-y-1">
         <Stat label={subdivision.label ?? 'Lots'} value={`${subdivision.lots}`} />
         {subdivision.densityDuAc != null && subdivision.lots > 0 && <Stat label={subdivision.densityLabel ?? 'du / ac'} value={`${subdivision.densityDuAc}`} />}
+        {subdivision.netDensityDuAc != null && subdivision.lots > 0 && <Stat label="du / ac net" value={`${subdivision.netDensityDuAc}`} />}
         {(metrics.openSpacePct ?? 0) > 0 && <Stat label="Open" value={`${metrics.openSpacePct.toFixed(0)}%`} />}
         {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
         <div

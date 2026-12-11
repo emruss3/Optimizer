@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { SfV1Panel, testDetails } from './SfV1Panel';
 import type { SfV1Summary } from '../api/sfV1Plan';
 
@@ -62,6 +62,14 @@ describe('SfV1Panel (the by-right subdivision and its own grade)', () => {
     expect(screen.getByTestId('sfv1-flood-hold').textContent).toContain('sfha');
     expect(screen.getByTestId('sfv1-pattern').textContent).toContain('loop');
     expect(screen.getByTestId('sfv1-density').textContent).toBe('3.1 du/ac gross');
+    // with land held out of the layout, the engine's figure is the net one and is named with its acres, beside the
+    // gross on the mapped site (2400 W Heiman St: "3.91 du/ac gross" on 10.99 of 13.18 ac; site audit 12-10)
+    cleanup();
+    render(<SfV1Panel summary={{ ...SUMMARY, lots: 43, densityDuAc: 3.91, siteAcres: 10.99, heldAcres: 2.15 }} override={{}} onOverride={() => undefined}
+      site={{ heldAcres: 2.15, siteAcres: 10.99, parcelAcres: 13.18 }} />);
+    expect(screen.getByTestId('sfv1-density').textContent).toBe('3.26 du/ac on 13.18 ac gross; 3.91 on 10.99 ac net');
+    cleanup();
+    render(<SfV1Panel summary={SUMMARY} override={{}} onOverride={() => undefined} />);
     // tests: every id on the list, the failed ones marked, each with its own figures and rule
     expect(screen.getByTestId('sfv1-tests').children).toHaveLength(4);
     expect(screen.getByTestId('sfv1-test-access.second_connection').getAttribute('data-pass')).toBe('false');

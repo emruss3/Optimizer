@@ -186,6 +186,11 @@ export function financialsPlan(sheet: {
   // plan's landscaping and erosion-control allowances, which a subdivision's builder carries with each home for now)
   const apartmentOnly = new Set(['sod_sy', 'silt_fence_lf', 'bioretention_cy', 'pools']);
   if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v >= 0 && k !== 'footprint_sf' && k !== 'perimeter_ft' && (sheet.kind === 'mf' || !apartmentOnly.has(k))) metrics[k] = v;
+  // the hard surface the plan draws, for the stormwater capacity fee: roofs, paving and walks from the one takeoff, which
+  // counts each piece of ground once (a garage under its building is the building). Every priced plan answered "fees
+  // not priced, missing quantity: mws_sw_capacity (impervious_sf)" because this was never sent (site audit 12-10, NUM-10c)
+  if (site && [site.footprint_sf, site.pave_sf, site.sidewalk_sf].every(v => Number.isFinite(v) && v! >= 0))
+    metrics.impervious_sf = Math.round(site.footprint_sf! + site.pave_sf! + site.sidewalk_sf!);
   const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;

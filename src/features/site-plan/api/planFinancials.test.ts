@@ -134,6 +134,21 @@ describe('sitework itemized from the plan (owner, 12-08: "Itemize from the plan"
     expect(sf.sod_sy).toBeUndefined();
     expect(mf.footprint_sf ?? sf.footprint_sf ?? mf.perimeter_ft).toBeUndefined();
   });
+  // site audit 12-10, NUM-10c: "fees not priced, missing quantity: mws_sw_capacity (impervious_sf)" on every plan
+  it('sends the hard surface the plan draws, for the stormwater capacity fee', () => {
+    const takeoff = { pave_sf: 41250, sidewalk_sf: 6120, footprint_sf: 38400, perimeter_ft: 1410, curb_lf: 900 };
+    const mf = financialsPlan({ kind: 'mf', units: 124, gsf: 120345, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    const sf = financialsPlan({ kind: 'sf', units: 24, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    expect(mf.impervious_sf).toBe(38400 + 41250 + 6120);
+    expect(sf.impervious_sf).toBe(85770);
+    // the roofs are part of it, and are still not sent as a quantity of their own
+    expect(mf.footprint_sf).toBeUndefined();
+    // a plan with no hard surface drawn sends a zero, not nothing
+    expect((financialsPlan({ kind: 'sf', units: 2, siteTakeoff: { pave_sf: 0, sidewalk_sf: 0, footprint_sf: 0 } })!.metrics as Record<string, number>).impervious_sf).toBe(0);
+    // not guessed from part of the takeoff, and not sent with no takeoff
+    expect((financialsPlan({ kind: 'sf', units: 24, siteTakeoff: { pave_sf: 1000 } })!.metrics as Record<string, number>).impervious_sf).toBeUndefined();
+    expect((financialsPlan({ kind: 'sf', units: 24 })!.metrics as Record<string, number>).impervious_sf).toBeUndefined();
+  });
   it('sends an apartment plan\'s allowance quantities: its dwellings, pools and bioretention media', () => {
     const takeoff = { pave_sf: 1000, bioretention_cy: 400, pools: 1 };
     const mf = financialsPlan({ kind: 'mf', units: 129, gsf: 120345, siteTakeoff: takeoff })!.metrics as Record<string, number>;
