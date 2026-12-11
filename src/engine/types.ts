@@ -165,6 +165,12 @@ export interface SiteMetrics {
    */
   parkingCodeMax?: number;
   /**
+   * The engine's own modeled parking figures, named beside the drawn count rather than shown as counts of their own:
+   * the stalls its unit program sized homes with (`limits.parking.stalls_basis`) and its provided ratio
+   * (`parking_ratio_provided`), which divides by its first estimate of homes (`units_est`), not the homes drawn.
+   */
+  engineParking?: { unitProgramStalls: number | null; ratio: number | null; ratioHomes: number | null };
+  /**
    * The drawn surface stalls that do not pass the stall and aisle screen, grouped by why, with the bays they are on
    * (site-plan api/surfaceParkingRecord). Absent when the screen did not run; empty when every drawn stall passes.
    */

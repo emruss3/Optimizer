@@ -67,6 +67,15 @@ describe('surface-stall decision receipt', () => {
     expect(r).toMatchObject({eligible:4, geometryPass:4});
     expect(mfAccessSummary([island,loop,street],parcel,3,road)).toMatchObject({served:1, stallsServed:4});
   });
+  it('does not count a hole in the drive as pavement: an unpaved island in the aisle leaves no clear aisle', () => {
+    // the drive drawn as one polygon from the street to the bay, with a planted island cut out of it in front of the stalls
+    const withIsland = { ...el('drive','circulation',rect(12,0,42,40)), geometry:{type:'Polygon',coordinates:[rect(12,0,42,40), rect(14,22,38,16)]} } as Element;
+    const r = evidence([bay,withIsland]);
+    expect(r.geometryPass).toBe(0);
+    expect(r.receipts.every(s => s.reasons.includes('aisle-clearance'))).toBe(true);
+    // the same drive without the island: both stalls pass
+    expect(evidence([bay,el('drive','circulation',rect(12,0,42,40))])).toMatchObject({eligible:2, geometryPass:2});
+  });
   it('rejects drawn pavement lacking the specified clear aisle depth', () => {
     const narrow = el('aisle','circulation',rect(12,20,42,20));
     expect(evidence([bay,narrow,entrance])).toMatchObject({eligible:0, geometryPass:0});

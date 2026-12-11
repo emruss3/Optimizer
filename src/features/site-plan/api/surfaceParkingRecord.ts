@@ -154,12 +154,16 @@ export function withSurfaceParking(metrics: SiteMetrics | null, elements: Elemen
   return { ...metrics, stallsProvided: usable, stallsReachable: usable, ...fitted, ...screened, ...status };
 }
 
+type BasisMetrics = Pick<SiteMetrics, 'stallsDrawn' | 'stallsStructured' | 'stallsRequired' | 'parkingRequiredBasis' | 'parkingStatus' | 'parkingMarketTarget' | 'engineParking' | 'totalUnits'>;
+
 /**
  * The engine's plan-basis line states its stalls as "110/108 stalls": the count its search reached against its target,
  * before the parking was trimmed and redrawn. Beside the plan's record that reads as a third count and a requirement
- * (1011 21st Ave N: "110/108 stalls" over 95 drawn, where the code requires none). The figure is kept and named.
+ * (1011 21st Ave N: "110/108 stalls" over 95 drawn, where the code requires none). The figure is kept and named, with
+ * the engine's other modeled figures: the count its unit program sized homes with, and its ratio, which divides by its
+ * first estimate of homes rather than the homes drawn.
  */
-export function reconcileBasisStalls(basis: string, m: Pick<SiteMetrics, 'stallsDrawn' | 'stallsStructured' | 'stallsRequired' | 'parkingRequiredBasis' | 'parkingStatus'> | null | undefined): string {
+export function reconcileBasisStalls(basis: string, m: BasisMetrics | null | undefined): string {
   if (!m) return basis;
   const drawn = m.stallsDrawn != null || m.stallsStructured != null ? (m.stallsDrawn ?? 0) + (m.stallsStructured ?? 0) : null;
   if (drawn == null) return basis;
@@ -167,9 +171,47 @@ export function reconcileBasisStalls(basis: string, m: Pick<SiteMetrics, 'stalls
   return basis.replace(/\b(\d[\d,]*)\s*\/\s*(\d[\d,]*) stalls\b/, (whole, got: string, target: string) => {
     const t = Number(target.replace(/,/g, ''));
     const g = Number(got.replace(/,/g, ''));
-    if (g === drawn && required === t) return whole;
-    const against = required === 0 ? `a ${t.toLocaleString()}-stall market target; none required by code`
-      : required === t ? `${t.toLocaleString()} required` : `a target of ${t.toLocaleString()}`;
-    return `${drawn.toLocaleString()} stalls drawn (the engine's search reached ${g.toLocaleString()} against ${against})`;
+    const e = m.engineParking;
+    const program = e?.unitProgramStalls != null && e.unitProgramStalls !== drawn && e.unitProgramStalls !== g
+      ? `; its unit program counted ${n(e.unitProgramStalls)} when it sized the homes` : '';
+    const homes = m.totalUnits ?? null;
+    const ratio = e?.ratio != null && e.ratioHomes != null && homes != null && e.ratioHomes !== homes && homes > 0
+      ? `; its ratio of ${e.ratio.toFixed(2)} per home is ${n(drawn)} stalls over its first estimate of ${n(e.ratioHomes)} homes, ${(drawn / homes).toFixed(2)} over the ${n(homes)} drawn`
+      : '';
+    if (g === drawn && required === t && !program && !ratio) return whole;
+    // the market target is the plan's own where it has one (held to the code's maximum), else the search's
+    const target2 = required === 0 && m.parkingMarketTarget != null ? m.parkingMarketTarget : t;
+    const against = required === 0 ? `a ${n(target2)}-stall market target, none required by code`
+      : required === t ? `${n(t)} required` : `a target of ${n(t)}`;
+    return `${n(drawn)} stalls drawn (the engine's search reached ${n(g)} against ${against}${program}${ratio})`;
   });
+}
+
+/** The engine's yield clamps, in words: what its search held the building area to. */
+const CLAMP_WORDS: Record<string, string> = {
+  parking_land: 'the engine trimmed the building area to leave land for its parking',
+  impervious_coverage: 'the engine held the building area to the impervious-surface limit',
+  building_coverage: 'the engine held the building area to the building-coverage limit',
+  circulation_connectivity: 'the engine held the building area to what its drives could connect',
+};
+
+/**
+ * The engine's plan-basis line in words a reader knows (1011 21st Ave N: "plan feedback: {} Achieved 111127 GSF
+ * (100.0%) ... clamp parking_land"): an empty feedback object dropped, floor area with thousands separators in sq ft,
+ * and the yield clamp named. Where the code requires no parking, a parking clamp is said to be the engine's search
+ * setting, not a code limit, so it does not stand unexplained beside "parking does not limit homes".
+ */
+export function planBasisInWords(basis: string, m: Pick<SiteMetrics, 'stallsRequired' | 'parkingRequiredBasis' | 'parkingStatus' | 'parkingMarketTarget' | 'totalUnits'> | null | undefined): string {
+  const noneRequired = !!m && requiredByCode(m) === 0;
+  return basis
+    .replace(/\bplan feedback:\s*\{\s*\}\s*/i, '')
+    .replace(/\b(\d{4,})(\s*)GSF\b/g, (_w, v: string, sp: string) => `${Number(v).toLocaleString()}${sp}gross sq ft`)
+    .replace(/\bclamp ([a-z][a-z_]*)\b/g, (_w, key: string) => {
+      const words = CLAMP_WORDS[key] ?? `the engine's search was held by ${key.replace(/_/g, ' ')}`;
+      if (key === 'parking_land' && noneRequired) {
+        const target = m?.parkingMarketTarget != null ? ` (a ${n(m.parkingMarketTarget)}-stall market target)` : '';
+        return `${words}${target}, a search setting, not a code limit: the code requires no parking here, and the ${m?.totalUnits != null ? `${n(m.totalUnits)} ` : ''}homes are set by the building area it kept`;
+      }
+      return words;
+    });
 }

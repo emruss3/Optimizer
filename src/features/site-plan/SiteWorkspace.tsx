@@ -157,7 +157,7 @@ import { recordPlannerFeedback } from './api/plannerFeedback';
 import ContextLineage, { resolveContextApplication, contextStateLabel, type PlanLineage } from './ui/ContextLineage';
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
 import { accessBreak, formatGapFt, planStreetMeets } from './api/mfAccess';
-import { facilityOnSheet as facilityOnSheetOf, readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from './api/surfaceParkingRecord';
+import { facilityOnSheet as facilityOnSheetOf, planBasisInWords, readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from './api/surfaceParkingRecord';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
@@ -5167,7 +5167,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return `${label.charAt(0).toUpperCase() + label.slice(1)} is permitted here, but no engine draws ${label} geometry yet — capacity shown, no plan`;
     }
     // the engine's "110/108 stalls" named beside the stalls drawn and the code's requirement (api/surfaceParkingRecord)
-    return displayElements.some(e => e.id.startsWith('mfgen-')) ? reconcileBasisStalls(reconcileBasisAccess(displayBasis, mfAccess), metrics) : displayBasis;
+    return displayElements.some(e => e.id.startsWith('mfgen-')) ? planBasisInWords(reconcileBasisStalls(reconcileBasisAccess(displayBasis, mfAccess), metrics), metrics) : displayBasis;
   }, [displayBasis, displayElements, mfAccess, unsupportedUse, metrics]);
   // Street access as a finding with a next step: the reason, the frontage it concerns, what clears it.
   const access = useMemo(

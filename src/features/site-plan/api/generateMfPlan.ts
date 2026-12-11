@@ -1652,10 +1652,22 @@ export function seedFamilyPlanToElements(
   const parkingField = (resp as { parking_field?: { stalls_required?: unknown; stalls_code_max?: unknown } | null }).parking_field ?? null;
   const engineTarget = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
   const stallsRequired = noneRequiredBasis ? 0 : engineTarget;
-  const marketTarget = num(resp.parking?.market_target)
-    ?? (noneRequiredBasis ? num(parkingField?.stalls_required) ?? (engineTarget && engineTarget > 0 ? engineTarget : null) : null);
-  // the parking code's maximum (release parking_code, snapshot mf_parking_code_uzo_fit, off on live): a ceiling, never a minimum
+  // the parking code's maximum (release parking_code, PR #507's snapshot mf_parking_code_uzo_fit, off on live): a
+  // ceiling, never a minimum. With it on, the engine writes metrics.stalls_code_max and holds metrics.stalls_required and
+  // metrics.stalls_market_target to it, while parking_field.stalls_required keeps the redraw's uncapped target
   const codeMax = num((m as { stalls_code_max?: unknown }).stalls_code_max) ?? num(parkingField?.stalls_code_max);
+  const targetRead = num(resp.parking?.market_target)
+    ?? num((m as { stalls_market_target?: unknown }).stalls_market_target)
+    ?? (noneRequiredBasis ? num(parkingField?.stalls_required) ?? (engineTarget && engineTarget > 0 ? engineTarget : null) : null);
+  // a market target never stands above the most the code allows
+  const marketTarget = targetRead != null && codeMax != null ? Math.min(targetRead, codeMax) : targetRead;
+  // the engine's own modeled parking figures, kept so the page can name them beside the drawn count: the count its unit
+  // program sized homes with (limits.parking.stalls_basis) and its ratio (metrics.parking_ratio_provided, stalls over
+  // its first estimate of homes, units_est)
+  const engineRatio = num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided);
+  const engineModeled = countLimits?.parking?.stallsBasis != null || engineRatio != null
+    ? { engineParking: { unitProgramStalls: countLimits?.parking?.stallsBasis ?? null, ratio: engineRatio, ratioHomes: num(legacy.units_est) } }
+    : {};
   const parkingStatus = opts.house
     ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
     : operableClientGarage && !authoritativeGarage
@@ -1702,6 +1714,7 @@ export function seedFamilyPlanToElements(
           : noneRequiredBasis ? { parkingRequiredBasis: noneRequiredBasis } : {}),
         ...(marketTarget != null ? { parkingMarketTarget: marketTarget } : {}),
         ...(!opts.house && codeMax != null ? { parkingCodeMax: codeMax } : {}),
+        ...(!opts.house ? engineModeled : {}),
         stallsDrawn: stallsDrawn ?? undefined,
         stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined

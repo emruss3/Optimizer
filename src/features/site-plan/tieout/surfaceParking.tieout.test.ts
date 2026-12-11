@@ -12,7 +12,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { replaySurfaceParking487850 } from './replay';
 import { tie } from './rows';
-import { parkingDrawnTotal } from '../ui/parkingCounts';
+import { parkingDrawnTotal, requiredText } from '../ui/parkingCounts';
 import { requiredByCode } from '../api/parkingRequired';
 
 describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', () => {
@@ -107,12 +107,62 @@ describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', (
     expect(plan.views.kpi.value).not.toMatch(/modeled/);
   });
 
-  it('the plan basis names the engine search figure beside the stalls drawn', () => {
-    expect(plan.views.basis).toContain("95 stalls drawn (the engine's search reached 110 against a 108-stall market target; none required by code)");
+  it('the plan basis names every engine parking figure beside the stalls drawn, in words', () => {
+    // the search's 110, the unit program's 100 and the ratio 1.32 (95 over the first estimate of 72 homes) are the engine's
+    // modeled figures; each is named against the 95 drawn, none stands as a count of its own
+    expect(plan.views.basis).toContain("95 stalls drawn (the engine's search reached 110 against a 108-stall market target, none required by code; "
+      + 'its unit program counted 100 when it sized the homes; its ratio of 1.32 per home is 95 stalls over its first estimate of 72 homes, 0.75 over the 127 drawn)');
     expect(plan.views.basis).not.toMatch(/\b110\/108 stalls\b/);
+    expect(plan.views.results.ratio).toBe('0.75');
+  });
+
+  it('the plan basis reads in words: no raw object, no code token, sq ft with separators, the parking clamp explained', () => {
+    expect(plan.views.basis).not.toMatch(/[{}]|_|\b\d{4,}\b/);
+    expect(plan.views.basis).toMatch(/^Achieved 111,127 gross sq ft \(100\.0%\)/);
+    // the engine's parking clamp beside "parking does not limit homes": said to be a search setting, not a code limit
+    expect(plan.views.basis).toContain('the engine trimmed the building area to leave land for its parking (a 108-stall market target), '
+      + 'a search setting, not a code limit: the code requires no parking here, and the 127 homes are set by the building area it kept');
   });
 
   it('no feasibility reason calls parking short where the code requires none', () => {
     expect(plan.views.feasibility.join(' ')).not.toMatch(/stalls meeting the modeled access and fit screen against/);
+  });
+});
+
+// PR #507's parking-code maximum (release parking_code, off on live): with it on, the engine writes metrics.stalls_code_max
+// and holds metrics.stalls_required and metrics.stalls_market_target to it, while parking_field.stalls_required keeps the
+// redraw's uncapped 108. The UZO maximum for this mix (27 studios and 75 one-beds at 1, 25 larger homes at 1.5) is about
+// 139; 100 here is a test figure between the 95 drawn and the 108 target, so the cap shows and the drawn lot keeps within it.
+describe('tie-out: 1011 21st Ave N with the parking-code maximum on (PR #507)', () => {
+  const CODE_MAX = 100;
+  let plan: ReturnType<typeof replaySurfaceParking487850>;
+  beforeAll(() => {
+    plan = replaySurfaceParking487850(p => {
+      const m = p.metrics as Record<string, unknown>;
+      m.stalls_code_max = CODE_MAX;
+      m.stalls_required = Math.min(Number(m.stalls_required ?? CODE_MAX), CODE_MAX);
+      m.stalls_market_target = CODE_MAX;
+      (p.parking_field as Record<string, unknown>).stalls_code_max = CODE_MAX;
+      return p;
+    });
+  }, 120_000);
+
+  it('reads the code maximum and never states a market target above it', () => {
+    expect(plan.metrics.parkingCodeMax).toBe(CODE_MAX);
+    expect(plan.metrics.parkingMarketTarget).toBe(CODE_MAX);
+    expect(plan.views.schedule.receipt).toContain(`market target ${CODE_MAX}, not required`);
+    const texts = [plan.views.schedule.receipt, plan.views.basis, plan.views.checks?.finding, plan.views.exhibit?.value, plan.views.header?.headline];
+    for (const t of texts) expect(t ?? '').not.toMatch(/\b108\b/);
+  });
+
+  it('states the maximum as the most the code allows, beside 0 required', () => {
+    expect(plan.parking.codeMax).toBe(CODE_MAX);
+    expect(requiredText(plan.parking)).toBe(`0 required by code (Urban Zoning Overlay: no minimum (Metro Code 17.20.040.G)), ${CODE_MAX} the most the code allows`);
+    expect(plan.views.schedule.receipt).toContain(`${CODE_MAX} the most the code allows`);
+    expect(requiredByCode(plan.metrics)).toBe(0);
+  });
+
+  it('homes stay at 127: a parking maximum never lowers them', () => {
+    expect(plan.metrics.totalUnits).toBe(127);
   });
 });

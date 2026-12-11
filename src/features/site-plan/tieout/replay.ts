@@ -62,7 +62,7 @@ import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 import topo667574 from './__fixtures__/topo-667574.json';
 import mf487850 from './__fixtures__/mf-487850.json';
 import { accessBreak } from '../api/mfAccess';
-import { readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from '../api/surfaceParkingRecord';
+import { planBasisInWords, readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from '../api/surfaceParkingRecord';
 import { mfCountLimitLine } from '../api/countLimits';
 import { assessPlanFeasibility } from '../api/planFeasibility';
 
@@ -312,8 +312,13 @@ async function forSaleWorkbook(fid: number, sheet: Sheet, request: Record<string
  * the page drew the current draft). Read for its parking: every place the page states a surface plan's stalls, each
  * through the workspace's own code, with the plan's surface reading (api/surfaceParkingRecord) as the workspace takes it.
  */
-export function replaySurfaceParking487850() {
-  const capture = mf487850 as unknown as { plan: SeedFamilyResponse & { metrics: Record<string, unknown>; plan_basis?: string }; parcelGeometry: unknown; frontage: unknown };
+export function replaySurfaceParking487850(
+  /** an edit to the captured engine answer, for a release not yet on live (PR #507's parking-code maximum) */
+  editPlan?: (plan: Record<string, unknown>) => Record<string, unknown>,
+) {
+  type Plan = SeedFamilyResponse & { metrics: Record<string, unknown>; plan_basis?: string };
+  const captured = mf487850 as unknown as { plan: Plan; parcelGeometry: unknown; frontage: unknown };
+  const capture = editPlan ? { ...captured, plan: editPlan(structuredClone(captured.plan) as unknown as Record<string, unknown>) as unknown as Plan } : captured;
   const parcelRing = parcelRingInCanvasMeters(capture.parcelGeometry as Polygon | MultiPolygon)!;
   const frontage = capture.frontage as ParcelFrontage;
   const frontageLines = frontageLinesInPlanFrame(frontage);
@@ -325,6 +330,7 @@ export function replaySurfaceParking487850() {
   const metrics = withSurfaceParking(mapped.metrics, elements, reading)!;
   const scene = buildDrawingScene({ parcelId: 487850, schemeId: 'tieout', elements, parcelGeometry: capture.parcelGeometry as Polygon, envelope: null, context: null,
     schedule: { units: metrics.totalUnits ?? null, stalls: metrics.stallsDrawn ?? metrics.stallsProvided ?? null, status: metrics.parkingStatus ?? null }, generator: capture.plan.generator_version ?? null });
+  if (!scene) throw new Error('parcel 487850: the fixture builds no drawing scene');
   const access = accessFinding({ frontage, engineAccess: null, flags: mapped.flags, drives: reading.access });
   const counts = parkingCounts(metrics);
   const { rows } = tabulationRows(elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'), metrics);
@@ -348,7 +354,7 @@ export function replaySurfaceParking487850() {
       compare: schemeStalls(typeof capture.plan.metrics.stalls === 'number' ? capture.plan.metrics.stalls : null, elements),
       rail: savedSchemeStalls(capture.plan.metrics as Record<string, number | string | null>),
       sheet: { figure: renderSitePlanSheet(scene, { project: '1011 21st Ave N', date: '' }, 'tabloid').figures.find(f => f.label === 'PARKING STALLS')?.value ?? null, renderJob: drawingStalls(scene.schedule) },
-      basis: reconcileBasisStalls(reconcileBasisAccess(capture.plan.plan_basis ?? mapped.basis ?? '', reading.access), metrics),
+      basis: planBasisInWords(reconcileBasisStalls(reconcileBasisAccess(capture.plan.plan_basis ?? mapped.basis ?? '', reading.access), metrics), metrics),
       access: { headline: access?.headline ?? null, routeBreak: accessBreak(elements, parcelRing, access?.frontageLine ?? null, 3) },
       feasibility: assessPlanFeasibility({
         revision: 'tieout', drawing: false, multifamily: true, access: 'clear', contextReview: false, heightConflict: false, planRejected: false, openChecks: false,
