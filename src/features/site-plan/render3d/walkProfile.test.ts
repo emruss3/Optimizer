@@ -63,4 +63,43 @@ it('finishes the protected-walk search on a large steep site within its time bud
   expect(performance.now() - t0).toBeLessThan(4000);
   expect(plan.entries).toHaveLength(12);
   expect(plan.entries.every(e => e.state === 'blocked')).toBe(true);
+  // timeout / budget exhaustion now names a Partial result (GRD-8), never only "Not evaluated"
+  expect(plan.entries.every(e => !/Not evaluated/.test(e.reason))).toBe(true);
 }, 20000);
+
+it('with a 1 ms budget on an open flat site still returns a connected walk via the timeout fallback (GRD-8)', () => {
+  // Door on the south face of the pad; free ground to the street walk.
+  const site: EntrySite = {
+    parcel: [[0,0],[40,0],[40,30],[0,30],[0,0]],
+    frontage: [[1,0],[39,0]],
+    entries: [{ id: 'door', door: { at: [20, 22], normal: [0, -1], z: 0 } }],
+    buildings: [{ polygon: [[[15,22],[25,22],[25,28],[15,28],[15,22]]] }],
+    hazards: [], vehicles: [],
+  };
+  const flat = () => 0, noCrossing = () => null;
+  const entry = designEntryWalking(site, new Map([['door', 0]]), flat, flat, noCrossing, 1).entries[0]!;
+  expect(entry.state).toBe('connected');
+  expect(entry.walk).toBeDefined();
+  expect(entry.reason).toMatch(/Partial|Protected concept walk/);
+  expect(entry.reason).not.toMatch(/Not evaluated/);
+});
+
+it('timeout fallback stays blocked when every path to frontage is sealed (GRD-8)', () => {
+  // Frontage sidewalk can form (y < 3), but a mid-site building seals every span from the door.
+  const site: EntrySite = {
+    parcel: [[0,0],[40,0],[40,30],[0,30],[0,0]],
+    frontage: [[1,0],[39,0]],
+    entries: [{ id: 'door', door: { at: [20, 28], normal: [0, -1], z: 0 } }],
+    buildings: [
+      { polygon: [[[15,28],[25,28],[25,30],[15,30],[15,28]]] },
+      { polygon: [[[0,3],[40,3],[40,25],[0,25],[0,3]]] },
+    ],
+    hazards: [], vehicles: [],
+  };
+  const flat = () => 0, noCrossing = () => null;
+  const entry = designEntryWalking(site, new Map([['door', 0]]), flat, flat, noCrossing, 1).entries[0]!;
+  expect(entry.state).toBe('blocked');
+  expect(entry.reason).toMatch(/Partial/);
+  expect(entry.walk).toBeUndefined();
+  expect(entry.landing).toBeDefined();
+});
