@@ -9,6 +9,7 @@ import { buildMassingData } from '../ui/massingData';
 import { gradeMassingSite } from './terrain';
 import { gradingReport } from './gradingReport';
 import { complianceFindings } from '../api/complianceSummary';
+import { planChecks } from '../api/planChecks';
 import { buildSiteModel } from './siteScene';
 import { FRONTAGE_EDGE_M, FRONTAGE_WALK_NEAR_M, FRONTAGE_WALK_FAR_M } from './frontageGrade';
 import { Ray, Vector3 } from 'three';
@@ -59,7 +60,7 @@ it('runs the shared frontage and parking rules on the 35 home Meharry capture wi
     }
   } finally { model.dispose(); }
   const parking = complianceFindings({
-    contextState:'idle',violations:[],actionableFlags:0,rejected:0,openItems:[],
+    contextState:'idle',checks:planChecks({}),violations:[],actionableFlags:0,rejected:0,openItems:[],
     parking:{drawn:56,reachable:56,fitted:50,eligibleSurface:1,required:49} as Parameters<typeof complianceFindings>[0]['parking'],
     routeUnresolved:false,hasTopo:true,planDrawn:true,
   }).find(c=>c.key==='parking');

@@ -4,7 +4,7 @@ import type { Element } from '../../../engine/types';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { createGroundFrame, type GroundFrame } from '../scene/frame';
 import { type HomeDesign, type Point, type Rect, type Face } from './originalDesigns';
-import { corners, designBounds, doorAnchors, floorArea, floorBase, normal, program, roofHeight } from './drawings';
+import { bounds, corners, designBounds, doorAnchors, floorArea, floorBase, normal, program, roofHeight } from './drawings';
 import { isMappedHomeExclusion, lotGeometry } from './lotFit';
 import { portfolioMeasurement } from './portfolioMeasurement';
 import { authoredHomeName, authoredHomeRevision } from '../scene/homeRenderIdentity';
@@ -25,7 +25,17 @@ export interface HomePlacement {
     siteBoundaryChecked: boolean;
   };
 }
-export type FitResult = { placement: HomePlacement; reason?: never } | { placement?: never; reason: string };
+/**
+ * The check that turned a home back, with its numbers where it has them (owner, 12-10: "it feels very clunky": every
+ * refusal was one sentence, "No full-size placement cleared the available footprint, setbacks and mapped approaches").
+ * `needFt` is what the home takes, `haveFt` what the lot leaves.
+ */
+export interface FitCheck {
+  kind: 'width' | 'depth' | 'outline' | 'height' | 'stories' | 'alley' | 'boundary' | 'overlap' | 'driveway' | 'parking' | 'walk';
+  needFt?: number;
+  haveFt?: number;
+}
+export type FitResult = { placement: HomePlacement; reason?: never; check?: never } | { placement?: never; reason: string; check?: FitCheck };
 const add = (p: Point, q: Point): Point => [p[0] + q[0], p[1] + q[1]];
 const scale = (p: Point, s: number): Point => [p[0] * s, p[1] * s];
 const diff = (p: Point, q: Point): Point => [p[0] - q[0], p[1] - q[1]];
@@ -191,6 +201,77 @@ function groundRegions(geometry: Element['geometry'] | null | undefined, fr: Gro
       return dist(ring[0]!, ring[ring.length - 1]!) < 1e-6 ? ring : closed(ring);
     }));
 }
+/** Where the line v = t crosses the region, as runs along u (the region already in the home's own axes). */
+function runsAt(polys: Poly[], t: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const poly of polys) {
+    const xs: number[] = [];
+    for (const ring of poly)
+      for (let i = 1; i < ring.length; i++) {
+        const a = ring[i - 1]!, b = ring[i]!;
+        if (a[1] > t !== b[1] > t) xs.push(a[0] + ((b[0] - a[0]) * (t - a[1])) / (b[1] - a[1]));
+      }
+    xs.sort((p, q) => p - q);
+    for (let i = 1; i < xs.length; i += 2) out.push([xs[i - 1]!, xs[i]!]);
+  }
+  return out;
+}
+const shared = (a: Array<[number, number]>, b: Array<[number, number]>) =>
+  a.flatMap(([a0, a1]) => b.flatMap(([b0, b1]): Array<[number, number]> => (Math.min(a1, b1) > Math.max(a0, b0) ? [[Math.max(a0, b0), Math.min(a1, b1)]] : [])));
+/**
+ * The widest clear run along `u` that a region holds across a band `band` ft deep along `v`, for the best such band, in
+ * ft: the width a lot leaves a home of that depth. On a rectangular lot it is the lot width less both side setbacks; on a
+ * pie lot it is the width where the home would have to sit, not the width at the lot's widest.
+ */
+export function clearRun(region: Poly[], u: Point, v: Point, band: number): number {
+  const polys = region.map(poly => poly.map(r => r.map((p): Point => [dot(p, u), dot(p, v)])));
+  const vs = polys.flatMap(poly => (poly[0] ?? []).map(p => p[1]));
+  if (!vs.length) return 0;
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < band) return 0;
+  // A band is tried every 0.5 ft, and the region is read across it at each whole foot inside it. Those lines fall on one
+  // 0.5 ft grid, so each is cut once and a band's lines are joined from two stored runs. Cutting every line afresh for
+  // every band took up to 19 s for one refusal on a long lot with a curved street line (4830 Brittany Park, 540 points).
+  const STEP = 0.5, last = hi - band;
+  const inner = Math.ceil(band) - 1; // the whole feet strictly inside the band
+  const widest = (t: number, inside: Array<[number, number]> | null): number => {
+    let run = runsAt(polys, t + 0.01);
+    if (inside && run.length) run = shared(run, inside);
+    if (run.length) run = shared(run, runsAt(polys, t + band - 0.01));
+    return run.reduce((w, [a, b]) => Math.max(w, b - a), 0);
+  };
+  let best = 0;
+  let bands = 0; // the bands that start on the grid, short of the last one
+  while (lo + bands * STEP < last) bands++;
+  // a band starting at grid line k reads lines k + 2, k + 4, ...: the even and the odd lines are two separate rows
+  for (let parity = 0; parity < 2 && inner > 0; parity++) {
+    const starts = Math.ceil((bands - parity) / 2); // bands k = parity + 2q, q = 0 .. starts - 1
+    if (starts <= 0) continue;
+    const row = Array.from({ length: starts + inner }, (_, m) => runsAt(polys, lo + (parity + 2 * m) * STEP));
+    // the lines q + 1 .. q + inner, joined: in blocks of `inner`, what a block shares from its start up to each line
+    // and from each line to its end; a band is the tail of one block and the head of the next
+    const head = row.slice(), tail = row.slice();
+    for (let m = 1; m < row.length; m++) if (m % inner) head[m] = shared(head[m - 1]!, row[m]!);
+    for (let m = row.length - 2; m >= 0; m--) if ((m + 1) % inner) tail[m] = shared(row[m]!, tail[m + 1]!);
+    for (let q = 0; q < starts; q++)
+      best = Math.max(best, widest(lo + (parity + 2 * q) * STEP, inner === 1 ? row[q + 1]! : shared(tail[q + 1]!, head[q + inner]!)));
+  }
+  if (inner <= 0) for (let k = 0; k < bands; k++) best = Math.max(best, widest(lo + k * STEP, null));
+  // the last band sits against the far edge, off the grid: its lines are cut for it alone
+  let inside: Array<[number, number]> | null = null;
+  for (let d = 1; d < band; d += 1) inside = inside ? shared(inside, runsAt(polys, last + d)) : runsAt(polys, last + d);
+  return Math.max(best, widest(last, inside));
+}
+const ft1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+/** What a home takes against what the lot leaves, to a tenth of a foot; to a hundredth where a tenth would print the two
+ *  alike ("45.17 ft wide, 45.13 ft available"). */
+const against = (need: number, have: number): [string, string] =>
+  ft1(need) === ft1(have) ? [need.toFixed(2), have.toFixed(2)] : [ft1(need), ft1(have)];
+/** The least a home may overhang what the lot leaves and still be turned back: the placer allows 0.09 sq ft outside. */
+const MISS_FT = 0.005;
+/** How far a trial position got before a check turned it back, in the order the checks run. */
+const TURN = { none: 0, outline: 1, boundary: 2, overlap: 3, driveway: 4, parking: 5, walk: 6 } as const;
+type Turn = (typeof TURN)[keyof typeof TURN];
 const setbackValues = (s: unknown): Record<'front' | 'rear' | 'side', number> | null => {
   if (!s || typeof s !== 'object') return null;
   const x = s as Record<string, number>;
@@ -225,16 +306,17 @@ export function placeHome(
   maxStories?: number | null,
 ): FitResult {
   if (maxHeightFt != null && maxHeightFt > 0 && roofHeight(h) > maxHeightFt)
-    return { reason: `The roof height exceeds the recorded ${Number(maxHeightFt.toFixed(2))} ft limit.` };
+    return { reason: `The roof height is ${ft1(roofHeight(h))} ft; the recorded limit is ${Number(maxHeightFt.toFixed(2))} ft.`, check: { kind: 'height', needFt: roofHeight(h), haveFt: maxHeightFt } };
   if (maxStories != null && maxStories > 0 && h.levels.length > maxStories)
-    return { reason: `The home has ${h.levels.length} stories; the recorded limit is ${maxStories}.` };
+    return { reason: `The home has ${h.levels.length} stories; the recorded limit is ${maxStories}.`, check: { kind: 'stories' } };
   try {
     // a garage home first gets its own driveway straight to the street (or, with no mapped street, to the frontage),
     // in place of the engine's driveway for the lot; when that finds no fit (a deep flag or access-strip lot), the
     // house may still drive onto the engine's own driveway as before
     const direct = fitHome(h, selected, elements, siteBoundary, maxHeightFt, true);
     if (direct.placement || !directTried.has(direct)) return direct;
-    const viaStub = fitHome(h, selected, elements, siteBoundary, maxHeightFt, false);
+    // (its refusal is not the one reported, so it is not worked out)
+    const viaStub = fitHome(h, selected, elements, siteBoundary, maxHeightFt, false, true);
     return viaStub.placement ? viaStub : direct;
   } catch {
     return {
@@ -250,6 +332,8 @@ function fitHome(
   siteBoundary?: Element['geometry'] | null,
   maxHeightFt?: number | null,
   directPass = false,
+  /** true: a refusal from this pass is discarded by the caller, so its reason is not measured */
+  unreported = false,
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
@@ -258,7 +342,7 @@ function fitHome(
     (h.parking === 'rear' && !!h.exteriorDetail?.envelopeFinish);
   // Most detached schemes have no alley. Avoid projecting the whole plan for each rear-load candidate.
   if (requiresAlley && !elements.some(isMappedAlley))
-    return { reason: 'The rear garage needs a separately mapped alley.' };
+    return { reason: 'The rear garage needs a separately mapped alley.', check: { kind: 'alley' } };
   // the engine's pad for the lot when a home already stands on it (enginePadOf), else the footprint drawn
   const padGeometry = enginePadOf(selected) ?? selected.geometry;
   const first = padGeometry.coordinates[0]?.[0];
@@ -303,7 +387,7 @@ function fitHome(
       .map((o) => o.poly);
     if (!rearLoadFrontStreets.length) return { reason: 'A separate mapped front street is needed for this rear-load study.' };
     const alleys = pavedWays.filter(({ el }) => isMappedAlley(el)).map((o) => o.poly);
-    if (!alleys.length) return { reason: 'The rear garage needs a separately mapped alley.' };
+    if (!alleys.length) return { reason: 'The rear garage needs a separately mapped alley.', check: { kind: 'alley' } };
     // Check connected pavement in the drawn scheme, not legal access, turning radius or grade.
     const reaches = (a: Poly, b: Poly) =>
       area(polygonClipping.intersection(a, b)) > 0.01 ||
@@ -314,7 +398,7 @@ function fitHome(
       for (const other of mappedStreets)
         if (!connectedWays.has(other) && reaches(pavement, other)) connectedWays.add(other);
     rearLanes = alleys.filter((lane) => connectedWays.has(lane));
-    if (!rearLanes.length) return { reason: 'No drawn alley connects to the street for this rear-load study.' };
+    if (!rearLanes.length) return { reason: 'No drawn alley connects to the street for this rear-load study.', check: { kind: 'alley' } };
   }
   const walks = local.filter(({ el }) => /^(walk|sidewalk|footpath|stoop)/i.test(el.name)).map((o) => o.poly);
   const accessBands = local
@@ -462,6 +546,19 @@ function fitHome(
     .sort((a, b) => ringArea(b[0]!) - ringArea(a[0]!));
   const positions = [0, -4, 4, -8, 8, -12, 12];
   const depthPositions = [...positions, -16, 16, -20, 20, -24, 24];
+  // The check that turned back the position that got furthest is the one the refusal names: a home too wide for the lot
+  // never gets past its outline; one that fits the lot and meets a neighbour is turned back there.
+  const partOwner = new Map<Poly, Element>(local.map(o => [o.poly, o.el]));
+  const nameOf = (part: Poly | undefined): string => {
+    const el = part ? partOwner.get(part) : undefined;
+    return !el ? 'the street' : el.type === 'building' ? 'the home next door'
+      : el.type === 'road' || el.type === 'circulation' || el.type === 'parking-aisle' ? 'the street'
+      : el.name ? el.name.charAt(0).toLowerCase() + el.name.slice(1) : 'a no-build area';
+  };
+  let reached: Turn = TURN.none, reachedNote = '';
+  const turned = (stage: Turn, note?: () => string) => {
+    if (stage > reached) { reached = stage; reachedNote = note?.() ?? ''; }
+  };
   for (const reflected of hands) {
   const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
   const direction = (axis: Point, face: Face) =>
@@ -505,22 +602,32 @@ function fitHome(
       const porches = h.porches.map((p) => poly(rect(p.rect)));
       const projections = [...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? [])].map(p => poly(rect(p.rect)));
       const occupied = h.exteriorAsset ? [poly(rect(h.exteriorAsset.screen))] : [...solids, ...porches, ...projections];
-      if (h.attached && solids.some((p) => !footprintInside(p, pad))) continue;
+      if (h.attached && solids.some((p) => !footprintInside(p, pad))) { turned(TURN.outline); continue; }
       if (lot && setbacks) {
-        if (occupied.some((p) => !footprintInside(p, lot.poly) || conflicts(p, edgeBands))) continue;
+        if (occupied.some((p) => !footprintInside(p, lot.poly) || conflicts(p, edgeBands))) { turned(TURN.outline); continue; }
       } else {
         // Older schemes have no setback record. Restrict new enclosed construction to the accepted pad.
-        if ((h.exteriorAsset ? occupied : solids).some((p) => !footprintInside(p, pad))) continue;
-        if (lot && [...porches, ...projections].some((p) => !footprintInside(p, lot.poly))) continue;
-        if (!lot && !h.attached && porches.some((p) => !footprintInside(p, pad))) continue;
+        if ((h.exteriorAsset ? occupied : solids).some((p) => !footprintInside(p, pad))) { turned(TURN.outline); continue; }
+        if (lot && [...porches, ...projections].some((p) => !footprintInside(p, lot.poly))) { turned(TURN.outline); continue; }
+        if (!lot && !h.attached && porches.some((p) => !footprintInside(p, pad))) { turned(TURN.outline); continue; }
       }
-      if (site && occupied.some((p) => !footprintInside(p, site))) continue;
-      if (occupied.some((p) => conflicts(p, [...allParts, ...accessBands, ...streets]))) continue;
-      if ([...accessSolids, ...porches].some((p) => conflicts(p, keptDrives))) continue;
+      if (site && occupied.some((p) => !footprintInside(p, site))) { turned(TURN.boundary); continue; }
+      if (occupied.some((p) => conflicts(p, [...allParts, ...accessBands, ...streets]))) {
+        turned(TURN.overlap, () => nameOf([...allParts, ...accessBands, ...streets].find(o => occupied.some(p => conflicts(p, [o])))));
+        continue;
+      }
+      if ([...accessSolids, ...porches].some((p) => conflicts(p, keptDrives))) { turned(TURN.overlap, () => 'a driveway already drawn'); continue; }
       const paths: Array<{ poly: Poly; kind: 'driveway' | 'walk' | 'pad' | 'court' | 'stoop' }> = [];
       const blocked = (path: Poly) =>
         (routeLimit && area(polygonClipping.difference(path, routeLimit)) > 0.09) ||
         conflicts(path, [...routeObstacles, ...accessSolids]);
+      // what a blocked driveway, court or walk runs into, for the refusal
+      const crossing = (parts: Poly[]): string => {
+        if (routeLimit && parts.some(part => area(polygonClipping.difference(part, routeLimit)) > 0.09)) return 'run outside the lot lines';
+        if (parts.some(part => conflicts(part, accessSolids))) return 'run through the home itself';
+        const hit = routeObstacles.find(o => parts.some(part => conflicts(part, [o])));
+        return `cross ${nameOf(hit)}`;
+      };
       const ride = (from: Point, out: Point, width: number, maxReach = 65) => {
         const edges = [-1, 1].map((side) => add(from, scale(left(out), side * (width / 2 - 0.35))));
         let reach = Infinity;
@@ -528,12 +635,15 @@ function fitHome(
           const gaps = edges.map((p) => rayDistance(p, out, [surface], maxReach));
           if (gaps.every((g): g is number => g != null)) reach = Math.min(reach, Math.max(...(gaps as number[])));
         }
-        if (!Number.isFinite(reach)) return false;
+        if (!Number.isFinite(reach)) { turned(TURN.driveway, () => `No ${requiresAlley ? 'alley' : 'street'} lies within ${maxReach} ft straight out from its garage door.`); return false; }
         if (reach < 0.15) return true;
         const route = segmentRect(from, add(from, scale(out, reach)), width);
         // The last few inches may lie inside the recorded street at a skewed boundary.
         const newParts = polygonClipping.difference(snap(route), snap(vehicle[0]!), ...vehicle.slice(1).map(snap));
-        if (newParts.some(blocked)) return false;
+        if (newParts.some(blocked)) {
+          turned(TURN.driveway, () => `Its ${ft1(width)} ft wide driveway, ${ft1(reach)} ft from the garage door to the ${requiresAlley ? 'alley' : 'street'}, would ${crossing(newParts)}.`);
+          return false;
+        }
         for (const part of newParts) paths.push({ poly: part, kind: 'driveway' });
         return true;
       };
@@ -544,7 +654,8 @@ function fitHome(
           const court = poly(rect(apron));
           // The apron starts at the actual door and meets a single front drive at its outer edge.
           // Its full clear width, not a centreline, must be free of structures and exclusions.
-          if (blocked(court) || !ride(pt(driveStart), direction(axis, driveFace ?? entry.face), driveWidth, 130)) continue;
+          if (blocked(court)) { turned(TURN.driveway, () => `The motor court in front of its garage would ${crossing([court])}.`); continue; }
+          if (!ride(pt(driveStart), direction(axis, driveFace ?? entry.face), driveWidth, 130)) continue;
           paths.push({ poly: court, kind: 'court' });
         } else if (h.parking === 'side') {
           const v = h.volumes.find(
@@ -552,7 +663,7 @@ function fitHome(
           )!;
           const courtEdge = v.rect[0] + v.rect[2] + 28;
           const court = poly(rect([v.rect[0] + v.rect[2], v.rect[1], 28, v.rect[3]]));
-          if (blocked(court)) continue;
+          if (blocked(court)) { turned(TURN.driveway, () => `The 28 ft court beside its side-load garage would ${crossing([court])}.`); continue; }
           if (h.exteriorDetail?.depthFinish && garages.every(g => g.face === 'right')) {
             // Both doors open onto one clear court. It meets the road through
             // one driveway, not by extending each garage bay to the curb.
@@ -604,7 +715,7 @@ function fitHome(
             stall = candidate;
             break;
           }
-          if (!stall) continue;
+          if (!stall) { turned(TURN.parking); continue; }
         }
         paths.push({ poly: stall, kind: 'pad' });
         walkTarget = [stall, ...walkTarget];
@@ -626,9 +737,9 @@ function fitHome(
         front = direction(axis, entry.face),
         landing = add(threshold, scale(front, 2.4));
       const nearestWalk = closest(landing, requiresAlley ? walkTarget : [...walkTarget, ...paths.map((p) => p.poly)]);
-      if (nearestWalk.distance > 90) continue;
+      if (nearestWalk.distance > 90) { turned(TURN.walk, () => `Its front door is ${ft1(nearestWalk.distance)} ft from the nearest walk or street; a front walk runs 90 ft at most.`); continue; }
       const target = nearestWalk.point;
-      if (requiresAlley && dot(diff(target, landing), front) < -0.06) continue;
+      if (requiresAlley && dot(diff(target, landing), front) < -0.06) { turned(TURN.walk); continue; }
       // a 4-ft walk straight out from the door, then square across to the drive or walk it meets (it used to run 3.5 ft
       // wide on the diagonal from a short stub)
       const WALK_FT = 4;
@@ -640,7 +751,7 @@ function fitHome(
       ];
       const direct = [segmentRect(threshold, landing, 3.5), ...(dist(landing, target) > 0.5 ? [segmentRect(landing, target, 3.5)] : [])];
       const legs = squared.every(l => !blocked(l)) ? squared : direct;
-      if (legs.some(blocked)) continue;
+      if (legs.some(blocked)) { turned(TURN.walk, () => `Its front walk would ${crossing(legs)}.`); continue; }
       if (stoop) paths.push({ poly: stoop, kind: 'stoop' });
       for (const leg of legs) paths.push({ poly: leg, kind: 'walk' });
       const geometry = (g: Poly): Element['geometry'] => ({
@@ -815,12 +926,51 @@ function fitHome(
     }
   }
   }
-  const failed: FitResult = {
-    reason:
-      requiresAlley
-        ? 'No full-size placement cleared the available footprint, setbacks, rear garage approach and separate front walk.'
-        : 'No full-size placement cleared the available footprint, setbacks and mapped approaches. The base scheme is available.',
+  // Why, from the check that turned back the position that got furthest, with its numbers.
+  const refusal = (): FitResult => {
+    if (unreported) return { reason: 'It does not fit the lot.' };
+    if (reached === TURN.boundary) return { reason: 'Its outline would cross the parcel boundary.', check: { kind: 'boundary' } };
+    if (reached === TURN.overlap) return { reason: `It would overlap ${reachedNote} wherever it sits on the lot.`, check: { kind: 'overlap' } };
+    if (reached === TURN.driveway) return { reason: reachedNote, check: { kind: 'driveway' } };
+    if (reached === TURN.parking) return { reason: 'There is no room on the lot for its 9 × 18 ft parking pad with a way to the street.', check: { kind: 'parking' } };
+    if (reached === TURN.walk) return { reason: reachedNote || `Its front walk to the ${requiresAlley ? 'front street' : 'street'} would leave the lot or cross another building.`, check: { kind: 'walk' } };
+    // Its outline went nowhere on the lot: measure the home against what the setbacks leave, across the lot and front
+    // to back, the way it would face the street. Without recorded setbacks (an older drawing) the limit is the pad.
+    const padLimited = h.attached || !lot || !setbacks;
+    const region: Poly[] = padLimited ? [pad]
+      : edgeBands.length ? polygonClipping.difference(snap(lot.poly), ...edgeBands.map(snap)) : [lot.poly];
+    const where = padLimited ? ' on the building pad' : '';
+    // what must sit inside: the whole outline, porches included, within the setbacks; the enclosed walls within a pad
+    const [, , bw, bd] = padLimited && !h.exteriorAsset ? bounds([...h.volumes, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map(v => v.rect)) : designBounds(h);
+    const facing = axes.filter(a => dot(add(scale(a, (hands[0] ? -1 : 1) * normal[orientation][0]), scale(left(a), normal[orientation][1])), toward) >= 0.3);
+    let best: { short: number; reason: string; check: FitCheck } | null = null;
+    for (const axis of facing) {
+      const across = clearRun(region, axis, left(axis), 1), deep = clearRun(region, left(axis), axis, 1);
+      const parts: Array<{ short: number; text: string; check: FitCheck }> = [];
+      const says = (need: number, have: number, way: 'wide' | 'deep', tail = '') => { const [n, v] = against(need, have); return `${n} ft ${way}, ${v} ft available${tail}`; };
+      if (bw - across > MISS_FT) parts.push({ short: bw - across, text: says(bw, across, 'wide'), check: { kind: 'width', needFt: bw, haveFt: across } });
+      if (bd - deep > MISS_FT) parts.push({ short: bd - deep, text: says(bd, deep, 'deep'), check: { kind: 'depth', needFt: bd, haveFt: deep } });
+      // each way it fits somewhere on the lot: the width the lot holds across the home's full depth is what counts (a pie
+      // lot, a lot that narrows). It read "42.9 ft available where the lot is 49.6 ft deep": 49.6 ft is the home's
+      // depth, and the lot is 110 ft deep
+      const acrossForDepth = parts.length ? 0 : clearRun(region, axis, left(axis), bd);
+      if (!parts.length && bw - acrossForDepth > MISS_FT) parts.push({ short: bw - acrossForDepth, text: says(bw, acrossForDepth, 'wide', ` for a home ${ft1(bd)} ft deep`), check: { kind: 'width', needFt: bw, haveFt: acrossForDepth } });
+      // the tightest check leads: the one the home misses by most
+      parts.sort((p, q) => q.short - p.short);
+      const short = parts[0]?.short ?? 0;
+      // By the numbers it fits, and no position tried held it: the search steps 4 ft at a time about the engine's pad,
+      // so a margin under that can go unfound. Said as it is, with the margin.
+      const deepForWidth = parts.length ? 0 : clearRun(region, left(axis), axis, bw);
+      const reason = parts.length ? `${parts.map(x => x.text).join('; ')}${where}.`
+        : `Fits by the numbers${where}, ${ft1(bw)} ft wide in ${ft1(acrossForDepth)} ft and ${ft1(bd)} ft deep in ${ft1(deepForWidth)} ft, but no position tried held it. Positions are tried 4 ft apart.`;
+      const check: FitCheck = parts[0]?.check ?? { kind: 'outline' };
+      // the way of facing the street in which it comes closest
+      if (!best || short < best.short) best = { short, reason: reason.charAt(0).toUpperCase() + reason.slice(1), check };
+    }
+    return best ? { reason: best.reason, check: best.check }
+      : { reason: 'No side of this lot faces a street the home could front.', check: { kind: 'outline' } };
   };
+  const failed = refusal();
   if (direct) directTried.add(failed);
   return failed;
 }

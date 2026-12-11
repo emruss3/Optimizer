@@ -26,7 +26,12 @@ export function engineWork(s: {
   queued?: number;
   /** the first apartment layout is on the sheet and the engine has not finished comparing it (firstLayout.ts) */
   firstLayout?: boolean;
+  /** the zoning context failed and the sheet says so ("Massing blocked — zoning context unavailable") */
+  contextFailed?: boolean;
 }): EngineWork | null {
+  // A failed context is the answer on screen: the bar does not keep counting under it (audit 12-10, 2400 W Heiman St:
+  // "The engine is drawing the plan… 105 s" ran for over four minutes under the block).
+  if (s.contextFailed) return null;
   if ((s.queued ?? 0) > 0) return s.firstLayout && !s.drawing ? { kind: 'queued', firstLayout: true } : { kind: 'queued' };
   if (s.drawing) return { kind: 'drawing' };
   // live audit 12-10, 2700 Charlotte Ave: the bar cleared at 20 s while the engine's long-running path ran to 67 s

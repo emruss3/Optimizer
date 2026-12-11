@@ -166,8 +166,13 @@ vi.mock('./state/useSitePlanState', async () => {
 });
 
 // Presentational leaves that would otherwise need canvases/maps/3D
+// the plan canvas is a stand-in: it records what the workspace asks it to frame, and lets a test select on it
+const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number } | null; onSelectionChange?: (ids: string[]) => void } }));
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
-  default: () => <div data-testid="planner-shell" />,
+  default: (props: NonNullable<typeof shellProps.current>) => {
+    shellProps.current = props;
+    return <div data-testid="planner-shell" data-focus-ids={props.focusRequest?.ids.join(',') ?? ''} data-focus-token={props.focusRequest?.token ?? ''} />;
+  },
 }));
 vi.mock('../../components/ErrorBoundary', async importOriginal => ({
   ...await importOriginal<typeof import('../../components/ErrorBoundary')>(),
@@ -1223,6 +1228,36 @@ describe('SiteWorkspace save version baselines', () => {
     expect(screen.queryByText(/^Saved as /)).toBeNull();
   });
 
+  // audit 12-10: Escape returned to the map with a draft on the sheet. The key is the workspace's now: it leaves an
+  // empty sheet at once, closes an open panel before anything else, and asks before leaving a plan that is not saved.
+  it('Escape leaves an empty sheet, closes the open panel first, and asks before leaving an unsaved plan', async () => {
+    const [a] = savedOptions();
+    savedPlansFixture.plans = [a];
+    const onClose = vi.fn();
+    const { unmount } = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} onClose={onClose} />);
+    const open = await screen.findByRole('button', { name: 'Open Version A' });
+    expect(screen.queryByTestId('project-saved-state')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    // this fixture's version opens with the header reading Draft, which is the state that asks
+    fireEvent.click(open);
+    await waitFor(() => expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await screen.findByTestId('leave-planner-ask')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    // the question is the top panel: Escape closes it and stays
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('leave-planner-ask')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    // Back to map asks the same question, and leaving is one press on it
+    fireEvent.click(screen.getByTestId('project-back'));
+    fireEvent.click(await screen.findByTestId('leave-planner-leave'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it('prices the drawn single-family seed as one for-sale home, not an apartment scheme', async () => {
     const { elements, metrics } = seedFamilyPlanToElements({
       parcel_ogc_fid: 669046, typology: 'single_family', generator_version: 'sf_seed_v1',
@@ -1285,8 +1320,9 @@ describe('SiteWorkspace intentional house unlock', () => {
     } as SavedSitePlan];
     render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Locked house plan' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Building & unit plans' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Unlock this home' }));
+    fireEvent.click(await screen.findByTestId('inspector-building-plans'));
+    // the panel is a lazy chunk: its first load, and the fit of every home to the lot, can pass the default second
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock this home' }, { timeout: 8000 }));
     expect(screen.queryByRole('button', { name: 'Unlock this home' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Close home designs/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
@@ -1299,5 +1335,82 @@ describe('SiteWorkspace intentional house unlock', () => {
     fireEvent.click(screen.getByTestId('plan-undo'));
     fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(savedPlansFixture.save.mock.lastCall?.[0].elements.find(e => e.id === house.id)?.properties.housingAssignmentLocked).toBe(true);
+  });
+});
+
+describe('SiteWorkspace: one Homes button, one panel (owner, 12-10: "The single family UI/UX needs to be clean and clear")', () => {
+  const housePlan = () => {
+    const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+    savedPlansFixture.plans = [{
+      id: 'houses', parcel_id: '669046', name: 'House plan', elements, metrics: null, investment: null, violations: [],
+      config: { homePlanner: { version: 1, assignments: [], shown: 'deep search', sf: summary,
+        th: null, imperviousBaseSf: 1200, sfOptions: {}, thOptions: {}, basis: 'Saved house scheme', lineage: null } },
+    } as unknown as SavedSitePlan];
+  };
+
+  it('shows Homes on the toolbar whenever the plan has house lots, without Edit plan, and every entry opens the same panel', async () => {
+    housePlan();
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    // no house lots on the sheet yet: no Homes button
+    expect(screen.queryByTestId('home-designs')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open House plan' }));
+    // the plan is being looked at, not edited: Homes is on the toolbar all the same (it was inside "Edit plan")
+    expect(screen.getByTestId('plan-edit').getAttribute('aria-pressed')).toBe('false');
+    const homes = await screen.findByTestId('home-designs');
+    expect(homes.textContent).toBe('Homes');
+    expect(homes.closest('[data-testid="planner-toolbar"]')).toBeTruthy();
+    expect(homes.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(homes);
+    expect(await screen.findByRole('dialog', { name: 'Homes' }, { timeout: 8000 })).toBeTruthy();
+    expect(homes.getAttribute('aria-expanded')).toBe('true');
+    // pressed again it closes
+    fireEvent.click(homes);
+    expect(screen.queryByRole('dialog', { name: 'Homes' })).toBeNull();
+    // the inspector's link opens the same panel
+    fireEvent.click(screen.getByTestId('inspector-building-plans'));
+    expect(await screen.findByRole('dialog', { name: 'Homes' }, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    // editing adds no second home button and no second panel
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    expect(screen.getAllByTestId('home-designs')).toHaveLength(1);
+    expect(screen.queryByTestId('buildable-plans-workspace')).toBeNull();
+    expect(screen.queryByText('Plans workspace')).toBeNull();
+    expect(screen.queryByText('Buildable plans')).toBeNull();
+  });
+
+  it('frames a lot on the plan when it is chosen in the panel or on the plan, once per lot', async () => {
+    housePlan();
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open House plan' }));
+    const shell = () => screen.getByTestId('planner-shell');
+    const asked = () => ({ ids: shell().getAttribute('data-focus-ids'), token: Number(shell().getAttribute('data-focus-token')) });
+    // the panel is closed: the plan is asked to frame nothing
+    expect(asked().ids).toBe('');
+    fireEvent.click(await screen.findByTestId('home-designs'));
+    const lots = await screen.findByTestId('home-target-lot', {}, { timeout: 8000 }) as HTMLSelectElement;
+    // it opens on the first lot, and the plan frames that house with its lot (the lot could not be found at site scale)
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-1,sfv1-lot-1'));
+    const first = asked().token;
+    expect(lots.value).toBe('sfv1-pad-1');
+    // a lot chosen in the panel's list
+    fireEvent.change(lots, { target: { value: lots.options[2]!.value } });
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-3,sfv1-lot-3'));
+    expect(asked().token).toBeGreaterThan(first);
+    const second = asked().token;
+    // a house clicked on the plan: the panel follows it and the plan frames it
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-pad-2']));
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-2,sfv1-lot-2'));
+    expect(asked().token).toBeGreaterThan(second);
+    expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('sfv1-pad-2');
+    // a lot outline clicked on the plan frames the house on it
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-lot-1']));
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-1,sfv1-lot-1'));
+    // the same lot again asks for nothing new
+    const third = asked().token;
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-pad-1']));
+    expect(asked().token).toBe(third);
+    // closed, the plan is asked to frame nothing
+    fireEvent.click(screen.getByTestId('home-designs'));
+    await waitFor(() => expect(asked().ids).toBe(''));
   });
 });

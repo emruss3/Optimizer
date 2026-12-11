@@ -19,6 +19,8 @@ export interface AccessFinding {
   frontageLabel: string | null;
 }
 
+/** No street, right-of-way or mapped lane on the parcel boundary: the plan's checks list fails street access on it. */
+export const NO_STREET_ACCESS = 'No street access on record';
 export const NO_DRIVE_TO_STREET = 'The drive does not reach the street';
 /** Drawn parking exists, but some bays have no traversable trip to the curb. */
 export const PARKING_NOT_REACHABLE = 'Parking is drawn without a route to the street';
@@ -63,7 +65,7 @@ export function accessFinding(input: {
     return {
       ...base, frontageLine: null, frontageLabel: null,
       state: 'needs_verification',
-      headline: 'No street access on record',
+      headline: NO_STREET_ACCESS,
       why: engineAccess?.message ?? 'The parcel map shows no boundary on a street, right-of-way or mapped lane. The plan assumes access by easement.',
       clears: [EASEMENT, SURVEY],
     };

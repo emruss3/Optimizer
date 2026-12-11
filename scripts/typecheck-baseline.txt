@@ -1,0 +1,950 @@
+2	src/App.tsx	TS2322	Type '(parcel: Parcel) => Promise<void>' is not assignable to type '(parcel: SelectedParcel) => void'.
+1	src/App.tsx	TS2322	Type '(parcel: Parcel) => void' is not assignable to type '(parcel: SelectedParcel) => void'.
+6	src/App.tsx	TS2322	Type 'Dispatch<SetStateAction<Parcel | null>>' is not assignable to type '(parcel: SelectedParcel) => void'.
+6	src/App.tsx	TS2322	Type 'Parcel | null' is not assignable to type 'SelectedParcel | null'.
+1	src/App.tsx	TS2322	Type 'Parcel | null' is not assignable to type 'SelectedParcel'.
+8	src/App.tsx	TS2339	Property 'ogc_fid' does not exist on type 'Parcel'.
+1	src/App.tsx	TS2339	Property 'ogc_fid' does not exist on type 'Partial<Parcel> & { openPlanner?: boolean; keepCamera?: boolean; }'.
+3	src/App.tsx	TS2339	Property 'ogc_fid' does not exist on type '{ id?: string; address?: string; deeded_acres?: number; sqft?: number; zoning?: string; geometry?: GeoJSONGeometry; zoning_data?: RegridZoningData; }'.
+1	src/App.tsx	TS2345	Argument of type '(prev: { id: string; type: "error" | "warning" | "info" | "success"; title: string; message?: string; }[]) => ({ id: string; type: "error" | "warning" | "info" | "success"; title: string; message?: string; } | { ...; })[]' is not assignable to parameter of type 'SetStateAction<{ id: string; type: "error" | "warning" | "info" | "success"; title: string; message?: string; }[]>'.
+2	src/App.tsx	TS2345	Argument of type 'Parcel' is not assignable to parameter of type 'SelectedParcel'.
+1	src/App.tsx	TS2375	Type '{ key: string; type: "error" | "warning" | "info" | "success"; title: string; message: string | undefined; onClose: () => void; }' is not assignable to type 'ToastProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/App.tsx	TS6133	'AnalysisLoading' is declared but its value is never read.
+1	src/App.tsx	TS6133	'LoadingCard' is declared but its value is never read.
+1	src/App.tsx	TS6133	'SmartNavigation' is declared but its value is never read.
+1	src/App.tsx	TS6133	'addParcel' is declared but its value is never read.
+1	src/App.tsx	TS6133	'calculateMassing' is declared but its value is never read.
+1	src/App.tsx	TS6133	'clearProject' is declared but its value is never read.
+1	src/App.tsx	TS6133	'isLoading' is declared but its value is never read.
+1	src/App.tsx	TS6133	'isMobile' is declared but its value is never read.
+1	src/App.tsx	TS6133	'removeParcel' is declared but its value is never read.
+1	src/App.tsx	TS6133	'setIsLoading' is declared but its value is never read.
+1	src/App.tsx	TS6133	'updateSiteplanConfig' is declared but its value is never read.
+1	src/components/AIZoningExplainer.tsx	TS2459	Module '"../services/aiZoningExplainer"' declares 'ZoningExplanation' locally, but it is not exported.
+1	src/components/AIZoningExplainer.tsx	TS2459	Module '"../services/aiZoningExplainer"' declares 'ZoningViolation' locally, but it is not exported.
+1	src/components/AIZoningExplainer.tsx	TS6133	'React' is declared but its value is never read.
+3	src/components/AIZoningExplainer.tsx	TS7006	Parameter 'index' implicitly has an 'any' type.
+1	src/components/AIZoningExplainer.tsx	TS7006	Parameter 'opportunity' implicitly has an 'any' type.
+1	src/components/AIZoningExplainer.tsx	TS7006	Parameter 'point' implicitly has an 'any' type.
+1	src/components/AIZoningExplainer.tsx	TS7006	Parameter 'recommendation' implicitly has an 'any' type.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'Focus' is declared but its value is never read.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'Keyboard' is declared but its value is never read.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'MousePointer' is declared but its value is never read.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'Volume2' is declared but its value is never read.
+1	src/components/AccessibilityEnhancements.tsx	TS6133	'VolumeX' is declared but its value is never read.
+1	src/components/AuthChip.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'FileText' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'Mail' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'Plus' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'Trash2' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS6133	'X' is declared but its value is never read.
+1	src/components/BatchExportPanel.tsx	TS7006	Parameter 'item' implicitly has an 'any' type.
+1	src/components/BatchExportPanel.tsx	TS7006	Parameter 'payload' implicitly has an 'any' type.
+4	src/components/CommandPalette.test.tsx	TS2345	Argument of type 'HTMLElement | undefined' is not assignable to parameter of type 'Window | Document | Node | Element'.
+1	src/components/CommandPalette.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/CommandPalette.tsx	TS2532	Object is possibly 'undefined'.
+1	src/components/CommandPalette.tsx	TS6133	'Settings' is declared but its value is never read.
+1	src/components/CommandPalette.tsx	TS6133	'Star' is declared but its value is never read.
+1	src/components/CommandPalette.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/CompareModal.tsx	TS2339	Property 'sale_price_per_unit' does not exist on type '{ land_cost_per_acre: number; hard_cost_per_sf: number; sale_price_per_unit: number; rent_per_unit_per_month: number; } | { land_cost_per_acre: number; hard_cost_per_sf: number; sale_price_per_unit: number; rent_per_unit_per_month: number; } | ... 18 more ... | { ...; }'.
+1	src/components/CompareModal.tsx	TS6133	'Building' is declared but its value is never read.
+1	src/components/CompareModal.tsx	TS6133	'DollarSign' is declared but its value is never read.
+1	src/components/CompareModal.tsx	TS6133	'Target' is declared but its value is never read.
+1	src/components/CompareModal.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/ConnectedProjectWorkflow.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+2	src/components/ConnectedProjectWorkflow.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/components/ConnectedProjectWorkflow.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'Download' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'Edit3' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'Eye' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'Lightbulb' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'projectName' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'selectedParcels' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'setDrawer' is declared but its value is never read.
+1	src/components/ConnectedProjectWorkflow.tsx	TS6133	'setProjectName' is declared but its value is never read.
+1	src/components/DrawerOverlay.tsx	TS6133	'useUIStore' is declared but its value is never read.
+1	src/components/DrawerOverlay.tsx	TS6196	'DrawerOverlayProps' is declared but never used.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'a' is possibly 'undefined'.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'b' is possibly 'undefined'.
+14	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'coords' is possibly 'undefined'.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'fixed.x' is possibly 'undefined'.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'fixed.y' is possibly 'undefined'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'ring' is possibly 'undefined'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'x' is possibly 'undefined'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS18048	'y' is possibly 'undefined'.
+2	src/components/EnterpriseSitePlannerShell.tsx	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+2	src/components/EnterpriseSitePlannerShell.tsx	TS2322	Type 'string | undefined' is not assignable to type 'string | null'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2322	Type '{ x: number | undefined; y: number | undefined; }' is not assignable to type '{ x: number; y: number; }'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'number[][]'.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+4	src/components/EnterpriseSitePlannerShell.tsx	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2345	Argument of type '{ id: string; coords: Position[] | undefined; }[]' is not assignable to parameter of type '{ id: string; coords: number[][]; }[]'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2375	Type '{ elements: Element[]; selectedElements: Set<string>; viewport: ViewportState; processedGeometry: { geometry: Polygon; bounds: { minX: number; minY: number; maxX: number; maxY: number; }; } | null; ... 26 more ...; cursor: string; }' is not assignable to type 'SitePlanCanvasProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2375	Type '{ id: string; anchor: { x: number; y: number; }; rotationRad: number; widthFt: number; depthFt: number; floors: number | undefined; }' is not assignable to type '{ id: string; anchor: { x: number; y: number; }; rotationRad: number; widthFt: number; depthFt: number; floors?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS2379	Argument of type '{ id: string; anchor: { x: number; y: number; }; rotationRad: number; widthFt: number; depthFt: number; floors: number | undefined; }' is not assignable to parameter of type '{ id: string; anchor: { x: number; y: number; }; rotationRad: number; widthFt: number; depthFt: number; floors?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+35	src/components/EnterpriseSitePlannerShell.tsx	TS2532	Object is possibly 'undefined'.
+1	src/components/EnterpriseSitePlannerShell.tsx	TS6133	'activePlanId' is declared but its value is never read.
+2	src/components/ErrorBoundary.tsx	TS4114	This member must have an 'override' modifier because it overrides a member in the base class 'Component<Props, State, any>'.
+1	src/components/ErrorBoundary.tsx	TS6133	'onOffline' is declared but its value is never read.
+1	src/components/FilterModal.tsx	TS6133	'Search' is declared but its value is never read.
+1	src/components/Guard.tsx	TS6133	'AlertTriangle' is declared but its value is never read.
+1	src/components/HBUAnalysisPanel.tsx	TS6133	'Percent' is declared but its value is never read.
+1	src/components/HBUAnalysisPanel.tsx	TS6133	'hasHighConfidence' is declared but its value is never read.
+1	src/components/HBUAnalysisPanel.tsx	TS6133	'isAnalysisComplete' is declared but its value is never read.
+1	src/components/Header.stories.tsx	TS2307	Cannot find module '@storybook/react' or its corresponding type declarations.
+1	src/components/Header.tsx	TS6133	'onOpenConnectedProjectWorkflow' is declared but its value is never read.
+1	src/components/Header.tsx	TS6133	'onOpenParcelAnalysisDemo' is declared but its value is never read.
+1	src/components/Header.tsx	TS6133	'onOpenProjectWorkflow' is declared but its value is never read.
+1	src/components/Header.tsx	TS6133	'onOpenSimpleProjectManager' is declared but its value is never read.
+1	src/components/Header.tsx	TS6133	'onOpenUnifiedWorkspace' is declared but its value is never read.
+1	src/components/Header.tsx	TS6133	'onOpenWorkflowAudit' is declared but its value is never read.
+1	src/components/KPIPanel.tsx	TS2307	Cannot find module '../types/element' or its corresponding type declarations.
+1	src/components/KPIPanel.tsx	TS2322	Type 'null' is not assignable to type 'number'.
+1	src/components/KPIPanel.tsx	TS2375	Type '{ title: string; value: string; max: number | undefined; compliant: boolean; details: string; breakdown: { buildings: number; parking: number; drives: number; other: number; }; }' is not assignable to type 'KPICardProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+3	src/components/KPIPanel.tsx	TS2375	Type '{ title: string; value: string; max: number | undefined; compliant: boolean; details: string; }' is not assignable to type 'KPICardProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/components/KPIPanel.tsx	TS2375	Type '{ title: string; value: string; min: number | undefined; compliant: boolean; details: string; }' is not assignable to type 'KPICardProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/components/LeftNavigation.stories.tsx	TS2307	Cannot find module '@storybook/react' or its corresponding type declarations.
+1	src/components/LeftNavigation.stories.tsx	TS7006	Parameter 'Story' implicitly has an 'any' type.
+1	src/components/LoadingStates.tsx	TS6133	'currentStep' is declared but its value is never read.
+1	src/components/Map.stories.tsx	TS2307	Cannot find module '@storybook/react' or its corresponding type declarations.
+2	src/components/Map.stories.tsx	TS2686	'React' refers to a UMD global, but the current file is a module. Consider adding an import instead.
+4	src/components/Map.stories.tsx	TS7006	Parameter 'Story' implicitly has an 'any' type.
+1	src/components/MapInteractionEnhancer.tsx	TS2322	Type '{ children: string; jsx: true; }' is not assignable to type 'DetailedHTMLProps<StyleHTMLAttributes<HTMLStyleElement>, HTMLStyleElement>'.
+1	src/components/MapInteractionEnhancer.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/MapInteractionEnhancer.tsx	TS6133	'highlightedParcels' is declared but its value is never read.
+1	src/components/MapInteractionEnhancer.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/MapInteractionEnhancer.tsx	TS6133	'setHighlightedParcels' is declared but its value is never read.
+1	src/components/MapView.tsx	TS2322	Type '(url: string) => { url: string; } | undefined' is not assignable to type 'RequestTransformFunction'.
+1	src/components/MapView.tsx	TS2345	Argument of type '(string | number | boolean | null)[]' is not assignable to parameter of type 'FilterSpecification | null | undefined'.
+1	src/components/MapView.tsx	TS2345	Argument of type '{ ogc_fid: string; parcelnumb: any; address: any; zoning: any; sqft: any; geometry: any; primary_owner: any; owner: any; usedesc: any; yearbuilt: any; deeded_acres: any; parval: any; landval: any; improvval: any; }' is not assignable to parameter of type 'SelectedParcel'.
+3	src/components/MapView.tsx	TS2554	Expected 1 arguments, but got 2.
+1	src/components/MapView.tsx	TS6133	'activeProjectId' is declared but its value is never read.
+1	src/components/MapView.tsx	TS6133	'activeProjectName' is declared but its value is never read.
+1	src/components/MapView.tsx	TS6133	'selectedParcelIds' is declared but its value is never read.
+1	src/components/MapView.tsx	TS7006	Parameter 'newDrawer' implicitly has an 'any' type.
+1	src/components/MapView.tsx	TS7006	Parameter 'next' implicitly has an 'any' type.
+1	src/components/MapView.tsx	TS7006	Parameter 'prevDrawer' implicitly has an 'any' type.
+1	src/components/MobileOptimizations.tsx	TS2305	Module '"lucide-react"' has no exported member 'Gesture'.
+1	src/components/MobileOptimizations.tsx	TS2305	Module '"lucide-react"' has no exported member 'Touch'.
+5	src/components/MobileOptimizations.tsx	TS2532	Object is possibly 'undefined'.
+1	src/components/MobileOptimizations.tsx	TS6133	'ChevronUp' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'Filter' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'Gesture' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'Touch' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'e' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'onPinch' is declared but its value is never read.
+1	src/components/MobileOptimizations.tsx	TS6133	'useEffect' is declared but its value is never read.
+1	src/components/MultiParcelAnalysis.tsx	TS6133	'Car' is declared but its value is never read.
+1	src/components/MultiParcelAnalysis.tsx	TS6133	'DollarSign' is declared but its value is never read.
+1	src/components/MultiParcelAnalysis.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/MultiParcelAnalysis.tsx	TS6133	'Users' is declared but its value is never read.
+1	src/components/OverlayLayers.tsx	TS2322	Type '(CElement<{ id: string; data: { position: number[]; weight: number; }[]; getPosition: (d: any) => any; getWeight: (d: any) => any; radiusPixels: number; intensity: number; threshold: number; colorRange: number[][]; }, Component<...>> | CElement<...>)[]' is not assignable to type 'LayersList'.
+1	src/components/OverlayLayers.tsx	TS2322	Type 'Promise<{ default: never; } | { default: typeof HeatmapLayer; }>' is not assignable to type 'Promise<{ default: ComponentType<any>; }>'.
+1	src/components/OverlayLayers.tsx	TS2322	Type 'Promise<{ default: never; } | { default: typeof HexagonLayer; }>' is not assignable to type 'Promise<{ default: ComponentType<any>; }>'.
+2	src/components/OverlayLayers.tsx	TS2322	Type 'number' is not assignable to type 'string'.
+1	src/components/OverlayLayers.tsx	TS6133	'MapIcon' is declared but its value is never read.
+1	src/components/ParcelAnalysisDemo.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/ParcelAnalysisDemo.tsx	TS6133	'clearData' is declared but its value is never read.
+1	src/components/ParcelAnalysisDemo.tsx	TS6133	'clearErrors' is declared but its value is never read.
+1	src/components/ParcelDrawer.routing.test.tsx	TS2550	Property 'at' does not exist on type '{ tab: unknown; fid: unknown; }[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/components/ParcelDrawer.test.tsx	TS2322	Type '{ parcelId: string; buildingGeoJson: null; zoningInputs: { front: number; side: number; rear: number; }; }' is not assignable to type 'IntrinsicAttributes & ParcelDrawerProps'.
+2	src/components/ParcelDrawer.tsx	TS2345	Argument of type 'number | null' is not assignable to parameter of type 'number'.
+1	src/components/ParcelDrawer.tsx	TS6133	'Calendar' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'DollarSign' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'Eye' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'Home' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'Target' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/ParcelDrawer.tsx	TS6133	'useUIStore' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS2322	Type '{ count: number; }' is not assignable to type 'IntrinsicAttributes'.
+1	src/components/ProjectPanel.tsx	TS2339	Property 'length' does not exist on type 'number | number[] | number[][]'.
+1	src/components/ProjectPanel.tsx	TS6133	'AlertTriangle' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Car' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'CheckCircle' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'DollarSign' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'MessageCircle' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Plus' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Ruler' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Settings' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Target' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Trees' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'Users' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'ZoningComplianceIndicator' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'addParcel' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'clearProject' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'compliance' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'formatPercentage' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'handleConfigChange' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'handleCreateProject' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'removeFromProject' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'setShowAdvanced' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6133	'showAdvanced' is declared but its value is never read.
+1	src/components/ProjectPanel.tsx	TS6192	All imports in import declaration are unused.
+2	src/components/ProjectPanel.tsx	TS7006	Parameter 'id' implicitly has an 'any' type.
+1	src/components/ProjectPanel.tsx	TS7006	Parameter 'p' implicitly has an 'any' type.
+1	src/components/ProjectPanel.tsx	TS7053	Element implicitly has an 'any' type because expression of type '0' can't be used to index type 'number | number[] | number[][]'.
+1	src/components/ProjectWorkflow.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/ProjectWorkflow.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+1	src/components/ProjectWorkflow.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/components/ProjectWorkflow.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/ProjectWorkflow.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'Download' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'Edit3' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'Eye' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'Lightbulb' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'TreePine' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'isPending' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'selectedParcels' is declared but its value is never read.
+1	src/components/ProjectWorkflow.tsx	TS6133	'setProjectName' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'calculateMetrics' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'error' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+2	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'loading' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'runUnderwriting' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'underwritingData' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2339	Property 'updateAssumptions' does not exist on type '{ strategy: InvestmentStrategy; setStrategy: Dispatch<SetStateAction<InvestmentStrategy>>; assumptions: UnderwritingAssumptions; updateAssumption: (key: keyof UnderwritingAssumptions, value: number) => void; resetToDefaults: () => void; results: UnderwritingResults | null; customOverrides: Partial<...>; }'.
+1	src/components/RealUnderwritingWorkflow.tsx	TS2554	Expected 2 arguments, but got 0.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'calculateMetrics' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'getFinancialSummary' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'getOpportunities' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'getRiskFactors' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'hbuError' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'projectName' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'selectedParcels' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'setDrawer' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'setProjectName' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'underwritingData' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'underwritingError' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'underwritingLoading' is declared but its value is never read.
+1	src/components/RealUnderwritingWorkflow.tsx	TS6133	'updateAssumptions' is declared but its value is never read.
+2	src/components/RealtimeComments.tsx	TS7006	Parameter 'payload' implicitly has an 'any' type.
+1	src/components/RightDrawer.tsx	TS6133	'isMobile' is declared but its value is never read.
+2	src/components/SavedScenarioCompare.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/components/SavedScenarioCompare.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/SavedScenarioCompare.tsx	TS7031	Binding element 'data' implicitly has an 'any' type.
+1	src/components/SavedScenarioCompare.tsx	TS7031	Binding element 'error' implicitly has an 'any' type.
+1	src/components/ScenarioCompare.tsx	TS6133	'InvestmentStrategy' is declared but its value is never read.
+1	src/components/SetbackOverlay.tsx	TS18048	'x' is possibly 'undefined'.
+1	src/components/SetbackOverlay.tsx	TS18048	'y' is possibly 'undefined'.
+1	src/components/SetbackOverlay.tsx	TS6133	'viewBox' is declared but its value is never read.
+1	src/components/ShareInviteDialog.tsx	TS18046	'error' is of type 'unknown'.
+1	src/components/SimpleProjectManager.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/SimpleProjectManager.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+1	src/components/SimpleProjectManager.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/components/SimpleProjectManager.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/SimpleProjectManager.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'Edit3' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'Eye' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'Lightbulb' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'projectName' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'selectedParcels' is declared but its value is never read.
+1	src/components/SimpleProjectManager.tsx	TS6133	'setProjectName' is declared but its value is never read.
+1	src/components/SkeletonLoader.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/SmartNavigation.tsx	TS2304	Cannot find name 'Plus'.
+1	src/components/SmartNavigation.tsx	TS6133	'Play' is declared but its value is never read.
+1	src/components/SmartNavigation.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/SmartNavigation.tsx	TS6133	'Save' is declared but its value is never read.
+1	src/components/SmartNavigation.tsx	TS6133	'hasProject' is declared but its value is never read.
+1	src/components/SmartNavigation.tsx	TS6133	'selectedParcel' is declared but its value is never read.
+1	src/components/SupabaseIntegrationExample.tsx	TS2339	Property 'data' does not exist on type 'PlannerJoinData | null'.
+1	src/components/SupabaseIntegrationExample.tsx	TS2345	Argument of type 'GeoJSONGeometry | null' is not assignable to parameter of type 'GeoJSONGeometry'.
+1	src/components/SupabaseIntegrationExample.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/UnderwritingPanel.stories.tsx	TS2307	Cannot find module '@storybook/react' or its corresponding type declarations.
+3	src/components/UnderwritingPanel.stories.tsx	TS2686	'React' refers to a UMD global, but the current file is a module. Consider adding an import instead.
+1	src/components/UnderwritingPanel.stories.tsx	TS6133	'ProjectState' is declared but its value is never read.
+3	src/components/UnderwritingPanel.stories.tsx	TS7006	Parameter 'args' implicitly has an 'any' type.
+1	src/components/UnderwritingPanel.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'BarChart3' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'CheckCircle' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'DollarSign' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'PieChart' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'Settings' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'Target' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'TrendingDown' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'customOverrides' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'formatNumber' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'setShowAdvanced' is declared but its value is never read.
+1	src/components/UnderwritingPanel.tsx	TS6133	'showAdvanced' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/UnifiedProjectWorkflow.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+2	src/components/UnifiedProjectWorkflow.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/components/UnifiedProjectWorkflow.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'AlertCircle' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Building' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Car' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Download' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Edit3' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Eye' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Lightbulb' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Play' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'Settings' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'TrendingUp' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'projectName' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'selectedParcels' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'setDrawer' is declared but its value is never read.
+1	src/components/UnifiedProjectWorkflow.tsx	TS6133	'setProjectName' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS2339	Property 'activeProjectId' does not exist on type 'ActiveProjectState'.
+1	src/components/UnifiedWorkspace.tsx	TS2339	Property 'activeProjectName' does not exist on type 'ActiveProjectState'.
+1	src/components/UnifiedWorkspace.tsx	TS2339	Property 'parcelIds' does not exist on type 'ActiveProjectState'.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'ChevronRight' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'Download' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'Share' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'TreePine' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'activeStep' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'onParcelSelect' is declared but its value is never read.
+1	src/components/UnifiedWorkspace.tsx	TS6133	'setDrawer' is declared but its value is never read.
+7	src/components/UserOnboarding.tsx	TS18048	'currentStepData' is possibly 'undefined'.
+1	src/components/UserOnboarding.tsx	TS6133	'CheckCircle' is declared but its value is never read.
+1	src/components/UserOnboarding.tsx	TS6133	'Zap' is declared but its value is never read.
+1	src/components/UserOnboarding.tsx	TS6133	'completedSteps' is declared but its value is never read.
+1	src/components/UserOnboarding.tsx	TS6133	'target' is declared but its value is never read.
+1	src/components/UserOnboarding.tsx	TS6133	'useEffect' is declared but its value is never read.
+1	src/components/WorkflowAudit.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/WorkflowConnectionTest.tsx	TS18046	'error' is of type 'unknown'.
+1	src/components/WorkflowConnectionTest.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/WorkflowConnectionTest.tsx	TS6133	'parcel' is declared but its value is never read.
+1	src/components/WorkflowConnectionTest.tsx	TS6133	'useEffect' is declared but its value is never read.
+1	src/components/ZoningComplianceIndicator.stories.tsx	TS2307	Cannot find module '@storybook/react' or its corresponding type declarations.
+1	src/components/ZoningComplianceIndicator.tsx	TS6133	'React' is declared but its value is never read.
+1	src/components/setbackSnapping.test.ts	TS2307	Cannot find module '../types/element' or its corresponding type declarations.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'coords' is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'dx' is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'dy' is possibly 'undefined'.
+6	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'edge' is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'px' is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'py' is possibly 'undefined'.
+4	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'x' is possibly 'undefined'.
+4	src/components/site-planner/SitePlanCanvas.tsx	TS18048	'y' is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2322	Type '[string, string | undefined][]' is not assignable to type '[string, string][]'.
+6	src/components/site-planner/SitePlanCanvas.tsx	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2322	Type 'number[] | undefined' is not assignable to type 'number[][]'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2345	Argument of type 'EdgeClassification[]' is not assignable to parameter of type '{ type: string; edge: Segment; }[]'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2345	Argument of type '[number, number][]' is not assignable to parameter of type 'Segment'.
+49	src/components/site-planner/SitePlanCanvas.tsx	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2352	Conversion of type '{ preventDefault: () => void; stopPropagation: () => void; nativeEvent: WheelEvent; currentTarget: HTMLCanvasElement; target: HTMLCanvasElement; ... 51 more ...; BUBBLING_PHASE: 3; }' to type 'WheelEvent<HTMLCanvasElement>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS2488	Type '[number, number] | undefined' must have a '[Symbol.iterator]()' method that returns an iterator.
+98	src/components/site-planner/SitePlanCanvas.tsx	TS2532	Object is possibly 'undefined'.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS6133	'handleMouseMoveInternal' is declared but its value is never read.
+1	src/components/site-planner/SitePlanCanvas.tsx	TS6133	'hovered' is declared but its value is never read.
+1	src/components/site-planner/SitePlanToolbar.tsx	TS6133	'Building' is declared but its value is never read.
+1	src/components/site-planner/SitePlanToolbar.tsx	TS6133	'Car' is declared but its value is never read.
+1	src/components/site-planner/SitePlanToolbar.tsx	TS6133	'TreePine' is declared but its value is never read.
+3	src/components/site-planner/SolveTable.tsx	TS18048	'solve' is possibly 'undefined'.
+3	src/components/site-planner/SolveTable.tsx	TS18048	'x' is possibly 'undefined'.
+3	src/components/site-planner/SolveTable.tsx	TS18048	'y' is possibly 'undefined'.
+4	src/components/site-planner/SolveTable.tsx	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/components/site-planner/SolveTable.tsx	TS2345	Argument of type 'PlannerOutput | undefined' is not assignable to parameter of type 'PlannerOutput'.
+1	src/components/site-planner/SolveTable.tsx	TS2375	Type '{ elements: Element[] | undefined; }' is not assignable to type '{ elements?: Element[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+3	src/components/site-planner/SolveTable.tsx	TS2532	Object is possibly 'undefined'.
+4	src/components/site-planner/planRendering.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number | bigint'.
+18	src/components/site-planner/planRendering.test.ts	TS2532	Object is possibly 'undefined'.
+6	src/components/site-planner/planRendering.ts	TS18048	'a' is possibly 'undefined'.
+6	src/components/site-planner/planRendering.ts	TS18048	'b' is possibly 'undefined'.
+1	src/components/site-planner/planRendering.ts	TS18048	'chosen' is possibly 'undefined'.
+2	src/components/site-planner/planRendering.ts	TS18048	'px' is possibly 'undefined'.
+2	src/components/site-planner/planRendering.ts	TS18048	'py' is possibly 'undefined'.
+4	src/components/site-planner/planRendering.ts	TS18048	'x' is possibly 'undefined'.
+4	src/components/site-planner/planRendering.ts	TS18048	'y' is possibly 'undefined'.
+3	src/components/site-planner/planRendering.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+24	src/components/site-planner/planRendering.ts	TS2532	Object is possibly 'undefined'.
+1	src/components/site-planner/snapping.ts	TS2345	Argument of type 'number[] | undefined' is not assignable to parameter of type 'number[]'.
+16	src/components/site-planner/snapping.ts	TS2532	Object is possibly 'undefined'.
+2	src/components/site-planner/unitLayout.test.ts	TS18048	'spineY' is possibly 'undefined'.
+6	src/components/site-planner/unitLayout.test.ts	TS18048	'x' is possibly 'undefined'.
+2	src/components/site-planner/unitLayout.test.ts	TS18048	'y' is possibly 'undefined'.
+16	src/components/site-planner/unitLayout.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+19	src/components/site-planner/unitLayout.test.ts	TS2532	Object is possibly 'undefined'.
+4	src/components/site-planner/unitLayout.ts	TS18048	'bank' is possibly 'undefined'.
+2	src/components/site-planner/unitLayout.ts	TS18048	'c' is possibly 'undefined'.
+4	src/components/site-planner/unitLayout.ts	TS18048	'x' is possibly 'undefined'.
+4	src/components/site-planner/unitLayout.ts	TS18048	'y' is possibly 'undefined'.
+1	src/components/site-planner/unitLayout.ts	TS18048	'y1' is possibly 'undefined'.
+1	src/components/site-planner/unitLayout.ts	TS18048	'y2' is possibly 'undefined'.
+14	src/components/site-planner/unitLayout.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/components/site-planner/unitLayout.ts	TS2345	Argument of type '(number | undefined)[]' is not assignable to parameter of type 'number[]'.
+4	src/components/site-planner/unitLayout.ts	TS2345	Argument of type 'Mix | undefined' is not assignable to parameter of type 'Mix'.
+2	src/components/site-planner/unitLayout.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+18	src/components/site-planner/unitLayout.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/analysis.ts	TS6133	'DEMSampler' is declared but its value is never read.
+1	src/engine/analysis.ts	TS6133	'areaSqft' is declared but its value is never read.
+1	src/engine/analysis.ts	TS6133	'totalParkingArea' is declared but its value is never read.
+1	src/engine/building.ts	TS2322	Type 'BuildingTypology | undefined' is not assignable to type 'BuildingTypology'.
+1	src/engine/building.ts	TS6133	'config' is declared but its value is never read.
+1	src/engine/building.ts	TS6133	'createEnvelope' is declared but its value is never read.
+2	src/engine/building.ts	TS6133	'envelope' is declared but its value is never read.
+1	src/engine/building.ts	TS6133	'envelopeArea' is declared but its value is never read.
+1	src/engine/building.ts	TS6196	'PlannerConfig' is declared but never used.
+2	src/engine/buildingGeometry.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/engine/buildingGeometry.ts	TS2345	Argument of type 'Position | undefined' is not assignable to parameter of type 'number[]'.
+1	src/engine/buildingGeometry.ts	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'number[][]'.
+1	src/engine/buildingGeometry.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+2	src/engine/buildingGeometry.ts	TS2375	Type '{ locked: { position?: boolean; rotation?: boolean; dimensions?: boolean; } | undefined; id: string; type: BuildingType; anchor: { x: number; y: number; }; ... 9 more ...; unitMix?: UnitMixEntry[]; }' is not assignable to type 'BuildingSpec' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/engine/buildingGeometry.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/buildingGeometry.ts	TS6133	'difference' is declared but its value is never read.
+1	src/engine/buildingGeometry.ts	TS6196	'SiteState' is declared but never used.
+3	src/engine/edgePlacement.frontage.test.ts	TS2532	Object is possibly 'undefined'.
+4	src/engine/edgePlacement.ts	TS18048	'a' is possibly 'undefined'.
+4	src/engine/edgePlacement.ts	TS18048	'b' is possibly 'undefined'.
+2	src/engine/edgePlacement.ts	TS2322	Type 'Position | undefined' is not assignable to type 'number[]'.
+2	src/engine/edgePlacement.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+23	src/engine/edgePlacement.ts	TS2532	Object is possibly 'undefined'.
+4	src/engine/feasibility.ts	TS2532	Object is possibly 'undefined'.
+8	src/engine/geometry.ts	TS18048	'coords' is possibly 'undefined'.
+4	src/engine/geometry.ts	TS18048	'p1' is possibly 'undefined'.
+2	src/engine/geometry.ts	TS18048	'p2' is possibly 'undefined'.
+2	src/engine/geometry.ts	TS18048	'p3' is possibly 'undefined'.
+3	src/engine/geometry.ts	TS18048	'ring' is possibly 'undefined'.
+3	src/engine/geometry.ts	TS18048	'x' is possibly 'undefined'.
+1	src/engine/geometry.ts	TS18048	'xx' is possibly 'undefined'.
+5	src/engine/geometry.ts	TS18048	'y' is possibly 'undefined'.
+1	src/engine/geometry.ts	TS18048	'yy' is possibly 'undefined'.
+1	src/engine/geometry.ts	TS2322	Type 'Polygon | undefined' is not assignable to type 'Polygon | MultiPolygon'.
+1	src/engine/geometry.ts	TS2322	Type 'Position[] | undefined' is not assignable to type 'Position[]'.
+18	src/engine/geometry.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/engine/geometry.ts	TS2322	Type '{ x: number | undefined; y: number | undefined; id: string; }[]' is not assignable to type 'Vertex[]'.
+1	src/engine/geometry.ts	TS2339	Property 'geometry' does not exist on type 'Element'.
+2	src/engine/geometry.ts	TS2345	Argument of type 'PcGeom | undefined' is not assignable to parameter of type 'PcGeom'.
+3	src/engine/geometry.ts	TS2345	Argument of type 'Polygon | undefined' is not assignable to parameter of type 'Polygon'.
+2	src/engine/geometry.ts	TS2345	Argument of type 'Position | undefined' is not assignable to parameter of type 'number[]'.
+8	src/engine/geometry.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/engine/geometry.ts	TS2345	Argument of type '{ px: number; py: number; dx: number; dy: number; } | undefined' is not assignable to parameter of type '{ px: number; py: number; dx: number; dy: number; }'.
+1	src/engine/geometry.ts	TS2488	Type 'Position | undefined' must have a '[Symbol.iterator]()' method that returns an iterator.
+134	src/engine/geometry.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/geometry.ts	TS6196	'Point' is declared but never used.
+1	src/engine/geometry/normalize.ts	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'Position[]'.
+3	src/engine/metrics/parcelMetrics.ts	TS18048	'ring' is possibly 'undefined'.
+1	src/engine/model.ts	TS2375	Type '{ id: string; type: BuildingType; anchor: { x: number; y: number; }; rotationRad: number; widthM: number; depthM: number; floors: number; wingWidth: number | undefined; wingDepth: number | undefined; courtyardWidth: number | undefined; courtyardDepth: number | undefined; podiumFloors: number | undefined; locked: { ....' is not assignable to type 'BuildingSpec' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/engine/optimizer.test.ts	TS2375	Type '{ targetFAR: number; targetCoveragePct: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle: number; }; buildingTypology: string; numBuildings: undefined; }' is not assignable to type '{ targetFAR: number; targetCoveragePct?: number; padElevationFt?: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle?: number; }; buildingTypology: string; numBuildings?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/engine/optimizer.test.ts	TS2379	Argument of type '{ envelope: Polygon; zoning: { frontSetbackFt: number; sideSetbackFt: number; rearSetbackFt: number; maxFar?: number; maxCoveragePct?: number; minParkingRatio?: number; maxHeightFt?: number; maxDensityDuPerAcre?: number; maxImperviousPct?: number; minOpenSpacePct?: number; }; designParams: { ...; }; maxIterations: n...' is not assignable to parameter of type 'OptimizeInput' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/engine/optimizer.test.ts	TS2532	Object is possibly 'undefined'.
+7	src/engine/optimizer.ts	TS18048	'ring' is possibly 'undefined'.
+2	src/engine/optimizer.ts	TS18048	'verts' is possibly 'undefined'.
+1	src/engine/optimizer.ts	TS2322	Type 'Position | undefined' is not assignable to type 'number[]'.
+2	src/engine/optimizer.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/engine/optimizer.ts	TS2322	Type '{ anchor: { x: number; y: number; }; locked: { position?: boolean; rotation?: boolean; dimensions?: boolean; } | undefined; id: string; type: BuildingType; rotationRad: number; widthM: number; ... 7 more ...; unitMix?: UnitMixEntry[]; }[]' is not assignable to type 'BuildingSpec[]'.
+5	src/engine/optimizer.ts	TS2345	Argument of type 'BuildingSpec | undefined' is not assignable to parameter of type 'BuildingSpec'.
+1	src/engine/optimizer.ts	TS2345	Argument of type 'Position | undefined' is not assignable to parameter of type 'number[]'.
+1	src/engine/optimizer.ts	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'number[][]'.
+1	src/engine/optimizer.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/engine/optimizer.ts	TS2375	Type '{ areaSqFt: number; floors: number; unitMix: UnitMixEntry[] | undefined; }' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/engine/optimizer.ts	TS2375	Type '{ bestElements: Element[]; bestMetrics: { totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; stallsProvided?: number; ... 8 more ...; warnings: string[]; }; ... 6 more ...; contract: { ...; } | undefined; }' is not assignable to type 'OptimizeResult' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/engine/optimizer.ts	TS2375	Type '{ bestElements: never[]; bestMetrics: { totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; stallsProvided?: number; stallsRequired?: number; ... 7 more ...; warnings: string[]; }; ... 6 more ...; contract: { ...; } | undefined; }' is not assignable to type 'OptimizeResult' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+4	src/engine/optimizer.ts	TS2379	Argument of type '{ maxFar: number | undefined; maxCoveragePct: number | undefined; parkingRatio: number; }' is not assignable to parameter of type '{ maxFar?: number; maxCoveragePct?: number; parkingRatio?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+10	src/engine/optimizer.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/optimizer.ts	TS2769	No overload matches this call.
+1	src/engine/optimizer.ts	TS6133	'buildings' is declared but its value is never read.
+1	src/engine/optimizer.ts	TS6133	'feasibility' is declared but its value is never read.
+1	src/engine/optimizer.ts	TS6133	'mercatorCorrectionFactor' is declared but its value is never read.
+1	src/engine/optimizer.ts	TS6133	'totalUnitsFromMix' is declared but its value is never read.
+1	src/engine/optimizer.ts	TS6196	'PlanState' is declared but never used.
+1	src/engine/parking.ts	TS2322	Type '{ stalls: ParkingStall[]; features: Element[]; metrics: ParkingMetrics; }' is not assignable to type '{ stalls: never[]; features: never[]; metrics: ParkingMetrics; }'.
+1	src/engine/parking.ts	TS2345	Argument of type 'ParkingStall | undefined' is not assignable to parameter of type 'ParkingStall'.
+1	src/engine/parking.ts	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'number[][]'.
+1	src/engine/parking.ts	TS6133	'area' is declared but its value is never read.
+1	src/engine/parking.ts	TS6196	'PlannerConfig' is declared but never used.
+2	src/engine/parkingBaySolver.ts	TS18048	'bestEnd' is possibly 'undefined'.
+2	src/engine/parkingBaySolver.ts	TS18048	'bestStart' is possibly 'undefined'.
+13	src/engine/parkingBaySolver.ts	TS18048	'ring' is possibly 'undefined'.
+2	src/engine/parkingBaySolver.ts	TS2322	Type 'Position | undefined' is not assignable to type 'number[]'.
+1	src/engine/parkingBaySolver.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/engine/parkingBaySolver.ts	TS2375	Type '{ bays: Polygon[]; aisles: Polygon[]; stallsAchieved: number; chosenAngleDeg: number; baysWithStalls: ParkingBayWithStalls[] | undefined; circulationPolygons: Polygon[]; accessPoint: [...]; isFullyConnected: boolean; circulationAreaSqM: number; }' is not assignable to type 'ParkingBaySolution' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+27	src/engine/parkingBaySolver.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/parkingBaySolver.ts	TS6133	'allAislesAndBays' is declared but its value is never read.
+1	src/engine/parkingBaySolver.ts	TS6133	'normalizeToPolygon' is declared but its value is never read.
+1	src/engine/planner.ts	TS2322	Type 'Polygon | undefined' is not assignable to type 'Polygon'.
+2	src/engine/planner.ts	TS2345	Argument of type 'Polygon | MultiPolygon' is not assignable to parameter of type 'Polygon'.
+1	src/engine/planner.ts	TS2345	Argument of type 'Polygon | undefined' is not assignable to parameter of type 'Polygon'.
+1	src/engine/planner.ts	TS2345	Argument of type 'import("src/engine/types").Element[]' is not assignable to parameter of type 'Element[]'.
+1	src/engine/planner.ts	TS6133	'config' is declared but its value is never read.
+1	src/engine/planner.ts	TS6133	'maxX' is declared but its value is never read.
+1	src/engine/planner.ts	TS6133	'maxY' is declared but its value is never read.
+1	src/engine/planner.ts	TS6133	'minX' is declared but its value is never read.
+1	src/engine/planner.ts	TS6133	'minY' is declared but its value is never read.
+1	src/engine/planner.ts	TS6133	'normalizeToPolygon' is declared but its value is never read.
+1	src/engine/planner.ts	TS6196	'Envelope' is declared but never used.
+1	src/engine/seedToElements.test.ts	TS2375	Type '{ envelope_retention_pct: number; structure_id?: string | number | null; geom_2274?: Geom2274; footprint_sqft?: number | null; is_single_polygon?: boolean | null; }' is not assignable to type 'SeedStructure' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+3	src/engine/seedToElements.test.ts	TS2532	Object is possibly 'undefined'.
+2	src/engine/seedToElements.ts	TS18048	'ax' is possibly 'undefined'.
+2	src/engine/seedToElements.ts	TS18048	'ay' is possibly 'undefined'.
+2	src/engine/seedToElements.ts	TS18048	'bx' is possibly 'undefined'.
+2	src/engine/seedToElements.ts	TS18048	'by' is possibly 'undefined'.
+5	src/engine/seedToElements.ts	TS18048	'ex' is possibly 'undefined'.
+5	src/engine/seedToElements.ts	TS18048	'ey' is possibly 'undefined'.
+1	src/engine/seedToElements.ts	TS2304	Cannot find name 'SeedLeg'.
+1	src/engine/seedToElements.ts	TS2322	Type '{ type: string; coordinates: unknown; }' is not assignable to type 'Polygon'.
+1	src/engine/seedToElements.ts	TS2345	Argument of type 'Polygon | undefined' is not assignable to parameter of type '{ type: string; coordinates: unknown; }'.
+2	src/engine/seedToElements.ts	TS2532	Object is possibly 'undefined'.
+8	src/engine/setbacks.ts	TS18048	'a' is possibly 'undefined'.
+4	src/engine/setbacks.ts	TS18048	'b' is possibly 'undefined'.
+9	src/engine/setbacks.ts	TS18048	'e' is possibly 'undefined'.
+1	src/engine/setbacks.ts	TS18048	'edgeClass' is possibly 'undefined'.
+3	src/engine/setbacks.ts	TS18048	'front' is possibly 'undefined'.
+1	src/engine/setbacks.ts	TS2322	Type '({ distance: number; name: string | undefined; } | null)[]' is not assignable to type '(RoadHit | null)[]'.
+1	src/engine/setbacks.ts	TS2322	Type 'Polygon | undefined' is not assignable to type 'Polygon | null'.
+2	src/engine/setbacks.ts	TS2322	Type 'Position | undefined' is not assignable to type 'number[]'.
+4	src/engine/setbacks.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/engine/setbacks.ts	TS2345	Argument of type 'OffsetLine | undefined' is not assignable to parameter of type '{ px: number; py: number; dx: number; dy: number; }'.
+2	src/engine/setbacks.ts	TS2345	Argument of type 'Polygon | undefined' is not assignable to parameter of type 'Polygon'.
+1	src/engine/setbacks.ts	TS2345	Argument of type 'Position | undefined' is not assignable to parameter of type 'number[]'.
+1	src/engine/setbacks.ts	TS2345	Argument of type 'number[] | undefined' is not assignable to parameter of type 'number[]'.
+1	src/engine/setbacks.ts	TS2379	Argument of type '{ edge: [number, number][]; type: EdgeType; roadName: string | undefined; distanceToRoad: number; length: number; index: number; }' is not assignable to parameter of type 'EdgeClassification' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+51	src/engine/setbacks.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/types.ts	TS6196	'Feature' is declared but never used.
+1	src/engine/types.ts	TS6196	'Point' is declared but never used.
+3	src/engine/validatePlan.test.ts	TS2532	Object is possibly 'undefined'.
+5	src/engine/validatePlan.ts	TS18048	'a' is possibly 'undefined'.
+5	src/engine/validatePlan.ts	TS18048	'b' is possibly 'undefined'.
+2	src/engine/validatePlan.ts	TS18048	'o' is possibly 'undefined'.
+2	src/engine/validatePlan.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+4	src/engine/validatePlan.ts	TS2345	Argument of type 'Ring | undefined' is not assignable to parameter of type 'Ring'.
+1	src/engine/validatePlan.ts	TS2345	Argument of type '{ box: [number, number, number, number]; el: Element; rings: Ring[]; } | undefined' is not assignable to parameter of type '{ el: Element; rings: Ring[]; }'.
+1	src/engine/validatePlan.ts	TS2488	Type 'number[] | undefined' must have a '[Symbol.iterator]()' method that returns an iterator.
+14	src/engine/validatePlan.ts	TS2532	Object is possibly 'undefined'.
+1	src/engine/variations.ts	TS2322	Type 'string | undefined' is not assignable to type 'string'.
+1	src/export/exportManager.ts	TS2305	Module '"../types/parcel"' has no exported member 'Element'.
+1	src/export/exportManager.ts	TS2783	'name' is specified more than once, so this usage will be overwritten.
+1	src/export/exportManager.ts	TS7006	Parameter 'vertex' implicitly has an 'any' type.
+2	src/features/site-plan/SiteWorkspace.test.tsx	TS2352	Conversion of type '{ id: string; parcel_id: string; name: string; elements: Element[]; metrics: null; investment: null; violations: never[]; config: { homePlanner: { version: 1; assignments: never[]; shown: string; ... 6 more ...; lineage: null; }; }; }' to type 'SavedSitePlan' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/SiteWorkspace.test.tsx	TS2352	Conversion of type '{ id: string; parcel_id: string; name: string; elements: Element[]; metrics: null; investment: null; violations: never[]; config: { homePlanner: { version: 1; assignments: { designId: string; lock: boolean; ... 5 more ...; lotAreaSf: number; }[]; ... 7 more ...; lineage: null; }; }; }' to type 'SavedSitePlan' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+2	src/features/site-plan/SiteWorkspace.test.tsx	TS2698	Spread types may only be created from object types.
+3	src/features/site-plan/SiteWorkspace.tsx	TS18047	'comp' is possibly 'null'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2322	Type '"error" | "loading" | "done" | "idle" | null' is not assignable to type '"error" | "loading" | "done" | null | undefined'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2322	Type '{ x: number | undefined; y: number | undefined; }' is not assignable to type '{ x: number; y: number; }'.
+4	src/features/site-plan/SiteWorkspace.tsx	TS2339	Property 'id' does not exist on type 'SelectedParcel'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2339	Property 'id' does not exist on type 'never'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2339	Property 'ogc_fid' does not exist on type 'never'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2339	Property 'sqft' does not exist on type 'never'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2339	Property 'zoning_base' does not exist on type 'PlannerContext'.
+2	src/features/site-plan/SiteWorkspace.tsx	TS2345	Argument of type 'Polygon | undefined' is not assignable to parameter of type 'Polygon'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'number[][]'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2345	Argument of type '{ ft: number | null | undefined; stories: number | null; }' is not assignable to parameter of type 'HeightLimit'.
+2	src/features/site-plan/SiteWorkspace.tsx	TS2353	Object literal may only specify known properties, and 'line' does not exist in type '{ fid: number; fb: { own_ids?: string[]; own_pattern?: string; pinned?: boolean; guidance_ids?: string[]; guidance?: "lost" | "won"; own?: "applied" | "failed"; units?: { notes?: number; lessons?: number; }; fails?: { ...; }; } | null | undefined; } | ((prevState: { ...; } | null) => { ...; } | null)'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ address: string; saved: boolean | null; onBack: (() => void) | undefined; onClose: (() => void) | undefined; onGenerateOm: () => void; buildStamp: string; }' is not assignable to type '{ address: string; saved: boolean | null; onBack?: () => void; onClose?: () => void; onGenerateOm: () => void; buildStamp?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ buildability: ParcelBuildability; onSwitchToTownhomes: () => void; onDrawSfSeed: (() => Promise<void>) | undefined; }' is not assignable to type '{ buildability: ParcelBuildability; onSwitchToTownhomes?: () => void; onDrawSfSeed?: () => void; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ context: DesignContext | null; precedent: PrecedentPriors | undefined; pricing: Record<string, unknown> | undefined; contextSummary: string | null; ... 7 more ...; blockedMessage: string | null; }' is not assignable to type 'ContextPanelProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ grossSf: number | null | undefined; savedPlanId: string | undefined; focusHomeId?: string; focusHomeToken?: number; still: RenderStill | null; stillStyle: ArchStyle; ... 20 more ...; previewOnly: boolean; }' is not assignable to type 'Massing3DProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ parcel: SelectedParcel; config: PlannerConfig; onConfigChange: (updates: Partial<PlannerConfig>) => void; status: EnvelopeStatus; ... 26 more ...; currentInvestment: null; }' is not assignable to type 'ParametersPanelProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2375	Type '{ sheet: SheetTitleBlock | null; scene: DrawingScene | null; initialSelectedIds: string[]; focusRequest: { ids: string[]; token: number; } | null; onSelectionChange: ((ids: string[]) => void) | undefined; ... 26 more ...; cameraView: { ...; } | null; }' is not assignable to type 'EnterpriseSitePlannerProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ anchorX: number; anchorY: number; rotationRad: number; widthM: number; depthM: number; floors: number | undefined; }' is not assignable to parameter of type '{ anchorX?: number; anchorY?: number; rotationRad?: number; widthM?: number; depthM?: number; floors?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ generatorVersion: string | null | undefined; parkingStrategy: string | undefined; patternKey: string; units: number | undefined; stories: number | null | undefined; residentialLevels: number | null; podiumLevels: number | null; }' is not assignable to parameter of type '{ generatorVersion?: string | null; parkingStrategy?: string | null; patternKey?: string | null; units?: number | null; stories?: number | null; residentialLevels?: number | null; podiumLevels?: number | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ seed: number; pins: MfPin[] | undefined; parentId: string | null | undefined; persist: boolean | undefined; typology: string | undefined; }' is not assignable to parameter of type 'MfGenerateOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ seed: number; pins: MfPin[] | undefined; parentId: string | null | undefined; persist: boolean | undefined; }' is not assignable to parameter of type 'Omit<MfGenerateOptions, "typology">' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ seed: number; pins: MfPin[] | undefined; parentId: string | null | undefined; persist: false; }' is not assignable to parameter of type 'MfGenerateOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/SiteWorkspace.tsx	TS2379	Argument of type '{ seedViewOn: boolean; homeStudyOn: boolean; apartmentOnSheet: boolean; apartment: { units: number | null; stallsDrawn: number | null; stallsStructured: number | null; parkingInventoryIncomplete: boolean; ... 12 more ...; contextUnverified: boolean; } | null; ... 8 more ...; revision: string | null; }' is not assignable to parameter of type 'ResolveExhibitProductInput' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+6	src/features/site-plan/SiteWorkspace.tsx	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/SiteWorkspace.tsx	TS6133	'EdgeClassification' is declared but its value is never read.
+1	src/features/site-plan/SiteWorkspace.tsx	TS6133	'normalizedGeometry' is declared but its value is never read.
+1	src/features/site-plan/api/designContext.ts	TS2375	Type '{ front: ContextValue | undefined; side: ContextValue | undefined; rear: ContextValue | undefined; }' is not assignable to type '{ front?: ContextValue; side?: ContextValue; rear?: ContextValue; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/designContext.ts	TS2375	Type '{ law: string | undefined; heightAtSetbackFt: number | undefined; slopeHorizontal: number | undefined; slopeVertical: number | undefined; source: string | undefined; }' is not assignable to type '{ law?: string; heightAtSetbackFt?: number; slopeHorizontal?: number; slopeVertical?: number; source?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/designContext.ts	TS2375	Type '{ ratio: number | undefined; basis: string; stallWidthFt: number | undefined; stallDepthFt: number | undefined; aisleWidthFt: number | undefined; }' is not assignable to type 'ContextParking' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/designContext.ts	TS2375	Type '{ zoningBase: string; zoningSubtype: string; regime: string; typology: string; confidence: Confidence | undefined; setbackFrontFt: ContextValue | undefined; ... 14 more ...; raw: Record<...>; }' is not assignable to type 'DesignContext' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/entryAnchor.test.ts	TS2379	Argument of type '{ driveRings3857: number[][][]; frontageLines3857: number[][][]; entry2274: undefined; }' is not assignable to parameter of type '{ entry2274?: Point | null; driveGeom2274?: Polygon | null; frontage2274?: (LineString | null | undefined)[] | null; frontageLines3857?: number[][][] | null; driveRings3857?: number[][][] | null; reanchorFt?: number; nearFrontageFt?: number; spurMinGapFt?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/exhibitSchedule.ts	TS2322	Type '{ product: "townhome"; guestStalls: number | null; guestTarget: number | null; guestGraded: boolean; contextUnverified: boolean | undefined; revision: string | null; }' is not assignable to type 'ExhibitProduct'.
+1	src/features/site-plan/api/exhibitSchedule.ts	TS2379	Argument of type '{ guestStalls: number | null | undefined; guestTarget: number | null | undefined; guestGraded: boolean | null | undefined; contextUnverified: boolean | undefined; }' is not assignable to parameter of type 'ExhibitScheduleInput' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/garageDeckZones.test.ts	TS2352	Conversion of type '{ id: string; type: "parking"; geometry: { type: "Polygon"; coordinates: number[][][]; }; properties: { structured: boolean; operable: boolean; levels: number; garageDeckZones: unknown[]; garageRamps: unknown[] | undefined; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+6	src/features/site-plan/api/generateMfPlan.test.ts	TS18048	'b' is possibly 'undefined'.
+1	src/features/site-plan/api/generateMfPlan.test.ts	TS2322	Type '{ proof_basis: string; constraint_proven: true; }' is not assignable to type 'string | number | null'.
+1	src/features/site-plan/api/generateMfPlan.test.ts	TS2322	Type '{ surface_gsf: null; surface_error: string; tuck_under_gsf: number; chosen: string; basis: string; }' is not assignable to type 'string | number | null'.
+10	src/features/site-plan/api/generateMfPlan.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/features/site-plan/api/generateMfPlan.test.ts	TS2352	Conversion of type '{ buildings: never; parking: undefined; metrics: never; parcel_ogc_fid?: number; typology?: string; seed?: number; context_id?: string; generator_version?: string; score_total?: number; persisted?: boolean; ... 8 more ...; generation?: string; }' to type 'SeedFamilyResponse' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/api/generateMfPlan.test.ts	TS2352	Conversion of type '{ type: string; count: number; avgSqft: number; }[] | undefined' to type '{ type: string; avgSqft: number; rentPerMonth: number; }[]' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+14	src/features/site-plan/api/generateMfPlan.test.ts	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/api/generateMfPlan.ts	TS18048	'b' is possibly 'undefined'.
+5	src/features/site-plan/api/generateMfPlan.ts	TS18048	'ex' is possibly 'undefined'.
+5	src/features/site-plan/api/generateMfPlan.ts	TS18048	'ey' is possibly 'undefined'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS18048	'x' is possibly 'undefined'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS18048	'y' is possibly 'undefined'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2322	Type '{ units: number | undefined; pct?: number | null; type?: string | null; }[]' is not assignable to type '{ pct?: number | null; type?: string | null; units?: number | null; }[]'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2345	Argument of type 'Position[] | undefined' is not assignable to parameter of type 'Position[]'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2352	Conversion of type '{ violations: never[]; zoningCompliant: true; optimizationStatus: string | undefined; optimizationProof: Record<string, unknown> | undefined; parkingRegime: string | undefined; ... 13 more ...; stallsReported: number | null; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2375	Type '{ apron?: true; stalls: number | undefined; parkingSpaces: number | undefined; color: string; }' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2375	Type '{ label?: string; atGrade?: true; role?: string; areaSqFt: number | undefined; color: string; }' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/generateMfPlan.ts	TS2375	Type '{ use: string; color: string; pinned: boolean; pinIndex: number | undefined; th: { units: number; unitWFt: number | null; unitDFt: number | null; }; unitMix: { type: "townhome"; count: number; avgSqft: number; rentPerMonth: number; parkingRatio: number; }[]; areaSqFt: number | undefined; floors: number; stories: num...' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+4	src/features/site-plan/api/generateMfPlan.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/generateMfPlan.ts	TS6133	'mNum' is declared but its value is never read.
+3	src/features/site-plan/api/generateSfPlan.test.ts	TS18048	'bldg' is possibly 'undefined'.
+3	src/features/site-plan/api/generateSfPlan.test.ts	TS18048	'lot' is possibly 'undefined'.
+3	src/features/site-plan/api/generateSfPlan.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/generateSfPlan.ts	TS2375	Type '{ areaSqFt: number | undefined; color: string; }' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/generateSfPlan.ts	TS2375	Type '{ areaSqFt: number | undefined; floors: number; use: string; color: string; }' is not assignable to type '{ [key: string]: any; areaSqFt?: number; units?: number; parkingSpaces?: number; heightFt?: number; stories?: number; use?: string; color?: string; rotation?: number; unitMix?: { type: string; count: number; avgSqft: number; }[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/generateSfPlan.ts	TS2375	Type '{ lots: number; targetLotSqft: number | undefined; targetFootprintSqft: number | undefined; targetSource: string | undefined; confidence: string | undefined; flags: string[]; }' is not assignable to type 'SfPlanSummary' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/generateSubdivision.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/layoutCompare.test.ts	TS2379	Argument of type '{ parking: string | null | undefined; floorArea: string | null | undefined; key: "multifamily" | "neighborhood"; label: string; homes: number | null; shown: boolean; supportedLand?: string | null; guestSupply?: number | null; guestTarget?: number | null; guestBasis?: "engine-target" | "engine-graded" | null; }' is not assignable to parameter of type 'LayoutOption' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/mfAccess.test.ts	TS2531	Object is possibly 'null'.
+1	src/features/site-plan/api/mfAccess.test.ts	TS6133	'south' is declared but its value is never read.
+1	src/features/site-plan/api/mfAccess.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/features/site-plan/api/mfAccess.ts	TS2345	Argument of type 'number[] | undefined' is not assignable to parameter of type 'number[]'.
+12	src/features/site-plan/api/mfAccess.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/neighbors.ts	TS2322	Type '({ line: LineString; name: string | null | undefined; highway: string | null | undefined; } | null)[]' is not assignable to type 'NeighborRoad[]'.
+1	src/features/site-plan/api/neighbors.ts	TS2677	A type predicate's type must be assignable to its parameter's type.
+4	src/features/site-plan/api/parcelTopo.test.ts	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/api/parcelTopo.ts	TS18048	'a' is possibly 'undefined'.
+2	src/features/site-plan/api/parcelTopo.ts	TS18048	'b' is possibly 'undefined'.
+9	src/features/site-plan/api/parcelTopo.ts	TS18048	'seg' is possibly 'undefined'.
+2	src/features/site-plan/api/parcelTopo.ts	TS2322	Type 'Position | undefined' is not assignable to type 'Position'.
+12	src/features/site-plan/api/parcelTopo.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/parkingFacility.ts	TS2375	Type '{ stallsReachable: undefined; totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; stallsProvided?: number; stallsRequired?: number; ... 30 more ...; capturePct?: number; }' is not assignable to type 'SiteMetrics' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/plannerContext.test.ts	TS2352	Conversion of type '{ solver_brief: { unit_program: { corridor_clear_ft: number; implied_bar_depth_ft: number; units: { type: string; gsf: number; width_ft: number; depth_ft: number; bedrooms: number; parking_ratio: number; default_mix_pct: number; }[]; }; }; ... 8 more ...; rezone?: { district: string; from_district?: string | null; s...' to type 'PlannerContextResponse' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/api/plannerContext.ts	TS2375	Type '{ ratio: number | undefined; basis: string | undefined; stallWidthFt: number | undefined; stallDepthFt: number | undefined; aisleWidthFt: number | undefined; }' is not assignable to type 'ContextParking' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/api/plannerContext.ts	TS2375	Type '{ storiesP50: number | null; storiesP75: number | null; footprintP75SqFt: number | null; footprintP90SqFt: number | null; depthP50Ft: number | null; lengthP75Ft: number | null; ... 5 more ...; precedentParcelIds: number[] | undefined; }' is not assignable to type '{ storiesP50?: number | null; storiesP75?: number | null; footprintP75SqFt?: number | null; footprintP90SqFt?: number | null; depthP50Ft?: number | null; lengthP75Ft?: number | null; ... 5 more ...; precedentParcelIds?: number[]; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/features/site-plan/api/sfV1Plan.ts	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/api/sheetAnnotations.test.ts	TS2532	Object is possibly 'undefined'.
+8	src/features/site-plan/api/sheetAnnotations.ts	TS18048	'a' is possibly 'undefined'.
+6	src/features/site-plan/api/sheetAnnotations.ts	TS18048	'b' is possibly 'undefined'.
+10	src/features/site-plan/api/sheetAnnotations.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/features/site-plan/api/sheetAnnotations.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+42	src/features/site-plan/api/sheetAnnotations.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/api/stallTakeoff.test.ts	TS2352	Conversion of type '({ id: string; properties: { structured: boolean; }; type: "parking"; name: "Parking"; geometry: { readonly type: "Polygon"; readonly coordinates: readonly [number[][]]; }; metadata: { readonly source: "generated"; readonly createdAt: ""; readonly updatedAt: ""; }; } | { ...; } | { ...; } | { ...; })[]' to type 'Element[]' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2345	Argument of type '{ departures: { id: string; door: Pt; outside: Pt; }[]; parcel: ScenePolygons; frontage: Pt[]; obstacles: Pt[][][]; buildingId: string; ground: { source: string | undefined; grading: null; padsFt: Map<...>; at: ([x, y]: [number, number]) => { ...; } | null; }; }' is not assignable to parameter of type 'SiteDischargeInput'.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2345	Argument of type '{ obstacles: Pt[][][]; crossingPavement: Pt[][][]; parcel: ScenePolygons; frontage: Pt[]; departures: { id: string; door: Pt; outside: Pt; }[]; buildingId: string; ground: { source: string | undefined; grading: null; padsFt: Map<...>; at: ([x, y]: [number, number]) => { ...; } | null; }; }' is not assignable to parameter of type 'SiteDischargeInput'.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2345	Argument of type '{ obstacles: Pt[][][]; drives: Pt[][][]; walks: { id: string; path: Pt[]; allowCrossing: boolean; }[]; parcel: ScenePolygons; frontage: Pt[]; departures: { id: string; door: Pt; outside: Pt; }[]; buildingId: string; ground: { ...; }; }' is not assignable to parameter of type 'Input'.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2345	Argument of type '{ obstacles: Pt[][][]; parcel: ScenePolygons; frontage: Pt[]; departures: { id: string; door: Pt; outside: Pt; }[]; buildingId: string; ground: { source: string | undefined; grading: null; padsFt: Map<...>; at: ([x, y]: [number, number]) => { ...; } | null; }; }' is not assignable to parameter of type 'SiteDischargeInput'.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2345	Argument of type '{ parcel: ScenePolygons; frontage: Pt[]; obstacles: Pt[][][]; departures: { id: string; door: Pt; outside: Pt; }[]; buildingId: string; ground: { source: string | undefined; grading: null; padsFt: Map<...>; at: ([x, y]: [number, number]) => { ...; } | null; }; }' is not assignable to parameter of type 'SiteDischargeInput'.
+1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2352	Conversion of type '{ basis: string; method: string; primary: { addressed: boolean; geom_2274: { crs: { type: string; properties: { name: string; }; }; type: string; coordinates: number[][]; }; length_ft: number; bearing_deg: number; street_name: string; street_class: string; midpoint_2274: number[]; run_length_ft: number; }; ... 9 mor...' to type 'ParcelFrontage' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/code/apartmentEgressGeometry.ts	TS2339	Property 'at' does not exist on type 'readonly Pt[]'.
+1	src/features/site-plan/code/egressNetwork.ts	TS2339	Property 'at' does not exist on type 'readonly RoutePoint[]'.
+1	src/features/site-plan/finance/returnsLandBasis.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/housing/apply.ts	TS2379	Argument of type '{ designId: string; houseId: string; elements: Element[]; setbacks: { front: number; side: number; rear: number; } | undefined; schemeKey: string | undefined; }' is not assignable to parameter of type '{ designId: string; houseId: string; elements: Element[]; setbacks?: { front: number; side: number; rear: number; }; schemeKey?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+4	src/features/site-plan/housing/architecture.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+4	src/features/site-plan/housing/architecture.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+10	src/features/site-plan/housing/architecture.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/housing/belmontReferenceFront.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number | bigint'.
+1	src/features/site-plan/housing/catalogCompletion.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/housing/catalogue.ts	TS2379	Argument of type '{ rezoneLabeled: boolean | undefined; }' is not assignable to parameter of type '{ rezoneLabeled?: boolean; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/features/site-plan/housing/diagnosis.test.ts	TS2550	Property 'at' does not exist on type 'string[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/housing/dogwoodCoordinatedFloorPlan.ts	TS2322	Type '(StudyFloor | { openings: (StudyOpening | { readonly kind: "garage" | "entry" | "window"; readonly x1: number; readonly x2: number; readonly y: number; })[]; ... 10 more ...; accessory?: readonly { ...; }[]; })[]' is not assignable to type 'readonly [StudyFloor, StudyFloor, ...StudyFloor[]]'.
+1	src/features/site-plan/housing/homeDesignsGate.test.ts	TS2352	Conversion of type '{ properties: { house: boolean; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/housing/homeDesignsGate.test.ts	TS2352	Conversion of type '{ properties: { townhome: boolean; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/housing/homeDesignsGate.ts	TS2379	Argument of type '{ setbacks: { front: number; side: number; rear: number; } | undefined; }' is not assignable to parameter of type '{ selectedHouseId?: string | null; setbacks?: { front: number; side: number; rear: number; }; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/housing/housing.test.ts	TS2345	Argument of type '(LotFitInput | { lotKind: string; ringFt: number[][]; frontage: { a: [number, number]; b: [number, number]; } | null; setbacks: { front: number; side: number; rear: number; }; lotIndex: number; })[]' is not assignable to parameter of type 'LotFitInput[]'.
+4	src/features/site-plan/housing/placement.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/housing/portfolioFloorPlans.ts	TS2322	Type 'StudyFloor[]' is not assignable to type 'readonly [StudyFloor, StudyFloor, ...StudyFloor[]]'.
+1	src/features/site-plan/housing/streetDriveway.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/housing/theLanesRoute.test.ts	TS18048	'scene.landscape.kit' is possibly 'undefined'.
+1	src/features/site-plan/housing/theLanesRoute.test.ts	TS2352	Conversion of type '{ what: string; crs: string; source: string; layout: string[]; commonElement: { ogcFid: number; parcelNumber: string; sqft: number; outer2274: number[][]; holes: string; }; units: { index: number; address: string; ... 5 more ...; ring2274: number[][]; }[]; alley: { ...; }; masterParcel: { ...; }; }' to type 'LanesBlockData' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/housing/theLanesRoute.test.ts	TS2379	Argument of type '{ parcelRing: Position[] | undefined; treePoints: { at: Pt; radiusM: number; }[]; }' is not assignable to parameter of type '{ topo?: ParcelTopo | null; parcelRing?: number[][]; pedestrianFrontage?: number[][]; suppressIllustrativeGarageRamps?: boolean; envelopeRing?: number[][]; accessBreak?: { from: number[]; to: number[]; } | null; ... 6 more ...; reviewHomeIds?: ReadonlySet<...>; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/housing/theLanesRoute.ts	TS2352	Conversion of type '{ plan: string; source: string; sourceSha256: string; crs: string; calibration: { scale: number; rotation_deg: number; source_center_2274: number[]; reference_center_2274: number[]; fit_rmse_max_ft: number[]; held_out_rmse_max_ft: number[]; }; roads: number[][][][]; walks: { ...; }[]; trees: { ...; }[]; curbRuns: { ...' to type 'LanesCivilData' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+6	src/features/site-plan/housing/westHeiman.test.tsx	TS2379	Argument of type '{ e2PhotoFront: undefined; bPhotoFront: undefined; bFrontDetail: undefined; bStreetPhoto: undefined; lanesPhotoFacade: undefined; exteriorAsset?: PortfolioExterior; ... 38 more ...; facadeWindows?: Array<{ level: number; face: Face; at: number; width: number; sill: number; head: number; }>; }' is not assignable to parameter of type 'HomeDesign' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/OmDeckPreview.test.tsx	TS2322	Type 'OmSlide | undefined' is not assignable to type 'OmSlide'.
+1	src/features/site-plan/om/OmDeckPreview.test.tsx	TS6133	'React' is declared but its value is never read.
+2	src/features/site-plan/om/OmDeckPreview.tsx	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+6	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ model: OmDeckModel; page: number; total: number; note: string | undefined; }' is not assignable to type '{ model: OmDeckModel; page: number; total: number; note?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; planSvg: string | null | undefined; still: string | null | undefined; }' is not assignable to type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; planSvg?: string | null; still?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; planSvg: string | null | undefined; }' is not assignable to type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; planSvg?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; still: string | null | undefined; }' is not assignable to type '{ model: OmDeckModel; s: OmSlide; page: number; total: number; still?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+3	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ model: OmDeckModel; slide: OmSlide; index: number; total: number; planSvg: string | null | undefined; stillDataUrl: string | null | undefined; }' is not assignable to type '{ model: OmDeckModel; slide: OmSlide; index: number; total: number; planSvg?: string | null; stillDataUrl?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+5	src/features/site-plan/om/OmDeckPreview.tsx	TS2375	Type '{ title: string; line2: string | undefined; size: number; }' is not assignable to type '{ title: string; line2?: string; size?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/OmDeckPreview.tsx	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/om/buildOmDeck.ts	TS18048	'sources' is possibly 'undefined'.
+2	src/features/site-plan/om/buildOmDeck.ts	TS18048	'uses' is possibly 'undefined'.
+7	src/features/site-plan/om/buildOmDeck.ts	TS2322	Type '[{ type: "solid"; pt: number; color: string; }]' is not assignable to type 'BorderProps | [BorderProps, BorderProps, BorderProps, BorderProps] | undefined'.
+2	src/features/site-plan/om/buildOmDeck.ts	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+1	src/features/site-plan/om/buildOmDeck.ts	TS2353	Object literal may only specify known properties, and 'transparency' does not exist in type 'ShapeProps'.
+1	src/features/site-plan/om/buildOmDeck.ts	TS2379	Argument of type '{ planSvg: string | null | undefined; stillDataUrl: string | null | undefined; }' is not assignable to parameter of type '{ planSvg?: string | null; stillDataUrl?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/buildOmDeck.ts	TS2532	Object is possibly 'undefined'.
+3	src/features/site-plan/om/buildOmDeck.ts	TS2561	Object literal may only specify known properties, but 'paraSpacing' does not exist in type 'TextPropsOptions'. Did you mean to write 'charSpacing'?
+5	src/features/site-plan/om/deckModel.test.ts	TS18048	'title' is possibly 'undefined'.
+12	src/features/site-plan/om/deckModel.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/om/deckModel.test.ts	TS2550	Property 'at' does not exist on type 'OmSlide[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/om/deckModel.ts	TS2375	Type '{ kind: "cashflow"; title: string; subtitle: string | undefined; tables: { head: string[]; body: string[][]; }[] | undefined; rows: [string, string][] | undefined; callouts: { label: string; value: string; }[]; }' is not assignable to type 'OmSlide' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/deckModel.ts	TS2375	Type '{ kind: "program"; title: string; subtitle: string | undefined; tables: { head: string[]; body: string[][]; }[] | undefined; rows: [string, string][] | undefined; note: string; }' is not assignable to type 'OmSlide' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/deckModel.ts	TS2375	Type '{ kind: "returns"; title: string; titleLine2: string; subtitle: string; callouts: { label: string; value: string; }[]; tables: { head: string[]; body: string[][]; }[] | undefined; note: string; }' is not assignable to type 'OmSlide' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/deckModel.ts	TS2375	Type '{ kind: "sensitivity"; title: string; subtitle: string; tables: { head: string[]; body: string[][]; }[] | undefined; rows: [string, string][] | undefined; callouts: { label: string; value: string; }[]; note: string; }' is not assignable to type 'OmSlide' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/om/deckModel.ts	TS6133	'equityAskSlide' is declared but its value is never read.
+1	src/features/site-plan/om/deckModel.ts	TS6133	'waterfallSlide' is declared but its value is never read.
+4	src/features/site-plan/om/omCopy.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/render3d/BuildingStackView.test.tsx	TS2352	Conversion of type '{ basis: string; method: string; primary: { addressed: boolean; geom_2274: { crs: { type: string; properties: { name: string; }; }; type: string; coordinates: number[][]; }; length_ft: number; bearing_deg: number; street_name: string; street_class: string; midpoint_2274: number[]; run_length_ft: number; }; ... 9 mor...' to type 'ParcelFrontage' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/BuildingStackView.tsx	TS2550	Property 'at' does not exist on type '{ at: Pt; elevationFt: number; }[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/biogarden.test.ts	TS18048	'py' is possibly 'undefined'.
+1	src/features/site-plan/render3d/biogarden.test.ts	TS18048	'ty' is possibly 'undefined'.
+1	src/features/site-plan/render3d/biogarden.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/features/site-plan/render3d/biogarden.ts	TS2322	Type 'number[]' is not assignable to type 'Color'.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS2322	Type 'number[][][]' is not assignable to type 'number[][]'.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS2352	Conversion of type '{ grid: { cols: number; note: string; rows: number; origin_x: number; origin_y: number; spacing_ft: number; }; datum: string; units: string; source: string; samples: number[][]; contours: ({ index: boolean; geom_2274: { ...; }; elevation_ft: number; } | { ...; })[]; ... 11 more ...; contour_interval_ft: number; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS2352	Conversion of type '{ grid: { cols: number; note: string; rows: number; origin_x: number; origin_y: number; spacing_ft: number; }; datum: string; units: string; source: string; samples: number[][]; contours: ({ index: boolean; geom_2274: { ...; }; elevation_ft: number; } | { ...; })[]; ... 9 more ...; contour_interval_ft: number; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS2379	Argument of type '{ parcelRing: number[][] | undefined; }' is not assignable to parameter of type '{ idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null; frontageLines?: number[][][] | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS2379	Argument of type '{ topo: ParcelTopo; parcelRing: number[][] | undefined; contextRoads: never[]; }' is not assignable to parameter of type '{ topo?: ParcelTopo | null; parcelRing?: number[][]; pedestrianFrontage?: number[][]; suppressIllustrativeGarageRamps?: boolean; envelopeRing?: number[][]; accessBreak?: { from: number[]; to: number[]; } | null; ... 6 more ...; reviewHomeIds?: ReadonlySet<...>; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/curbLines.test.ts	TS6133	'x' is declared but its value is never read.
+1	src/features/site-plan/render3d/dischargeProfileStudy.test.ts	TS2550	Property 'at' does not exist on type 'Station[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/dischargeProfileStudy.ts	TS2550	Property 'at' does not exist on type 'Pt[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/dischargeProfileStudy.ts	TS2550	Property 'at' does not exist on type '{ at: Pt; s: number; }[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/frontageGrade.test.ts	TS2375	Type '{ frontage: undefined; terrain: Terrain; pads: Map<string, number>; padRings?: Map<string, Array<[number, number]>>; padList: Array<{ building: string; pad_elevation_ft: number; lowest_ground_ft: number; highest_ground_ft: number; deepest_cut_ft: number; deepest_fill_ft: number; entry_step_ft?: number; }>; ... 8 mor...' is not assignable to type 'Pick<Grade, "entries" | "frontage" | "pads" | "terrain" | "pavementHeightAt" | "padList" | "profiles" | "finishedWalks" | "frontageWalkGaps" | "walls" | "balance"> & Partial<...>' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/groundDatum.test.ts	TS2352	Conversion of type '{ grid: { cols: number; note: string; rows: number; origin_x: number; origin_y: number; spacing_ft: number; }; datum: string; units: string; source: string; samples: number[][]; contours: ({ index: boolean; geom_2274: { ...; }; elevation_ft: number; } | { ...; })[]; ... 9 more ...; contour_interval_ft: number; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/groundDatum.test.ts	TS2379	Argument of type '{ parcelRing: number[][] | undefined; }' is not assignable to parameter of type '{ idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null; frontageLines?: number[][][] | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/groundDatum.test.ts	TS2379	Argument of type '{ topo: ParcelTopo; parcelRing: number[][] | undefined; contextRoads: never[]; }' is not assignable to parameter of type '{ topo?: ParcelTopo | null; parcelRing?: number[][]; pedestrianFrontage?: number[][]; suppressIllustrativeGarageRamps?: boolean; envelopeRing?: number[][]; accessBreak?: { from: number[]; to: number[]; } | null; ... 6 more ...; reviewHomeIds?: ReadonlySet<...>; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/meharryDec08Frontage.test.ts	TS2322	Type '"idle"' is not assignable to type 'ContextApplicationState'.
+1	src/features/site-plan/render3d/meharryDec08Frontage.test.ts	TS2322	Type 'number[][][]' is not assignable to type 'number[][]'.
+1	src/features/site-plan/render3d/meharryDec08Frontage.test.ts	TS2352	Conversion of type '{ grid: { cols: number; note: string; rows: number; origin_x: number; origin_y: number; spacing_ft: number; }; datum: string; units: string; source: string; samples: number[][]; contours: ({ index: boolean; geom_2274: { ...; }; elevation_ft: number; } | { ...; })[]; ... 11 more ...; contour_interval_ft: number; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/meharryGradedDischarge.ts	TS2550	Property 'at' does not exist on type 'Pt[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+2	src/features/site-plan/render3d/meharryOption20SiteEgress.test.ts	TS2352	Conversion of type '{ parcel_ogc_fid: number; source: string; spacing_ft: number; grid: { origin_x: number; origin_y: number; rows: number; cols: number; spacing_ft: number; }; samples: number[][]; contours: never[]; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/meharryOption20SiteEgress.test.ts	TS2550	Property 'at' does not exist on type 'number[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/meharryOption20SiteEgress.test.ts	TS2550	Property 'at' does not exist on type '{ at: Pt; elevationFt: number; }[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/meharryOption20SiteEgress.test.ts	TS2739	Type '{ source: "ai-generated"; }' is missing the following properties from type '{ [key: string]: any; createdAt: string; updatedAt: string; source: "user-drawn" | "ai-generated" | "imported"; }': createdAt, updatedAt
+1	src/features/site-plan/render3d/mtViewDec08Court.test.ts	TS2352	Conversion of type '{ grid: { cols: number; note: string; rows: number; origin_x: number; origin_y: number; spacing_ft: number; }; datum: string; units: string; source: string; samples: number[][]; contours: ({ index: boolean; geom_2274: { ...; }; elevation_ft: number; } | { ...; })[]; ... 9 more ...; contour_interval_ft: number; }' to type 'ParcelTopo' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/mtViewDec08Court.test.ts	TS2379	Argument of type '{ parcelRing: number[][] | undefined; }' is not assignable to parameter of type '{ idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null; frontageLines?: number[][][] | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/mtViewDec08Court.test.ts	TS2379	Argument of type '{ topo: ParcelTopo; parcelRing: number[][] | undefined; contextRoads: never[]; }' is not assignable to parameter of type '{ topo?: ParcelTopo | null; parcelRing?: number[][]; pedestrianFrontage?: number[][]; suppressIllustrativeGarageRamps?: boolean; envelopeRing?: number[][]; accessBreak?: { from: number[]; to: number[]; } | null; ... 6 more ...; reviewHomeIds?: ReadonlySet<...>; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/render3d/parcelDischargeReplay.test.ts	TS2550	Property 'at' does not exist on type '{ door: Pt; outside: Pt; }[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/podiumCourtGrade.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+2	src/features/site-plan/render3d/siteDischargeStudy.test.ts	TS2550	Property 'at' does not exist on type 'Pt[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+2	src/features/site-plan/render3d/terrain.test.ts	TS2352	Conversion of type '{ heightAt: (_x: number, y: number) => number; outside: () => number; zeroFt: number; elevationFt: (_x: number, y: number) => number; source: string; samples: number; }' to type 'Terrain' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/terrain.test.ts	TS2352	Conversion of type '{ heightAt: (x: number, y: number) => number; outside: () => number; zeroFt: number; elevationFt: (x: number, y: number) => number; source: string; samples: number; }' to type 'Terrain' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/render3d/turfContact.ts	TS2550	Property 'at' does not exist on type 'Vector2[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/walkProfile.test.ts	TS2550	Property 'at' does not exist on type 'XY[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/walkProfile.test.ts	TS2550	Property 'at' does not exist on type 'number[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/render3d/westEndResidentRoute.test.ts	TS2352	Conversion of type '({ id: string; type: "parking"; geometry: { type: "Polygon"; coordinates: Pt[][]; }; properties: { structured: boolean; operable: boolean; levels: number; garageResidentRoutes: ResidentRouteInput[]; }; } | { ...; })[]' to type 'Element[]' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+2	src/features/site-plan/scene/scene.test.ts	TS2300	Duplicate identifier 'sectionCut'.
+2	src/features/site-plan/scene/sheetSvg.ts	TS2550	Property 'at' does not exist on type 'number[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+1	src/features/site-plan/state/useSitePlanState.ts	TS2345	Argument of type 'GeoJSONGeometry' is not assignable to parameter of type 'Polygon | MultiPolygon'.
+1	src/features/site-plan/state/useSitePlanState.ts	TS2375	Type '{ targetFAR: number; targetCoveragePct: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle: number; }; buildingTypology: string; numBuildings: undefined; }' is not assignable to type '{ targetFAR: number; targetCoveragePct?: number; padElevationFt?: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle?: number; }; buildingTypology: string; numBuildings?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/state/useSitePlanState.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/ui/BuiltHeadline.test.tsx	TS2352	Conversion of type '{ totalUnits: number; parkingStrategy: undefined; parkingRegime: string; totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; ... 30 more ...; capturePct?: number; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/BuiltHeadline.test.tsx	TS2352	Conversion of type '{ totalUnits: number; parkingStrategy: undefined; totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; stallsProvided?: number; ... 30 more ...; capturePct?: number; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/BuiltHeadline.test.tsx	TS2352	Conversion of type '{ totalUnits: undefined; totalBuiltSF: number; stallsProvided: undefined; parkingStrategy: undefined; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; openSpacePct: number; ... 30 more ...; capturePct?: number; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/BuiltHeadline.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/BuiltHeadline.tsx	TS2322	Type 'number | null | undefined' is not assignable to type 'number | null'.
+2	src/features/site-plan/ui/BuiltHeadline.tsx	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/ui/ContextLineage.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/ContextLineage.tsx	TS2379	Argument of type '{ context_id: string | null | undefined; context_version: string | null | undefined; generator_version: string | null | undefined; }' is not assignable to parameter of type '{ context_id?: string | null; context_version?: string | null; generator_version?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/ContextPanel.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/ContextPanel.tsx	TS2367	This comparison appears to be unintentional because the types '"exact_same_zoning" | "exact_any_zoning" | "compatible_same_zoning" | "compatible_any_zoning" | "zoning_only" | "all_nearby" | undefined' and '"legacy_stock"' have no overlap.
+1	src/features/site-plan/ui/ContextPanel.tsx	TS2375	Type '{ confidence: Confidence | undefined; }' is not assignable to type '{ confidence?: Confidence; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+7	src/features/site-plan/ui/ContextPanel.tsx	TS2375	Type '{ label: string; v: ContextValue | undefined; unit: string; }' is not assignable to type '{ label: string; v?: ContextValue; unit?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/ContextPanel.tsx	TS2375	Type '{ label: string; v: ContextValue | undefined; }' is not assignable to type '{ label: string; v?: ContextValue; unit?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/ContextPanel.tsx	TS2375	Type '{ precedent: PrecedentPriors; typology: string | undefined; zoningBase: string | undefined; }' is not assignable to type '{ precedent: PrecedentPriors; typology?: string | null; zoningBase?: string | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/EngineWorkingBar.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/EngineWorkingBar.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/ExportReport.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/ExportReport.tsx	TS2375	Type '{ elements: Element[]; metrics: SiteMetrics | null; plannerCtx: PlannerContextResponse | null; acres: number | undefined; }' is not assignable to type '{ elements: Element[]; metrics: SiteMetrics | null; plannerCtx: PlannerContextResponse | null; acres?: number | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/FlagsPanel.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/HbuStrip.test.tsx	TS6133	'React' is declared but its value is never read.
+3	src/features/site-plan/ui/HbuStrip.tsx	TS18048	'best' is possibly 'undefined'.
+1	src/features/site-plan/ui/KpiStrip.test.tsx	TS2352	Conversion of type '{ totalUnits: number; stallsProvided: number; stallsRequired: undefined; parkingStatus: "not_evaluated"; totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; ... 30 more ...; capturePct?: number; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/KpiStrip.test.tsx	TS2741	Property 'investment' is missing in type '{ metrics: SiteMetrics; openItems: string[]; }' but required in type '{ metrics: SiteMetrics | null; investment: InvestmentAnalysis | null; money?: MfMoney | null; proforma?: { yieldOnCost: number | null; model: string | null; landBasis?: string | null; } | null; ... 11 more ...; checks?: PlanChecks | null; }'.
+1	src/features/site-plan/ui/KpiStrip.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/LayoutChoicePanel.tsx	TS2375	Type '{ supportedLand?: string | null; parking?: string | null; floorArea?: string | null; guestSupply?: number | null; guestTarget?: number | null; guestBasis?: "engine-target" | "engine-graded" | null; key: "multifamily"; label: string; homes: number; shown: boolean; } | { ...; }' is not assignable to type 'LayoutOption' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/LayoutChoicePanel.tsx	TS2375	Type '{ supportedLand?: string | null; parking?: string | null; floorArea?: string | null; guestSupply?: number | null; guestTarget?: number | null; guestBasis?: "engine-target" | "engine-graded" | null; key: "neighborhood"; label: string; homes: number; shown: boolean; } | { ...; }' is not assignable to type 'LayoutOption' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/features/site-plan/ui/Massing3D.tsx	TS2322	Type '(d: { path: number[][]; }) => number[][]' is not assignable to type '((d: { path: number[][]; }) => number[][]) & AccessorFunction<any, PathGeometry>'.
+1	src/features/site-plan/ui/Massing3D.tsx	TS2322	Type '[number[], number[]][]' is not assignable to type 'Segment[]'.
+1	src/features/site-plan/ui/Massing3D.tsx	TS2322	Type '{ ref: never; views: OrbitView; viewState: never; onViewStateChange: ({ viewState: vs }: { viewState: unknown; }) => void; controller: true; layers: (PolygonLayer<MassingPolygon, {}> | PathLayer<...> | PathLayer<...> | ColumnLayer<...>)[] | (PolygonLayer<...> | ... 9 more ... | SolidPolygonLayer<...>)[]; ... 4 more ...' is not assignable to type 'IntrinsicAttributes & Omit<DeckProps<OrbitView>, "height" | "canvas" | "width" | "gl" | "parent" | "_customRender"> & { ...; }'.
+1	src/features/site-plan/ui/ParametersPanel.tsx	TS2322	Type 'string | null' is not assignable to type 'string | undefined'.
+1	src/features/site-plan/ui/ParametersPanel.tsx	TS2375	Type '{ numBuildings: number | undefined; targetFAR: number; targetCoveragePct?: number; padElevationFt?: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle?: number; }; buildingTypology: string; }' is not assignable to type '{ targetFAR: number; targetCoveragePct?: number; padElevationFt?: number; parking: { targetRatio: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt: number; adaPct: number; evPct: number; layoutAngle?: number; }; buildingTypology: string; numBuildings?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/ParametersPanel.tsx	TS2375	Type '{ solves: PlannerOutput[]; scores: number[] | undefined; selectedIndex: number | null; onSelect: (index: number) => void; savedPlans: SavedSitePlan[]; onLoadSavedPlan: (plan: SavedSitePlan) => void; rejected: { ...; } | null; }' is not assignable to type 'SolveTableProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/ParametersPanel.tsx	TS2375	Type '{ status: "loading" | "invalid" | "ready"; isGenerating: boolean; onGenerate: () => void; onGenerateAlternatives: () => void; onGenerateLots: (() => void) | undefined; isGeneratingLots: boolean | undefined; lotFitSummary: string | ... 1 more ... | undefined; omitPrimaryActions: boolean; invalidReason: string | null; }' is not assignable to type 'GenerateControlsProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/features/site-plan/ui/PartProgress.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/PlanBasisDisclosure.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/ResultsPanel.test.tsx	TS2741	Property 'land' is missing in type '{ kind: "for_sale"; caseName: string; total: number; noi: null; yoc: null; irr: number; profit: number; marginOnCost: number; peakEquity: number; netSales: number; residualLand: null; downsideLand: null; }' but required in type 'DetailedHeadline'.
+1	src/features/site-plan/ui/ResultsPanel.test.tsx	TS2741	Property 'land' is missing in type '{ kind: "rental"; caseName: string; total: number; noi: number; yoc: number; irr: number; profit: number; marginOnCost: null; peakEquity: number; netSales: null; residualLand: number; downsideLand: null; }' but required in type 'DetailedHeadline'.
+2	src/features/site-plan/ui/ResultsPanel.tsx	TS2339	Property 'adaStalls' does not exist on type 'SiteMetrics'.
+2	src/features/site-plan/ui/ResultsPanel.tsx	TS2339	Property 'evStalls' does not exist on type 'SiteMetrics'.
+1	src/features/site-plan/ui/RezonePanel.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/SchemesRail.test.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-plan/ui/SfV1Panel.test.tsx	TS2739	Type '{ status: string; reason: null; basis: "by_right"; floodHold: string; address: string; zoning: string; siteAcres: number; hasFlood: true; streetGrade: { maxPct: number; limitPct: number; ftOverLimit: number; }; ... 35 more ...; basisLine: string; }' is missing the following properties from type 'SfV1Summary': earthworkCy, engineGrading
+10	src/features/site-plan/ui/StreetProfile.test.tsx	TS18048	'd' is possibly 'undefined'.
+1	src/features/site-plan/ui/StreetProfile.test.tsx	TS6133	'React' is declared but its value is never read.
+2	src/features/site-plan/ui/StreetProfile.tsx	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+7	src/features/site-plan/ui/StreetProfile.tsx	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/ui/TabulationPanel.tsx	TS18048	'x' is possibly 'undefined'.
+2	src/features/site-plan/ui/TabulationPanel.tsx	TS18048	'y' is possibly 'undefined'.
+4	src/features/site-plan/ui/TabulationPanel.tsx	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/features/site-plan/ui/TabulationPanel.tsx	TS2532	Object is possibly 'undefined'.
+2	src/features/site-plan/ui/architecture/kit.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/features/site-plan/ui/architecture/kit.ts	TS2538	Type 'undefined' cannot be used as an index type.
+1	src/features/site-plan/ui/architecture/podiumGradePool.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/greenUnderPaving.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-plan/ui/massingData.test.ts	TS18048	'a' is possibly 'undefined'.
+1	src/features/site-plan/ui/massingData.test.ts	TS18048	'b' is possibly 'undefined'.
+2	src/features/site-plan/ui/massingData.test.ts	TS18048	'ring' is possibly 'undefined'.
+2	src/features/site-plan/ui/massingData.test.ts	TS2322	Type 'number[] | undefined' is not assignable to type 'Position'.
+6	src/features/site-plan/ui/massingData.test.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+2	src/features/site-plan/ui/massingData.test.ts	TS2532	Object is possibly 'undefined'.
+1	src/features/site-plan/ui/massingData.ts	TS18048	'dx' is possibly 'undefined'.
+1	src/features/site-plan/ui/massingData.ts	TS18048	'dy' is possibly 'undefined'.
+1	src/features/site-plan/ui/massingData.ts	TS2322	Type '(number | undefined)[][]' is not assignable to type 'number[][]'.
+1	src/features/site-plan/ui/massingData.ts	TS2345	Argument of type '(this: undefined, q: MassingPolygon) => MassingPolygon[] | { id: string | undefined; polygon: number[][][]; atGradeCourt?: true; building?: boolean; structured?: true; ... 12 more ...; label: string; }[]' is not assignable to parameter of type '(this: undefined, value: MassingPolygon, index: number, array: MassingPolygon[]) => MassingPolygon | readonly MassingPolygon[]'.
+1	src/features/site-plan/ui/pondApron.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+1	src/features/site-planner/components/CompliancePanel.tsx	TS6133	'Info' is declared but its value is never read.
+1	src/features/site-planner/components/CompliancePanel.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-planner/components/Grid.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-planner/components/LayoutGenerator.tsx	TS6133	'React' is declared but its value is never read.
+6	src/features/site-planner/components/MeasureOverlay.tsx	TS18048	'current' is possibly 'undefined'.
+2	src/features/site-planner/components/MeasureOverlay.tsx	TS18048	'edge.end' is possibly 'undefined'.
+2	src/features/site-planner/components/MeasureOverlay.tsx	TS18048	'edge.start' is possibly 'undefined'.
+6	src/features/site-planner/components/MeasureOverlay.tsx	TS18048	'next' is possibly 'undefined'.
+1	src/features/site-planner/components/MeasureOverlay.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-planner/components/MeasureOverlay.tsx	TS6133	'Ruler' is declared but its value is never read.
+1	src/features/site-planner/components/MeasureOverlay.tsx	TS6133	'feetToSVG' is declared but its value is never read.
+1	src/features/site-planner/components/StatusBar.tsx	TS6133	'React' is declared but its value is never read.
+1	src/features/site-planner/components/StatusBar.tsx	TS6133	'feetToSVG' is declared but its value is never read.
+1	src/features/site-planner/hooks/useMouseHandlers.ts	TS2345	Argument of type '(prev: DragState | null) => { currentX: number; currentY: number; snapTarget: { type: "grid" | "edge" | "vertex"; x: number; y: number; } | undefined; mode: "rotate" | "move" | "resize" | "vertex"; ... 5 more ...; selectedElements: string[]; } | null' is not assignable to parameter of type 'SetStateAction<DragState | null>'.
+1	src/features/site-planner/hooks/useMouseHandlers.ts	TS6133	'event' is declared but its value is never read.
+5	src/grading/gradePad.ts	TS18048	'coords' is possibly 'undefined'.
+3	src/grading/gradePad.ts	TS18048	'nearest' is possibly 'undefined'.
+4	src/grading/gradePad.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/grading/gradePad.ts	TS6133	'y' is declared but its value is never read.
+1	src/hooks/useDetailedCosts.ts	TS6133	'CostBreakdown' is declared but its value is never read.
+1	src/hooks/useDrag.ts	TS2345	Argument of type '{ isDragging: true; dragType: "element"; elementId: string; offset: { x: number; y: number; }; originalPosition: { x: number; y: number; }; originalVertices: { id: string; coords: number[][]; }[] | undefined; }' is not assignable to parameter of type 'SetStateAction<DragState>'.
+1	src/hooks/useDrag.ts	TS6133	'Element' is declared but its value is never read.
+1	src/hooks/useHBUAnalysis.ts	TS2322	Type 'HBUAlternative | undefined' is not assignable to type 'HBUAlternative | null'.
+1	src/hooks/useParcelAnalysis.ts	TS2459	Module '"../services/parcelAnalysis"' declares 'GeoJSONGeometry' locally, but it is not exported.
+1	src/hooks/useParcelAnalysis.ts	TS6133	'useEffect' is declared but its value is never read.
+7	src/hooks/useParcelDetail.ts	TS2322	Type 'number | null' is not assignable to type 'number'.
+1	src/hooks/useParcelSelection.ts	TS2339	Property 'filter' does not exist on type 'never'.
+1	src/hooks/useParcelSelection.ts	TS7006	Parameter 'p' implicitly has an 'any' type.
+2	src/hooks/useProject.ts	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+1	src/hooks/useProject.ts	TS6133	'saveProject' is declared but its value is never read.
+1	src/hooks/useRotation.ts	TS2345	Argument of type '{ isRotating: true; elementId: string; rotationCenter: { x: number; y: number; }; startAngle: number; originalCoords: number[][] | undefined; }' is not assignable to parameter of type 'SetStateAction<RotationState>'.
+1	src/hooks/useRotation.ts	TS6133	'Element' is declared but its value is never read.
+2	src/hooks/useTouchGestures.ts	TS18048	'current' is possibly 'undefined'.
+2	src/hooks/useTouchGestures.ts	TS18048	'start' is possibly 'undefined'.
+1	src/hooks/useTouchGestures.ts	TS2322	Type 'TouchPoint | undefined' is not assignable to type 'TouchPoint'.
+5	src/hooks/useTouchGestures.ts	TS2345	Argument of type 'TouchPoint | undefined' is not assignable to parameter of type 'TouchPoint'.
+1	src/hooks/useTouchGestures.ts	TS2345	Argument of type '{ type: "double-tap"; startPoint: TouchPoint | undefined; center: TouchPoint | undefined; }' is not assignable to parameter of type 'SetStateAction<TouchGesture | null>'.
+1	src/hooks/useTouchGestures.ts	TS2345	Argument of type '{ type: "long-press"; startPoint: TouchPoint | undefined; center: TouchPoint | undefined; }' is not assignable to parameter of type 'SetStateAction<TouchGesture | null>'.
+1	src/hooks/useTouchGestures.ts	TS2345	Argument of type '{ type: "pan"; startPoint: TouchPoint | undefined; endPoint: TouchPoint | undefined; center: TouchPoint | undefined; deltaX: number; deltaY: number; }' is not assignable to parameter of type 'SetStateAction<TouchGesture | null>'.
+1	src/hooks/useTouchGestures.ts	TS2345	Argument of type '{ type: "tap"; startPoint: TouchPoint | undefined; endPoint: TouchPoint | undefined; center: TouchPoint | undefined; }' is not assignable to parameter of type 'SetStateAction<TouchGesture | null>'.
+1	src/hooks/useUnderwriting.ts	TS6133	'UnderwritingState' is declared but its value is never read.
+1	src/hooks/useUnderwriting.ts	TS6133	'exitCapRate' is declared but its value is never read.
+1	src/hooks/useUnderwriting.ts	TS6133	'monthlyNOI' is declared but its value is never read.
+1	src/hooks/useUnderwriting.ts	TS6133	'totalCost' is declared but its value is never read.
+1	src/hooks/useUnderwriting.ts	TS6192	All imports in import declaration are unused.
+1	src/hooks/useUndoRedo.ts	TS18048	'nextState' is possibly 'undefined'.
+1	src/hooks/useUndoRedo.ts	TS18048	'previousState' is possibly 'undefined'.
+1	src/hooks/useUndoRedo.ts	TS6133	'useRef' is declared but its value is never read.
+1	src/hooks/useVertexEditing.ts	TS6133	'elementId' is declared but its value is never read.
+1	src/hooks/useVertexEditing.ts	TS6133	'vertexIndex' is declared but its value is never read.
+1	src/hooks/useVertexEditing.ts	TS6133	'x' is declared but its value is never read.
+1	src/hooks/useVertexEditing.ts	TS6133	'y' is declared but its value is never read.
+1	src/hooks/useYieldEngine.ts	TS6133	'useMemo' is declared but its value is never read.
+1	src/hooks/useYieldEngine.ts	TS6192	All imports in import declaration are unused.
+2	src/hooks/useZoningCompliance.ts	TS2300	Duplicate identifier 'useEffect'.
+2	src/hooks/useZoningCompliance.ts	TS2300	Duplicate identifier 'useRef'.
+2	src/hooks/useZoningCompliance.ts	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+1	src/hooks/useZoningCompliance.ts	TS6133	'supabase' is declared but its value is never read.
+2	src/lib/computeCosts.ts	TS2379	Argument of type '{ hardSubtotalExCont: number; tdcBeforeFee: number; buildableSf: number; units: number | undefined; keys: number | undefined; }' is not assignable to parameter of type 'CostContext' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/lib/geometry/__tests__/coords.test.ts	TS2345	Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+1	src/lib/geometry/__tests__/coords.test.ts	TS2532	Object is possibly 'undefined'.
+3	src/lib/geometry/coords.ts	TS7006	Parameter 'i' implicitly has an 'any' type.
+3	src/lib/geometry/coords.ts	TS7031	Binding element 'x' implicitly has an 'any' type.
+3	src/lib/geometry/coords.ts	TS7031	Binding element 'y' implicitly has an 'any' type.
+1	src/lib/parcelRpc.ts	TS2459	Module '"./rpc"' declares 'sb' locally, but it is not exported.
+1	src/lib/supabase.ts	TS2578	Unused '@ts-expect-error' directive.
+1	src/main.tsx	TS2339	Property 'children' does not exist on type 'Readonly<{}>'.
+1	src/main.tsx	TS2339	Property 'error' does not exist on type 'Readonly<{}>'.
+1	src/main.tsx	TS2339	Property 'hasError' does not exist on type 'Readonly<{}>'.
+2	src/main.tsx	TS4114	This member must have an 'override' modifier because it overrides a member in the base class 'Component<{}, {}, any>'.
+2	src/main.tsx	TS7006	Parameter 'error' implicitly has an 'any' type.
+1	src/main.tsx	TS7006	Parameter 'errorInfo' implicitly has an 'any' type.
+1	src/main.tsx	TS7006	Parameter 'props' implicitly has an 'any' type.
+1	src/map/MockParcelData.ts	TS6133	'gridSize' is declared but its value is never read.
+1	src/map/ParcelSource.ts	TS2459	Module '"@/lib/rpc"' declares 'sb' locally, but it is not exported.
+17	src/services/elementService.ts	TS18048	'coords' is possibly 'undefined'.
+1	src/services/elementService.ts	TS18048	'originalCoords' is possibly 'undefined'.
+1	src/services/elementService.ts	TS18048	'vx' is possibly 'undefined'.
+1	src/services/elementService.ts	TS18048	'vy' is possibly 'undefined'.
+4	src/services/elementService.ts	TS18048	'x' is possibly 'undefined'.
+4	src/services/elementService.ts	TS18048	'y' is possibly 'undefined'.
+1	src/services/elementService.ts	TS2322	Type 'Element | undefined' is not assignable to type 'Element | null'.
+2	src/services/elementService.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+1	src/services/elementService.ts	TS2345	Argument of type 'Element | undefined' is not assignable to parameter of type 'Element'.
+4	src/services/elementService.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/services/elementService.ts	TS2488	Type 'Position[] | undefined' must have a '[Symbol.iterator]()' method that returns an iterator.
+18	src/services/elementService.ts	TS2532	Object is possibly 'undefined'.
+10	src/services/hbuAnalysis.ts	TS18048	'best' is possibly 'undefined'.
+1	src/services/hbuAnalysis.ts	TS2339	Property 'max_building_height_ft' does not exist on type 'SelectedParcel'.
+1	src/services/hbuAnalysis.ts	TS2339	Property 'split' does not exist on type 'never'.
+1	src/services/hbuAnalysis.ts	TS2375	Type '{ zoning_id: any; zoning: any; zoning_description: any; zoning_type: any; zoning_subtype: any; zoning_objective: any; zoning_code_link: any; permitted_land_uses: any; permitted_land_uses_as_of_right: any; ... 16 more ...; geoid: any; }' is not assignable to type 'RegridZoningData' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/services/hbuAnalysis.ts	TS2532	Object is possibly 'undefined'.
+1	src/services/hbuAnalysis.ts	TS6133	'costData' is declared but its value is never read.
+1	src/services/hbuAnalysis.ts	TS6133	'marketData' is declared but its value is never read.
+3	src/services/hbuAnalysis.ts	TS6133	'parcel' is declared but its value is never read.
+2	src/services/hbuAnalysis.ts	TS6133	'use' is declared but its value is never read.
+1	src/services/hbuAnalysis.ts	TS7006	Parameter 'u' implicitly has an 'any' type.
+1	src/services/hbuAnalysis.ts	TS7006	Parameter 'use' implicitly has an 'any' type.
+2	src/services/mapboxRoads.ts	TS18046	'error' is of type 'unknown'.
+1	src/services/mapboxRoads.ts	TS18046	'parseError' is of type 'unknown'.
+2	src/services/mapboxRoads.ts	TS2532	Object is possibly 'undefined'.
+1	src/services/mapboxRoads.ts	TS6133	'parseVectorTile' is declared but its value is never read.
+1	src/services/mapboxRoads.ts	TS7006	Parameter 'acc' implicitly has an 'any' type.
+1	src/services/mapboxRoads.ts	TS7006	Parameter 'coord' implicitly has an 'any' type.
+1	src/services/mapboxRoads.ts	TS7006	Parameter 'f' implicitly has an 'any' type.
+1	src/services/mapboxRoads.ts	TS7006	Parameter 'r' implicitly has an 'any' type.
+1	src/services/parcelGeometry.test.ts	TS2305	Module '"../types/parcel"' has no exported member 'GeoJSON'.
+3	src/services/parcelGeometry.test.ts	TS2322	Type '{ count: number; areas: never[]; }' is not assignable to type 'number'.
+1	src/services/parcelGeometry.test.ts	TS6133	'GeoJSON' is declared but its value is never read.
+4	src/services/parcelGeometry.ts	TS18048	'x1' is possibly 'undefined'.
+2	src/services/parcelGeometry.ts	TS18048	'x2' is possibly 'undefined'.
+4	src/services/parcelGeometry.ts	TS18048	'x3' is possibly 'undefined'.
+2	src/services/parcelGeometry.ts	TS18048	'x4' is possibly 'undefined'.
+4	src/services/parcelGeometry.ts	TS18048	'y1' is possibly 'undefined'.
+2	src/services/parcelGeometry.ts	TS18048	'y2' is possibly 'undefined'.
+4	src/services/parcelGeometry.ts	TS18048	'y3' is possibly 'undefined'.
+2	src/services/parcelGeometry.ts	TS18048	'y4' is possibly 'undefined'.
+2	src/services/parcelGeometry.ts	TS2322	Type 'number[] | undefined' is not assignable to type 'number[][]'.
+1	src/services/parcelGeometry.ts	TS2339	Property 'parcel_depth_ft' does not exist on type 'ParcelGeometry3857'.
+1	src/services/parcelGeometry.ts	TS2339	Property 'parcel_width_ft' does not exist on type 'ParcelGeometry3857'.
+1	src/services/parcelGeometry.ts	TS2345	Argument of type 'number[] | undefined' is not assignable to parameter of type 'number[]'.
+6	src/services/parcelGeometry.ts	TS2532	Object is possibly 'undefined'.
+7	src/services/templateService.ts	TS2322	Type '"template"' is not assignable to type '"user-drawn" | "ai-generated" | "imported"'.
+2	src/store/project.ts	TS18046	'error' is of type 'unknown'.
+1	src/store/project.ts	TS2339	Property 'loadProjectParcels' does not exist on type 'ActiveProjectState'.
+1	src/store/project.ts	TS6133	'setKey' is declared but its value is never read.
+1	src/store/project.ts	TS6133	'toArray' is declared but its value is never read.
+1	src/store/project.ts	TS7006	Parameter 'row' implicitly has an 'any' type.
+1	src/store/sitePlan.ts	TS2345	Argument of type 'SitePlanElement | undefined' is not assignable to parameter of type 'SitePlanElement'.
+1	src/store/sitePlan.ts	TS2375	Type '{ id: string; name: any; description: any; parcelId: string; projectId: string | undefined; elements: any; metadata: { created: string; modified: string; version: number; aiGenerated: boolean; hbuAnalysisId: any; }; compliance: { ...; }; financial: { ...; }; }' is not assignable to type 'SitePlanDesign' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/store/sitePlan.ts	TS2375	Type '{ id: string; name: string; description: string; parcelId: any; projectId: undefined; elements: SitePlanElement[]; metadata: { created: string; modified: string; version: number; aiGenerated: true; hbuAnalysisId: any; }; compliance: { ...; }; financial: { ...; }; }' is not assignable to type 'SitePlanDesign' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+2	src/store/sitePlan.ts	TS2532	Object is possibly 'undefined'.
+1	src/store/ui.ts	TS6133	'CommandPalette' is declared but its value is never read.
+1	src/store/ui.ts	TS6133	'get' is declared but its value is never read.
+4	src/utils/coordinateTransform.ts	TS18048	'current' is possibly 'undefined'.
+4	src/utils/coordinateTransform.ts	TS18048	'next' is possibly 'undefined'.
+2	src/utils/coordinateTransform.ts	TS18048	'sample' is possibly 'undefined'.
+4	src/utils/coordinateTransform.ts	TS18048	'x' is possibly 'undefined'.
+4	src/utils/coordinateTransform.ts	TS18048	'y' is possibly 'undefined'.
+1	src/utils/coordinateTransform.ts	TS2305	Module '"../types/parcel"' has no exported member 'GeoJSON'.
+2	src/utils/coordinateTransform.ts	TS2322	Type 'number[] | undefined' is not assignable to type 'number[][]'.
+6	src/utils/coordinateTransform.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+10	src/utils/coordinateTransform.ts	TS2532	Object is possibly 'undefined'.
+4	src/utils/geometry.ts	TS2532	Object is possibly 'undefined'.
+1	src/utils/imperviousCalculator.test.ts	TS2307	Cannot find module '../types/element' or its corresponding type declarations.
+1	src/utils/imperviousCalculator.ts	TS2307	Cannot find module '../types/element' or its corresponding type declarations.
+1	src/utils/imperviousCalculator.ts	TS7006	Parameter 'v' implicitly has an 'any' type.
+1	src/utils/safeJson.ts	TS6133	'k' is declared but its value is never read.
+1	src/utils/tnStatePlane.test.ts	TS18048	'lat' is possibly 'undefined'.
+1	src/utils/tnStatePlane.test.ts	TS18048	'lng' is possibly 'undefined'.
+1	src/utils/tnStatePlane.ts	TS18048	'xFt' is possibly 'undefined'.
+1	src/utils/tnStatePlane.ts	TS18048	'yFt' is possibly 'undefined'.
+5	src/workers/siteEngineWorker.ts	TS18048	'existing' is possibly 'undefined'.
+1	src/workers/siteEngineWorker.ts	TS2345	Argument of type 'Polygon | MultiPolygon' is not assignable to parameter of type 'Polygon'.
+4	src/workers/siteEngineWorker.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+1	src/workers/siteEngineWorker.ts	TS2375	Type '{ anchor: { x: number; y: number; }; rotationRad: number; widthM: number; depthM: number; floors: number; locked: { position: boolean; rotation: boolean; dimensions: boolean; }; id?: string; type?: BuildingType; ... 5 more ...; unitMix?: UnitMixEntry[]; }' is not assignable to type 'BuildingSpec' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/workers/siteEngineWorker.ts	TS2375	Type '{ envelope: Polygon; zoning: { frontSetbackFt: number; sideSetbackFt: number; rearSetbackFt: number; maxFar?: number; maxCoveragePct?: number; minParkingRatio?: number; maxHeightFt?: number; maxDensityDuPerAcre?: number; maxImperviousPct?: number; minOpenSpacePct?: number; }; buildings: BuildingSpec[]; solverBrief: ...' is not assignable to type 'SiteEngineState' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/workers/siteEngineWorker.ts	TS2375	Type '{ maxFar: number | undefined; maxCoveragePct: number | undefined; parkingRatio: number; maxHeightFt: number | undefined; maxDensityDuPerAcre: number | undefined; maxImperviousPct: number | undefined; minOpenSpacePct: number | undefined; }' is not assignable to type '{ maxFar?: number; maxCoveragePct?: number; parkingRatio?: number; maxHeightFt?: number; maxDensityDuPerAcre?: number; maxImperviousPct?: number; minOpenSpacePct?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/workers/siteEngineWorker.ts	TS2379	Argument of type '{ anchor: { x: any; y: any; } | undefined; rotationRad: any; widthM: any; depthM: any; floors: any; }' is not assignable to parameter of type '{ anchor?: { x: number; y: number; }; rotationRad?: number; widthM?: number; depthM?: number; floors?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+1	src/workers/siteEngineWorker.ts	TS2532	Object is possibly 'undefined'.
+1	src/workers/siteEngineWorker.ts	TS6133	'OptimizeResult' is declared but its value is never read.
+1	src/workers/siteEngineWorker.ts	TS6133	'totalUnitsFromMix' is declared but its value is never read.
+1	src/workers/siteEngineWorker.ts	TS6133	'typologyToBuildingType' is declared but its value is never read.
+2	src/workers/workerManager.ts	TS2531	Object is possibly 'null'.

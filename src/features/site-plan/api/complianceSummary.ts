@@ -6,6 +6,7 @@
  */
 import type { ParkingCounts } from '../ui/parkingCounts';
 import type { ContextApplicationState } from '../ui/ContextLineage';
+import { checksCount, failingLine, type PlanChecks } from './planChecks';
 
 export type ComplianceStatus = 'met' | 'review' | 'unresolved' | 'not-verified';
 export const COMPLIANCE_LABEL: Record<ComplianceStatus, string> = {
@@ -24,7 +25,11 @@ export interface ComplianceFinding {
 
 export function complianceFindings(input: {
   contextState: ContextApplicationState;
-  /** the planner's own checks: errors and warnings */
+  /** The plan's one list of checks (api/planChecks), the same the KPI bar and the Checks tab read: the "Plan checks"
+   *  row names its failing checks and the terrain row reads its grading, so this page cannot report none where the
+   *  planner counts one (site audit, 12-10: 2400 W Heiman St, "No failing check reported" beside "1 of 14 checks fail"). */
+  checks: PlanChecks;
+  /** the planner's own violations: the warnings are counted here (the errors are failing checks of the list) */
   violations: Array<{ severity?: string; message?: string }>;
   /** engine flags that ask something of the user */
   actionableFlags: number;
@@ -62,16 +67,18 @@ export function complianceFindings(input: {
       : 'not-verified',
   });
   if (input.planDrawn) {
-    const errors = input.violations.filter(v => v.severity === 'error').length;
-    const warnings = input.violations.length - errors;
+    const fails = input.checks.failed.length;
+    const warnings = input.violations.filter(v => v.severity !== 'error').length;
     const asks = input.actionableFlags + input.rejected;
     out.push({
       key: 'checks',
-      label: 'Plan geometry checks',
-      finding: errors ? `${errors} failing check${errors === 1 ? '' : 's'}${warnings ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}`
+      label: 'Plan checks',
+      // the failing checks by name with their numbers: "2 failing checks: Block length: 2,020 ft (limit 1,600 ft); …"
+      finding: fails ? `${fails} failing check${fails === 1 ? '' : 's'}: ${failingLine(input.checks)}${warnings ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}`
         : warnings || asks ? `${warnings + asks} item${warnings + asks === 1 ? '' : 's'} to review`
-        : 'No failing check reported in this group',
-      status: errors ? 'unresolved' : warnings || asks ? 'review' : 'met',
+        : checksCount(input.checks),
+      // a list with no verdict in it is not a pass
+      status: fails ? 'unresolved' : warnings || asks ? 'review' : input.checks.graded ? 'met' : 'not-verified',
     });
     const p = input.parking;
     const surface = p?.eligibleSurface;
@@ -117,10 +124,15 @@ export function complianceFindings(input: {
       status: over ? 'review' : 'met',
     });
   }
+  // The grading the Grading view draws, read from the same list (the page said "Grading plan: Not drawn" over a plan
+  // with 10,724 CY of cut on the Grading view). A concept grading plan is never met: no civil plan is verified.
+  const grading = input.planDrawn ? input.checks.checks.find(c => c.id === 'grading.plan') : undefined;
   out.push({
     key: 'terrain',
     label: 'Terrain & grading',
-    finding: input.conceptGrade ? 'Existing terrain and concept grading modeled; no civil grading plan verified' : input.hasTopo ? 'Existing contours loaded; no concept grading evaluated' : 'Contours unavailable',
+    finding: grading?.status === 'pass' ? `Concept grading plan ${grading.result}; no civil grading plan verified`
+      : grading && input.hasTopo ? `Existing contours loaded; grading: ${grading.result}`
+      : input.conceptGrade ? 'Existing terrain and concept grading modeled; no civil grading plan verified' : input.hasTopo ? 'Existing contours loaded; no concept grading evaluated' : 'Contours unavailable',
     status: input.hasTopo ? 'review' : 'not-verified',
   });
   return out;

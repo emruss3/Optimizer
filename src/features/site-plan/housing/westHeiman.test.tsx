@@ -133,15 +133,17 @@ describe('West Heiman per-lot placement', () => {
     const onClose = vi.fn();
     render(<HomeStudio elements={elements} selected="test-lot-2" designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]}
       onPreview={onPreview} onClose={onClose} onApplyConcept={onApply} />);
-    fireEvent.click(screen.getByRole('tab', { name: /Concept studies/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Interiors' }));
     expect(screen.getAllByRole('img', { name: /West Heiman E2, illustrative/i })).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Preview on site' }));
+    // selecting the row shows the home on the lot: there is no separate "Preview on site" step
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Preview on site' })).toBeNull();
+    fireEvent.click(screen.getByTestId('home-design-tn-west-heiman-e2-study-v1'));
     expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ house: 'test-pad-2', name: 'West Heiman E2' }));
     fireEvent.click(screen.getByTestId('home-concept-preview-3d'));
     expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ house: 'test-pad-2', name: 'West Heiman E2' }), '3d');
     expect(onApply).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply concept study to Lot 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply to Lot 2' }));
     expect(onClose).not.toHaveBeenCalled();
     expect(onApply).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], 'test-pad-2', false, 'study');
     expect(onApply.mock.results[0]?.value).toMatchObject({ ok: true, name: 'West Heiman E2' });
@@ -211,28 +213,38 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
   it('opens on the homes that fit the target lot, not on the verified list that has no plan (owner, 12-10: "it feels very clunky")', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-2" stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
-    // no plan is source-verified yet: the empty "Plans that fit" tab is not offered, and the panel opens on concept studies
+    // no plan is source-verified yet: the empty "Plans that fit" tab is not offered, and the panel opens on the homes that fit,
+    // with no tab strip at all: the library, the project's plans and the stock listings are behind "Browse all plans"
     expect(screen.queryByTestId('home-tab-verified')).toBeNull();
     expect(screen.queryByTestId('home-no-verified')).toBeNull();
-    expect(screen.getByTestId('home-tab-catalog').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('Homes that fit');
+    expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getAllByLabelText('Target house lot')).toHaveLength(1);
     expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('test-pad-2');
     expect(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1').getAttribute('data-fit')).toBe('fits');
     fireEvent.click(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1'));
     expect(screen.getByTestId('home-design-source').textContent).toContain('Architect-sheet study · schematic');
+    fireEvent.click(screen.getByTestId('home-browse-all'));
     fireEvent.click(screen.getByTestId('home-tab-mine'));
     expect(screen.getByTestId('home-mine-empty').textContent).toContain('No project plans linked');
   });
 
-  it('keeps failed candidates out of concept placement and available in the library', () => {
+  it('keeps a home that does not fit out of reach of Apply, listed with its reason, and available in the library', () => {
     const elements = plan().filter(e => e.id !== 'alley' && e.id !== 'link');
     const onApply = vi.fn();
     render(<HomeStudio elements={elements} selected="test-lot-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
       onPreview={() => undefined} onClose={() => undefined} onApplyConcept={onApply} />);
-    fireEvent.click(screen.getByTestId('home-tab-catalog'));
     expect(screen.getByTestId('home-no-study-fit')).toBeTruthy();
-    expect(screen.queryByTestId('home-design-tn-west-heiman-b2-study-v1')).toBeNull();
-    fireEvent.click(screen.getByTestId('home-tab-library'));
+    // nothing fits: the homes are listed all the same, each with its reason, and none can be applied
+    const refused = screen.getByTestId('home-design-tn-west-heiman-b2-study-v1');
+    expect(refused.getAttribute('data-fit')).toBe('no-fit');
+    expect(refused.nextElementSibling?.textContent).toBe('The rear garage needs a separately mapped alley.');
+    const apply = screen.getByTestId('home-concept-apply') as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(apply);
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('home-browse-all'));
+    expect(screen.getByTestId('home-tab-library').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1').getAttribute('data-fit')).toBe('no-fit');
     expect(screen.queryByTestId('home-concept-apply')).toBeNull();
     expect(onApply).not.toHaveBeenCalled();
@@ -244,7 +256,6 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     render(<HomeStudio elements={elements} selected="test-lot-1" initialHouseIds={['test-pad-2', 'removed-pad']}
       designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
       onApplyConceptMany={onApplyMany} />);
-    fireEvent.click(screen.getByTestId('home-tab-catalog'));
     fireEvent.click(screen.getByLabelText(/Lock this choice/));
     fireEvent.click(screen.getByTestId('home-find-compatible'));
     expect(await screen.findByTestId('home-concept-bulk')).toBeTruthy();
@@ -261,7 +272,6 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     render(<HomeStudio elements={elements} selected="test-pad-1" initialHouseIds={['test-pad-1', 'test-pad-2', 'test-pad-3']}
       designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
       onApplyConceptMany={onApplyMany} />);
-    fireEvent.click(screen.getByTestId('home-tab-catalog'));
     fireEvent.click(screen.getByTestId('home-find-compatible'));
     expect(await screen.findByTestId('home-concept-bulk')).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Lot 3' })).toBeNull();
@@ -278,7 +288,6 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     render(<HomeStudio elements={elements} selected="test-pad-1"
       designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
       onUnlockHome={onUnlockHome} onApplyConcept={onApplyConcept} />);
-    fireEvent.click(screen.getByTestId('home-tab-catalog'));
     const apply = screen.getByTestId('home-concept-apply') as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
     fireEvent.click(apply);
@@ -291,9 +300,10 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-1" stockPlans={[]} projectDesignIds={WEST_HEIMAN_IDS} projectName="QA fixture"
       onPreview={() => undefined} onClose={() => undefined} />);
-    expect(screen.getByTestId('home-tab-catalog').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('Homes that fit');
+    fireEvent.click(screen.getByTestId('home-browse-all'));
     fireEvent.click(screen.getByTestId('home-tab-mine'));
-    expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 3 clear modeled geometry');
+    expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 3 homes fit');
     expect(screen.queryByTestId('home-concept-apply')).toBeNull();
   });
 });
@@ -314,12 +324,16 @@ describe('feet in the studio read to two decimals at most (owner, 11-27)', () =>
   it('shows 19.77 × 44.45-style sizes, never a long float', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-1" designs={[WEST_HEIMAN_DESIGNS[0]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
-    fireEvent.click(screen.getByTestId('home-tab-library'));
+    fireEvent.click(screen.getByTestId('home-browse-all'));
     const text = document.body.textContent ?? '';
     const size = /(\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) ft incl\. porches/.exec(text);
     expect(size).not.toBeNull();
     for (const n of [size![1]!, size![2]!]) expect(n).toMatch(/^\d+(\.\d{1,2})?$/);
-    expect(text.match(/.{0,60}\d\.\d{3,}.{0,20}/g) ?? []).toEqual([]);
+    // read cell by cell: a table's cells have no space between them in the page's text ("45.9" then "3" beds)
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const pieces: string[] = [];
+    while (walker.nextNode()) pieces.push(walker.currentNode.textContent ?? '');
+    expect(pieces.filter(t => /\d\.\d{3,}/.test(t))).toEqual([]);
   });
 });
 

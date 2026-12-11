@@ -15,6 +15,7 @@ import type { Polygon } from 'geojson';
 import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { ringDistance } from './mfAccess';
 import { createGroundFrame } from '../scene/frame';
+import { GARAGE_LEVEL_FT, garageLevelCounts } from '../scene/garageLevels';
 import { nearestDriveFrontageContact } from './entryAnchor';
 import { readGarageDeckZones, readGarageRamps, readGarageReservations, type GarageReservation } from './garageGeometry';
 import { connectedGarageLayout } from './connectedGarageLayout';
@@ -30,7 +31,7 @@ export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
 const STALL_W_M = 2.7;       // 9 ft
 const STALL_D_M = 5.5;       // 18 ft
 const AISLE_W_M = 7.3;       // 24 ft two-way
-const LEVEL_H_FT = 10;
+const LEVEL_H_FT = GARAGE_LEVEL_FT;
 const RAMP_GRADE = 0.12;
 /** Portal↔drive link tolerance (siteFrame units). */
 const PORTAL_DRIVE_TOL_M = 12; // ~40 ft — portal must touch the drive/curb, not merely the plate
@@ -744,8 +745,8 @@ export function parkingFacilityFromElements(
   const primary = structured[0] ?? surface[0]!;
   const schematic = isSchematicParking(primary) || (structured.length > 0 && structured.every(isSchematicParking));
   const truth = parkingSupplyTruth(elements, opts.metrics);
-  const levelsN = Math.max(1, num(primary.properties?.levels) ?? 1);
-  const below = Math.max(0, num(primary.properties?.belowGradeLevels) ?? 0);
+  // the one level list the section and the Code Compliance schedule read too (scene/garageLevels.ts)
+  const { aboveGrade: levelsN, belowGrade: below } = garageLevelCounts(primary.properties);
   const ring = ringOf(primary);
   const unknown: string[] = [...truth.unknown];
 

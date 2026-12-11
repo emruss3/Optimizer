@@ -8,9 +8,11 @@ import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } 
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
 import { isEntryRouteKind } from './entryRoute';
+import { garageLevelCounts } from './garageLevels';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, placedHome, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+import { homeStateText } from '../housing/planStates';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -63,6 +65,7 @@ function housingFromProps(p: Record<string, unknown>, frame: GroundFrame): NonNu
     rotationDeg: typeof p.housingRotationDeg === 'number' ? p.housingRotationDeg : 0,
     parking: typeof p.housingParking === 'string' ? p.housingParking : 'unknown',
     status,
+    state: homeStateText(p),
     fitReason: typeof p.housingFitReason === 'string' ? p.housingFitReason : (recovered ? null : 'legacy catalogue plan — design unrecovered; schematic massing'),
     entryAnchorFt: entry ? frame.toFeet(entry) : anchor(p.housingEntryAnchorFt),
     vehicleAnchorFt: vehicle ? frame.toFeet(vehicle) : anchor(p.housingVehicleAnchorFt),
@@ -318,6 +321,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       label: failedPool ? 'Pool does not fit' : typeof p.label === 'string' && p.label.trim() ? p.label.trim() : null,
       polygons,
       stalls: role === 'parking' ? num(p.parkingSpaces) ?? num(p.stalls) : null,
+      ...(styleRole === 'garage' && garageLevelCounts(p).belowGrade > 0 ? { belowGradeLevels: garageLevelCounts(p).belowGrade } : {}),
       reportedAreaSqFt: num(p.areaSqFt),
       provenance: { elementType: el.type, generator: input.generator ?? null },
     };

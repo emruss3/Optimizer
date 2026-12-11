@@ -7,7 +7,7 @@ import type { ProjectTab } from '../features/site-plan/projectTabs';
 
 interface SitePlanDesignerProps {
   parcel: SelectedParcel;
-  /** Called when the user leaves the planner (X button or Esc). */
+  /** Called when the user leaves the planner (the X, Back to map, or Escape with nothing open). */
   onClose?: () => void;
   /** the tab the action that opened the planner asked for; it wins over a tab an older address carried */
   initialTab?: ProjectTab;
@@ -17,23 +17,14 @@ interface SitePlanDesignerProps {
  * Full-screen site planner. Mounting this component IS the navigation — no
  * extra "expand" click. It portals to <body> (the drawer applies a CSS
  * transform, which would otherwise trap a fixed overlay) and takes the whole
- * viewport; Esc or the X returns to the map.
+ * viewport. Escape is the workspace's key (ui/plannerEscape.ts): it closes the
+ * top open panel or dialog only, and leaving with a draft on the sheet asks
+ * first (audit 12-10: Escape here dropped the whole planner, draft and all).
  */
 const SitePlanDesigner: React.FC<SitePlanDesignerProps> = ({ parcel, onClose, initialTab }) => {
   useEffect(() => {
     console.info(`[planner] build ${BUILD_STAMP}`);
   }, []);
-
-  useEffect(() => {
-    if (!onClose) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   return createPortal(
     <div className="fixed inset-0 z-50 bg-gray-100 flex flex-col" data-testid="siteplan-fullscreen">

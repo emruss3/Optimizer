@@ -179,7 +179,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
         AI editor
       </button>
       {open && (
-        <div role="dialog" aria-label="AI editor" data-testid="plan-feedback-panel" className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
+        <div role="dialog" aria-label="AI editor" data-testid="plan-feedback-panel" data-escape-self className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
           <div className="flex items-center justify-between mb-2">
             <strong className="text-[13px]">What should change on this plan?</strong>
             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
