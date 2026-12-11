@@ -51,7 +51,10 @@ import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } fro
 import { apartmentParkingInput, exhibitSchedule } from '../api/exhibitSchedule';
 import { schemeStalls } from '../api/parkingRecord';
 import { builtSummary } from '../ui/BuiltHeadline';
-import { stallsStat } from '../ui/KpiStrip';
+import { adequacyStat, stallsStat } from '../ui/KpiStrip';
+import { savedSchemeStalls } from '../ui/SchemesRail';
+import { drawingStalls } from '../scene/buildScene';
+import { renderSitePlanSheet } from '../scene/sheetSvg';
 import { buildStackParking } from '../render3d/buildingStack';
 import { complianceFindings } from '../api/complianceSummary';
 import { reconcileUnitMix } from '../ui/unitMixReconcile';
@@ -211,6 +214,24 @@ export function replayApartments553602() {
       exhibit: exhibitSchedule({ ...apartmentParkingInput(metrics), stallsUsable: metrics.stallsReachable ?? null }).find(r => r.label === 'Parking') ?? null,
       /** Compare schemes: this scheme with its drawing replayed */
       compare: schemeStalls(typeof answer.stalls === 'number' ? answer.stalls : null, mapped.elements),
+      /** the KPI strip's "Parking" adequacy figure (null when the generator gives no share of need) */
+      adequacy: adequacyStat(metrics),
+      /** the drawing sheet: its "PARKING STALLS" figure, the note it prints when the counts disagree, and the scene's
+       *  schedule the render job's quantities read (render3d/exportJob) */
+      sheet: (() => {
+        const model = renderSitePlanSheet(site.scene, { project: '1023 21st Ave N', date: '' }, 'tabloid');
+        return {
+          figure: model.figures.find(f => f.label === 'PARKING STALLS')?.value ?? null,
+          mismatchNote: /The parking drawn totals|do not add up to the scheme schedule/.test(model.svg),
+          schedule: site.scene.schedule,
+          renderJob: drawingStalls(site.scene.schedule),
+        };
+      })(),
+      /** the Schemes rail: the figure saved with the scheme (its saved metrics are the engine's answer) */
+      rail: savedSchemeStalls(capture.plan.metrics as Record<string, number | string | null>),
+      /** the facility record attached to the garage element (the 2D/3D read its ramps and counts) */
+      facilityRecord: mapped.elements.filter(e => e.properties?.parkingFacilityId != null)
+        .map(e => ({ placed: e.properties?.parkingFacilityPlaced as number | null, reachable: e.properties?.parkingFacilityReachable as number | null })),
       /** Code Compliance's parking row, with the open items the workspace passes it */
       checks: complianceFindings({
         contextState: 'applied', checks: { checks: [], failed: [], graded: 0, noAccess: null }, violations: [], actionableFlags: 0, rejected: 0,

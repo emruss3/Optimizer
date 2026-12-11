@@ -164,3 +164,39 @@ export function schemeStalls(saved: number | null, drawing: Element[] | null): {
   const drawn = drawing?.length ? stallsDrawnOnElements(drawing) : null;
   return drawn != null ? { stalls: drawn, drawn: true } : { stalls: saved, drawn: false };
 }
+
+/** One garage level as the pricing answer reads it: a priced line, inside the podium building rate, or not priced. */
+export interface GarageLevelPricing { label: string; drawn: number; sqFt: number | null; priced: 'line' | 'inside building rate' | 'not priced' }
+
+/**
+ * How the pricing answer prices the garage levels the plan draws (NUM-9: the pro forma prices what is drawn). A level is
+ * priced when the answer carries its "Structured parking, level <label>" line with an amount, inside the building rate
+ * when the line says so, and otherwise not priced. `note` says the gap in words for the Financials tab, null when every
+ * level drawn is on a line. The garage lines of the pro forma (release proforma_garage_levels) are off until LIVE-4.
+ */
+export function garagePricing(
+  levels: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null | undefined,
+  budget: ReadonlyArray<{ line: string; amount?: number | null }> | null | undefined,
+): { levels: GarageLevelPricing[]; note: string | null } | null {
+  if (!levels?.length) return null;
+  const lines = (budget ?? []).filter(b => /^Structured parking, level /.test(b.line));
+  const out = levels.map<GarageLevelPricing>(l => {
+    const line = lines.find(b => new RegExp(`^Structured parking, level ${l.label}\\b`).test(b.line));
+    const priced = !line ? 'not priced' as const
+      : /inside the building rate/.test(line.line) ? 'inside building rate' as const
+        : (line.amount ?? 0) > 0 ? 'line' as const : 'not priced' as const;
+    return { label: l.label, drawn: l.drawn, sqFt: l.sqFt ?? null, priced };
+  });
+  const unpriced = out.filter(l => l.priced === 'not priced');
+  if (!unpriced.length) return { levels: out, note: null };
+  const stalls = out.reduce((t, l) => t + l.drawn, 0);
+  const byLevel = out.map(l => `${l.label} ${l.drawn.toLocaleString()}`).join(', ');
+  const level = (l: GarageLevelPricing) => `${l.label} (${l.drawn.toLocaleString()} stalls${l.sqFt ? `, ${l.sqFt.toLocaleString()} sq ft` : ''})`;
+  const below = unpriced.some(l => l.label.startsWith('B'));
+  const rest = unpriced.filter(l => l !== out[0]);
+  const note = lines.length
+    ? `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). Not priced: ${unpriced.map(level).join(', ')}, with no garage rate loaded${below ? ', and the excavation below grade' : ''}.`
+    : `The garage draws ${stalls.toLocaleString()} stalls (${byLevel}). The pro forma has no garage cost line yet: the podium building rate is taken to include ${out[0]!.label}${
+      rest.length ? `, and ${rest.map(level).join(', ')}${below ? ' and the excavation below grade are' : ' are'} not priced until a garage rate is loaded` : ''}.`;
+  return { levels: out, note };
+}

@@ -5,6 +5,11 @@ import { SCHEMES_MONEY_LIMIT, type MfCandidate } from '../api/generateMfPlan';
 const n = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
 
+/** A saved scheme's stall figure on the rail: the count saved with it (NUM-9: the tie-out reads it beside the drawing). */
+export function savedSchemeStalls(metrics: MfCandidate['metrics']): number | null {
+  return n(metrics.stalls);
+}
+
 /** The name each saved scheme goes by: Option 1 is the oldest. The list
  *  arrives newest first. */
 export function schemeNames(candidates: MfCandidate[]): Map<string, string> {
@@ -165,7 +170,7 @@ const SchemesRail: React.FC<{
       <div className="space-y-1 max-h-64 overflow-y-auto">
         {current.map(c => {
           const units = n(c.metrics.units_est);
-          const stalls = n(c.metrics.stalls);
+          const stalls = savedSchemeStalls(c.metrics);
           const far = n(c.metrics.far);
           // SF-first: this scheme's yield against the lot's legal max GSF
           const gfa = n(c.metrics.gfa_sqft);

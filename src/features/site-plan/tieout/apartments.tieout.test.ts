@@ -11,6 +11,7 @@ import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule'
 import { knownGap, tie } from './rows';
 import { parkingDrawnTotal } from '../ui/parkingCounts';
 import { requiredByCode } from '../api/parkingRequired';
+import { garagePricing } from '../api/parkingRecord';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 
 const UTILITIES = [
@@ -76,6 +77,11 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     'Checks (Code Compliance)': firstNumber(plan.parkingViews.checks?.finding),
     'sheet A-01 (Parking row)': firstNumber(plan.parkingViews.exhibit?.value),
     'Compare schemes (Parking stalls)': plan.parkingViews.compare.stalls,
+    'drawing sheet (PARKING STALLS figure)': firstNumber(plan.parkingViews.sheet.figure),
+    'drawing (parking features drawn)': plan.parkingViews.sheet.schedule.featureStalls,
+    'render job quantities (stalls)': plan.parkingViews.sheet.renderJob,
+    'Schemes rail (figure saved with the scheme)': plan.parkingViews.rail,
+    'garage element (facility record placed)': plan.parkingViews.facilityRecord.length ? plan.parkingViews.facilityRecord.reduce((t, r) => t + (r.placed ?? 0), 0) : null,
     'garage plans (stalls laid out)': plan.parkingViews.garage.garages.reduce((t, g) => t + g.facility.stalls.length, 0),
     'garage plans (scheme evidence, garage drawn)': plan.parkingViews.garage.garages.reduce((t, g) => t + (g.facility.counts.placed ?? 0), 0),
     'pricing sheet': plan.sheet.stalls,
@@ -87,6 +93,7 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   tie('parking stalls a car reaches from the street', () => ({
     'plan summary': plan.metrics.stallsReachable ?? null,
     'garage plans': plan.parkingViews.garage.garages.reduce((t, g) => t + (g.facility.counts.reachable ?? 0), 0),
+    'garage element (facility record reachable)': plan.parkingViews.facilityRecord.length ? plan.parkingViews.facilityRecord.reduce((t, r) => t + (r.reachable ?? 0), 0) : null,
     'stalls drawn': plan.metrics.stallsProvided ?? null,
   }), { atLeast: 353 });
 
@@ -135,6 +142,16 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     // the garage plans' scheme evidence: no surface stalls drawn is 0, not "Not evaluated"
     expect(v.garage.supply.drawnSurface).toBe(0);
     expect(v.compare.drawn).toBe(true);
+    // the header states the per-home ratio the other views state, to two places
+    expect(v.header?.headline).toContain('353 stalls (1.14 per home)');
+    // the drawing sheet prints no "counts disagree" note, and its schedule is consistent
+    expect(v.sheet.mismatchNote).toBe(false);
+    expect(v.sheet.schedule.consistent).toBe(true);
+    // the KPI strip's adequacy figure: this engine answer gives no share of need, so it states nothing; when one does,
+    // it states the drawn count and the code's requirement, and a max-target need only as a target
+    expect(v.adequacy).toBeNull();
+    // one facility record on the garage element
+    expect(v.facilityRecord).toHaveLength(1);
   });
 
   it('NUM-9: the parking record has one status: the plate is drawn supply, every stall reached, nothing left open', () => {
@@ -168,6 +185,15 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
       .filter(l => (l.amount ?? 0) > 0 || /inside the building rate/.test(l.line))
       .reduce((t, l) => t + Number(/Structured parking, level .*\((\d+) stalls\)/.exec(l.line)?.[1] ?? 0), 0),
   }));
+
+  // until the gap closes the Financials tab says it, level by level, from the same garage levels and pricing answer
+  it('NUM-9: the Financials tab names the garage levels the pro forma does not price', () => {
+    const levels = plan.sheet.kind === 'mf' && 'garageLevels' in plan.sheet ? plan.sheet.garageLevels ?? null : null;
+    const pricing = garagePricing(levels, PRICED_553602.budget);
+    expect(pricing?.levels.map(l => [l.label, l.drawn, l.priced])).toEqual([['P1', 157, 'not priced'], ['B1', 196, 'not priced']]);
+    expect(pricing?.note).toBe('The garage draws 353 stalls (P1 157, B1 196). The pro forma has no garage cost line yet: the podium building rate '
+      + 'is taken to include P1, and B1 (196 stalls, 74,797 sq ft) and the excavation below grade are not priced until a garage rate is loaded.');
+  });
 
   tie('paving, sq ft', () => plan.figures.surface('pave_sf'));
   tie('curb, ft', () => plan.figures.surface('curb_lf'));

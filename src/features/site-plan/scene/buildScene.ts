@@ -515,3 +515,9 @@ export function sceneEvidence(scene: DrawingScene | null) {
     schedule: scene.schedule,
   };
 }
+
+/** The stalls a drawing states (the render job's quantities): the scheme's schedule, else the parking features drawn.
+ *  Exported so the tie-out reads the same figure the render job sends (NUM-9). */
+export function drawingStalls(schedule: Pick<DrawingScene['schedule'], 'stalls' | 'featureStalls'>): number | null {
+  return schedule.stalls ?? schedule.featureStalls ?? null;
+}

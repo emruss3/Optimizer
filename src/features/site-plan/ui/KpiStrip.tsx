@@ -79,6 +79,26 @@ export function stallsStat(metrics: SiteMetrics) {
   return { counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated, value, title };
 }
 
+/**
+ * The KPI strip's "Parking" adequacy figure (seed_v2: the generator's own shares of the placed and max-target need),
+ * with the stalls named the same as the Stalls figure: drawn, against the count the code requires, and the max-target
+ * need named as a target, not a requirement (NUM-9). Null when the generator gives no share. Exported for the tie-out.
+ */
+export function adequacyStat(metrics: SiteMetrics) {
+  const pctPlaced = metrics.parkingPctOfPlacedNeed;
+  if (typeof pctPlaced !== 'number') return null;
+  const pctMax = metrics.parkingPctOfMaxNeed;
+  const { stallsProvided, counts } = stallsStat(metrics);
+  const required = counts.required;
+  const target = metrics.parkingStallsTargetAtMax;
+  const title = `Adequacy vs ambition: ${stallsProvided.toLocaleString()} stalls drawn cover ${pctPlaced}% of the placed program's need (${
+    required != null ? `${required.toLocaleString()} required by code` : 'requirement not evaluated'})${
+    typeof pctMax === 'number' ? ` and ${pctMax}% of the max-target need (${typeof target === 'number' ? `${target.toLocaleString()} stalls, a target, not required` : 'not stated'})` : ''
+  }${metrics.parkingStrategy ? ` · strategy: ${metrics.parkingStrategy.replace(/_/g, ' ')}` : ''}`;
+  const value = `${Math.round(pctPlaced)}% placed${typeof pctMax === 'number' ? ` · ${Math.round(pctMax)}% max` : ''}`;
+  return { title, value, alert: pctPlaced < 100 };
+}
+
 const KpiStrip: React.FC<{
   metrics: SiteMetrics | null;
   investment: InvestmentAnalysis | null;
@@ -248,8 +268,7 @@ const KpiStrip: React.FC<{
   // Dual parking ratios (seed_v2): adequacy (placed need — the honest
   // number) beside ambition (max-target need), from the generator's own
   // structured fields, never re-derived.
-  const pctPlaced = metrics.parkingPctOfPlacedNeed;
-  const pctMax = metrics.parkingPctOfMaxNeed;
+  const adequacy = adequacyStat(metrics);
 
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 min-w-0 max-w-full">
@@ -280,20 +299,9 @@ const KpiStrip: React.FC<{
           alert={parkingShort || parkingUnverified}
         />
       </span>
-      {typeof pctPlaced === 'number' && (
-        <span
-          title={`Adequacy vs ambition: ${stallsProvided} stalls cover ${pctPlaced}% of the PLACED program's need (${metrics.stallsRequired ?? '?'} stalls)${
-            typeof pctMax === 'number'
-              ? ` and ${pctMax}% of the max-target need (${metrics.parkingStallsTargetAtMax ?? '?'} stalls)`
-              : ''
-          }${metrics.parkingStrategy ? ` · strategy: ${metrics.parkingStrategy.replace(/_/g, ' ')}` : ''}`}
-          className="flex items-center"
-        >
-          <Stat
-            label="Parking"
-            value={`${Math.round(pctPlaced)}% placed${typeof pctMax === 'number' ? ` · ${Math.round(pctMax)}% max` : ''}`}
-            alert={pctPlaced < 100}
-          />
+      {adequacy && (
+        <span title={adequacy.title} className="flex items-center">
+          <Stat label="Parking" value={adequacy.value} alert={adequacy.alert} />
         </span>
       )}
       {(metrics.openSpacePct ?? 0) > 0 && (

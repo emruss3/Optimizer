@@ -1731,7 +1731,10 @@ export function seedFamilyPlanToElements(
     ? garageLevelStalls(elements, { parcelRing, parcelRingSource, frontageLines: frontageLines.length ? frontageLines : null })
     : null;
   const recordMetrics = metrics && garageLevels?.length ? withGarageLayout(metrics, garageLevels) : metrics;
+  // the record attached to the garage is the same connected layout the garage levels were counted from, so the plan
+  // carries one stall count (NUM-9: the default layout's record said 68 placed beside the levels' 353)
   const parkingFacility = parkingFacilityFromElements(elements, {
+    ...(garageLevels?.length ? { layout: 'connected' as const } : {}),
     metrics: recordMetrics,
     parcelRing,
     parcelRingSource,

@@ -7604,6 +7604,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
+              garageLevels={'garageLevels' in financialsSheet ? financialsSheet.garageLevels ?? null : null}
               plateNote={plateNote}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
