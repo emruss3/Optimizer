@@ -1,22 +1,12 @@
 import mapboxgl from 'mapbox-gl';
+import { MAPBOX_TOKEN } from './mapboxToken';
 
-export const MAPBOX_TOKEN =
-  import.meta.env.VITE_MAPBOX_TOKEN ||
-  import.meta.env.VITE_MAPBOX_ACCESS_TOKEN ||
-  import.meta.env.VITE_MAPBOX_API_KEY;
+export { MAPBOX_TOKEN } from './mapboxToken';
 
 export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 mapboxgl.accessToken = MAPBOX_TOKEN || '';
-
-// MapUnavailable already shows when the token is absent; keep this as a
-// DEV-only hint so production consoles stay quiet.
-if (!MAPBOX_TOKEN && import.meta.env.DEV) {
-  console.info(
-    'Mapbox token not set — map tiles are disabled. Add VITE_MAPBOX_TOKEN (or VITE_MAPBOX_ACCESS_TOKEN / VITE_MAPBOX_API_KEY) to your .env to enable the map.',
-  );
-}
 
 export const NASHVILLE_CENTER = {
   longitude: -86.7816,

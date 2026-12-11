@@ -7,7 +7,7 @@ import { mark } from '../../../lib/timeline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProformaSources } from '../finance/sources';
 import type { MassingData } from '../ui/massingData';
-import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { heroPackHasAny, OM_SHOT_PX, type OmHeroPack, type OmShot } from './omHero';
 import { omCompSet } from './lpInstitutional';
 import { mercatorToLonLat } from './omMaps';

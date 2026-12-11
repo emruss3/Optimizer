@@ -13,7 +13,7 @@ import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
-import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { webGL2Available } from '../render3d/quality';
 import type { selectedRentalScenario } from './publishScenario';
 

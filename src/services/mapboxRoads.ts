@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { MAPBOX_TOKEN } from '../lib/mapbox';
+import { MAPBOX_TOKEN } from '../lib/mapboxToken';
 
 /**
  * Import road data from Mapbox Tilequery API for a specific parcel
