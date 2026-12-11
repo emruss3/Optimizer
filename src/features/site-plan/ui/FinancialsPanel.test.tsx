@@ -27,7 +27,7 @@ describe('the Financials tab (platform financials, 11-30)', () => {
     expect(screen.getByTestId('financials-headline').textContent).toMatch(/5-year IRR −7\.8%/);
     const units = screen.getByTestId('financials-units');
     expect(units.getAttribute('data-differ')).toBe('true');
-    expect(units.textContent).toMatch(/Units financed: 123 · drawn on the plan: 116/);
+    expect(units.textContent).toMatch(/Units financed: 123 · in the plan: 116/);
     expect(units.textContent).toMatch(/bound by parking/);
     expect(screen.getByTestId('financials-uses').textContent).toMatch(/Total\$64,058,373/);
     expect(screen.getByTestId('financials-refinance').textContent).toMatch(/Cash out \(negative: equity in\)−\$11,338,937/);
@@ -39,8 +39,8 @@ describe('the Financials tab (platform financials, 11-30)', () => {
     render(<FinancialsPanel state={{ status: 'done', data: meharry }} drawnUnits={35} drawnMix={{ studio: 4, '1br': 14, '2br': 12, '3br': 5 }} options={{}} onOptions={() => {}} onRun={() => {}} />);
     expect(screen.getByTestId('financials-units').getAttribute('data-differ')).toBe('false');
     expect(screen.getByTestId('financials-units').textContent).toMatch(/the same count as the plan/);
-    expect(screen.getByTestId('financials-mix-differ').textContent).toMatch(/drawn 4 studio · 14 1br · 12 2br · 5 3br; financed 4 studio · 20 1br · 10 2br · 1 3br/);
-    expect(screen.getByTestId('financials-program').textContent).toMatch(/Drawn/);
+    expect(screen.getByTestId('financials-mix-differ').textContent).toMatch(/in the plan 4 studio · 14 1br · 12 2br · 5 3br; financed 4 studio · 20 1br · 10 2br · 1 3br/);
+    expect(screen.getByTestId('financials-program').textContent).toMatch(/In the plan/);
     expect(screen.getByTestId('financials-uses').textContent).toMatch(/Interest paid from operations \(outside the total\)\$2,311,722/);
   });
   it('offers sign-in, not a dead end, when guest sessions are off (owner 2026-11-30: the feedback portal did not work)', () => {

@@ -246,7 +246,15 @@ export function homeCountReading(check: FloorScheduleCheck, planHomes: number): 
         const of = r.drawn === r.engine ? `${n(r.drawn)}${each}` : `${n(r.drawn)} of ${n(r.engine)}${each}`;
         return `${which} ${of}${r.ground ? ` (its ground floor holds ${held})` : ''}`;
       });
-      return `${b.building} draws ${n(b.drawn)} of ${n(b.scheduled)}: ${parts.join(', ')}.`;
+      // the building's total against the homes the plan puts in it, and the floor figure said once for what it is: the
+      // plan's homes over its floors, rounded up, so six floors of it can pass the building's total (live build
+      // 32daa61: "B draws 66 of 63" beside "floors 1 to 6 draw 11 each")
+      const floorFigure = runs.some(r => r.drawn !== r.engine)
+        ? b.engineBasis === 'derived' ? ` (${n(b.engine)} a floor, rounded up)` : ` (${n(b.engine)} a floor by the engine)` : '';
+      const total = b.drawn < b.scheduled ? `${n(b.drawn)} of the ${n(b.scheduled)} the plan puts in it`
+        : b.drawn > b.scheduled ? `${n(b.drawn)}, ${n(b.drawn - b.scheduled)} more than the ${n(b.scheduled)} the plan puts in it`
+          : `${n(b.drawn)}, the ${n(b.scheduled)} the plan puts in it`;
+      return `${b.building} draws ${total}${floorFigure}: ${parts.join(', ')}.`;
     });
   const cause = explained
     ? `${roomBuildings > 1 ? 'Ground floors give' : 'The ground floor gives'} ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'} to ${roomBuildings > 1 ? 'their rooms' : 'its rooms'}: ${rooms}.`

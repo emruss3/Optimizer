@@ -2,6 +2,7 @@ import React from 'react';
 import type { MaxBuildout } from '../api/maxBuildout';
 import { bindingLabel } from '../api/maxBuildout';
 import { surfaceMaxStatement, type MaxStatement } from './overviewLimits';
+import { constructionTypeWords, plainSource } from './plainWords';
 
 const fmt = (n: number | null | undefined, d = 0): string =>
   n == null ? '—' : n.toLocaleString(undefined, { maximumFractionDigits: d });
@@ -57,6 +58,9 @@ const MaxBuildoutHeadline: React.FC<{
     typeof optimizationProof?.proof_basis === 'string'
       ? (optimizationProof.proof_basis as string).replace(/_/g, ' ')
       : null;
+  // the construction type in words, joined to the stories ("6 stories, 5 over 1 podium"), never the engine's id glued
+  // to a stories label ("6 stpodium_5_over_1", live build 32daa61)
+  const typeWords = constructionTypeWords(constructionType?.type);
 
   return (
     <div className="bg-white border border-gray-200 rounded-lg px-3 py-2" data-testid="max-buildout-headline">
@@ -66,15 +70,19 @@ const MaxBuildoutHeadline: React.FC<{
         </span>
         <span className="text-gray-600">
           {st.homes != null && <span data-testid="max-buildout-homes">{' '}· {fmt(st.homes)} homes max{st.homesBasis ? ` (${st.homesBasis})` : ''}</span>}
-          {st.stories != null ? ` · ${st.stories} st` : ''}
-          {constructionType?.type && (
-            <span
-              className="ml-1 inline-block align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
-              title={constructionType.description ?? `Construction type ${constructionType.type}`}
-              data-testid="construction-type-chip"
-            >
-              {constructionType.type}
-            </span>
+          {st.stories != null ? ` · ${st.stories} ${st.stories === 1 ? 'story' : 'stories'}` : ''}
+          {typeWords && (
+            <>
+              {st.stories != null ? ', ' : ' · '}
+              <span
+                className="inline-block align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                title={constructionType?.description ?? `Construction type ${typeWords}`}
+                data-testid="construction-type-chip"
+                data-type={constructionType?.type ?? undefined}
+              >
+                {typeWords}
+              </span>
+            </>
           )}
           {' '}· binding: {bindingLabel(st.binding)}
         </span>
@@ -85,16 +93,19 @@ const MaxBuildoutHeadline: React.FC<{
           <span className="text-gray-700">
             Best feasible plan found: <span className="font-semibold">{fmt(achievedGsf)} GSF</span>
           </span>
-          <span className={`ml-2 font-semibold ${solved ? 'text-green-700' : proven ? 'text-slate-600' : capture >= 60 ? 'text-amber-600' : 'text-red-600'}`}>
+          {' · '}
+          <span className={`font-semibold ${solved ? 'text-green-700' : proven ? 'text-slate-600' : capture >= 60 ? 'text-amber-600' : 'text-red-600'}`}>
             {capture.toFixed(0)}% capture
           </span>
+          {proven && ' · '}
           {proven && (
-            <span className="ml-2 text-slate-600" title="The solver quantified the remaining capacity and proved the gap belongs to the lot, not the search.">
+            <span className="text-slate-600" title="The solver quantified the remaining capacity and proved the gap belongs to the lot, not the search.">
               proven constrained{proofBasis ? ` — ${proofBasis}` : ''}
             </span>
           )}
+          {!solved && !proven && ' · '}
           {!solved && !proven && (
-            <span className="ml-2 text-amber-700">
+            <span className="text-amber-700">
               gap {fmt(gap)} GSF · optimization incomplete — additional search warranted
             </span>
           )}
@@ -113,7 +124,7 @@ const MaxBuildoutHeadline: React.FC<{
                 return (
                   <th
                     key={r.stories}
-                    title={overType ? `Above ${constructionType?.type ?? 'type'} limit ⇒ III-A/podium construction` : undefined}
+                    title={overType ? `Above the ${typeWords ?? 'construction type'} limit: needs III-A or podium construction` : undefined}
                     className={`text-right font-semibold px-2 ${r.stories === (currentStories ?? -1) ? 'text-blue-700' : ''} ${overType ? 'text-purple-700' : ''}`}
                   >
                     {r.stories}
@@ -150,14 +161,14 @@ const MaxBuildoutHeadline: React.FC<{
       {constructionType?.max_stories != null &&
         buildout.stories_ladder.some(r => r.stories > (constructionType.max_stories as number)) && (
           <div className="text-[10px] text-purple-700 mt-0.5">
-            † above {constructionType.type ?? 'type'} limit — requires III-A/podium construction
+            † above the {typeWords ?? 'construction type'} limit: needs III-A or podium construction
           </div>
         )}
 
       {buildout.entitlement_capacity?.max_units != null && (
         <div className="mt-1 text-[10px] text-gray-400">
           Entitled: {fmt(buildout.entitlement_capacity.max_units)} units max
-          ({buildout.entitlement_capacity.max_units_source ?? 'zoning'})
+          ({plainSource(buildout.entitlement_capacity.max_units_source ?? 'zoning')})
           {buildout.entitlement_capacity.far_uncapped_for_mf ? ' · FAR uncapped for MF' : ''}
         </div>
       )}

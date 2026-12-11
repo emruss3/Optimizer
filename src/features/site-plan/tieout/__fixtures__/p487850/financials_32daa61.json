@@ -1,0 +1,867 @@
+{
+ "source": "live build 32daa61, 2026-12-11: fn_plan_financials_app answer for the 1011 21st Ave N draft (127 homes, 111,127 GSF, $17.40M land)",
+ "financials": {
+  "uses": {
+   "land": 17398000,
+   "building": 26884571,
+   "per_unit": 420044,
+   "sitework": 1022674,
+   "city_fees": 459550,
+   "soft_costs": 2725312,
+   "total_uses": 53345531,
+   "developer_fee": 1256974,
+   "financing_fee": 299033,
+   "interest_reserve": 3040925,
+   "operating_deficit": 258492,
+   "interest_paid_from_operations": 8203567
+  },
+  "flags": [
+   "proxy:efficiency",
+   "earthwork_balance: cut 3608 CY, fill 1957 CY, export 1651 CY",
+   "site_takeoff_from_plan_quantities: paving, curb, sidewalk, water, sewer, storm, electric and street lights from the plan",
+   "site_prices_are_public_works_averages",
+   "site_excludes: clearing, rock, walls, peak-flow detention beyond the water-quality bioretention, amenity hardscape beyond the pool, off-site work, contractor markup",
+   "mf_sitework_from_plan: building at 87.3% of the all-in GC rate, site from the plan quantities",
+   "capacity_flow_uses_average_unit_mix",
+   "fees_rest_on_assumptions: mws_water_tap_mf, mws_sewer_conn_mf, codes_com_permit, mws_grading_permit",
+   "fees_not_priced_missing_quantity: mws_sw_capacity (impervious_sf)",
+   "fees_not_modeled: trade_permits, electric_utility, impact_fees, local_taxes",
+   "land_comp_search_widened",
+   "existing_building_not_in_land_price",
+   "pricing_confidence_low",
+   "costs_not_escalated",
+   "proxy:fin_mf.sofr",
+   "proxy:fin_mf.perm_rate",
+   "proxy:fin_mf.perm_spread",
+   "proxy:fin_mf.rent_growth",
+   "proxy:fin_mf.expense_growth",
+   "proxy:fin_mf.concession_months",
+   "proxy:fin_mf.refi_closing_costs",
+   "proxy:fin_mf.exit_cap_bear_spread",
+   "proxy:fin_mf.exit_cap_bull_spread",
+   "proxy:fin_mf.hard_contingency_pct",
+   "proxy:fin_mf.target_value_to_cost",
+   "proxy:fin_mf.absorption_units_per_month",
+   "proxy:fin_mf.months_stabilized_before_sale",
+   "market_figure_used: exit_cap 0.055 (Matthews Nashville Multifamily Market Report Q3 2026, 2026-09-30)",
+   "market_figure_used: stabilized_occupancy 0.937 (Multi-Housing News, February 2026, 2026-02-28)",
+   "proxy:op_mf.turnover_income",
+   "proxy:op_mf.tax_appraisal_share_of_cost",
+   "rents_from_rent_comps: 8 properties, unit-weighted asking rents as of 2026-03-04. Within 3 miles of the parcel. Untrended",
+   "expenses_from_the_model: no operating statements of similar age near the parcel. Payroll from the staffing table, other lines per unit from one underwriting"
+  ],
+  "model": "multifamily rental development",
+  "units": 127,
+  "budget": [
+   {
+    "qty": 111127,
+    "line": "Building hard cost (vertical; sitework priced separately)",
+    "rate": 241.93,
+    "input": "hard_cost_psf x vertical_share",
+    "amount": 26884571,
+    "qty_unit": "GSF"
+   },
+   {
+    "qty": 628.1,
+    "line": "Asphalt paving",
+    "rate": 119.79,
+    "input": "site:asphalt_ton",
+    "amount": 75244,
+    "qty_unit": "ton"
+   },
+   {
+    "qty": 1607.4,
+    "line": "Stone base",
+    "rate": 29.18,
+    "input": "site:base_ton",
+    "amount": 46903,
+    "qty_unit": "ton"
+   },
+   {
+    "qty": 42.9,
+    "line": "Curb and gutter",
+    "rate": 724.75,
+    "input": "site:curb_cy",
+    "amount": 31092,
+    "qty_unit": "CY"
+   },
+   {
+    "qty": 4742,
+    "line": "Sidewalk",
+    "rate": 15.14,
+    "input": "site:sidewalk_sf",
+    "amount": 71794,
+    "qty_unit": "SF"
+   },
+   {
+    "qty": 64,
+    "line": "Water main",
+    "rate": 160.94,
+    "input": "site:water_main_lf",
+    "amount": 10300,
+    "qty_unit": "LF"
+   },
+   {
+    "qty": 64,
+    "line": "Sewer main",
+    "rate": 125,
+    "input": "site:sewer_main_lf",
+    "amount": 8000,
+    "qty_unit": "LF"
+   },
+   {
+    "qty": 3,
+    "line": "Sewer manholes",
+    "rate": 6344.54,
+    "input": "site:manhole_ea",
+    "amount": 19034,
+    "qty_unit": "each"
+   },
+   {
+    "qty": 365,
+    "line": "Storm pipe",
+    "rate": 139.12,
+    "input": "site:storm_pipe_lf",
+    "amount": 50779,
+    "qty_unit": "LF"
+   },
+   {
+    "qty": 6,
+    "line": "Storm inlets",
+    "rate": 5696.48,
+    "input": "site:catch_basin_ea",
+    "amount": 34179,
+    "qty_unit": "each"
+   },
+   {
+    "qty": 64,
+    "line": "Electric conduit",
+    "rate": 14,
+    "input": "site:conduit_lf",
+    "amount": 896,
+    "qty_unit": "LF"
+   },
+   {
+    "qty": 11,
+    "line": "Street light poles",
+    "rate": 2874.64,
+    "input": "site:light_pole_ea",
+    "amount": 31621,
+    "qty_unit": "each"
+   },
+   {
+    "qty": 11,
+    "line": "Street light foundations",
+    "rate": 1800,
+    "input": "site:light_found_ea",
+    "amount": 19800,
+    "qty_unit": "each"
+   },
+   {
+    "qty": 11,
+    "line": "Street light luminaires",
+    "rate": 905.77,
+    "input": "site:luminaire_ea",
+    "amount": 9963,
+    "qty_unit": "each"
+   },
+   {
+    "qty": 1967,
+    "line": "Sod (planted area)",
+    "rate": 6.43,
+    "input": "site:sod_sy",
+    "amount": 12648,
+    "qty_unit": "SY"
+   },
+   {
+    "qty": 1195,
+    "line": "Silt fence (erosion control)",
+    "rate": 5.29,
+    "input": "site:silt_fence_lf",
+    "amount": 6322,
+    "qty_unit": "LF"
+   },
+   {
+    "qty": 127,
+    "line": "Landscaping and irrigation (allowance)",
+    "rate": 1483,
+    "input": "site:landscape_unit",
+    "amount": 188341,
+    "qty_unit": "dwelling"
+   },
+   {
+    "qty": 127,
+    "line": "Fencing (allowance)",
+    "rate": 1277,
+    "input": "site:fence_unit",
+    "amount": 162179,
+    "qty_unit": "dwelling"
+   },
+   {
+    "qty": 214,
+    "line": "Bioretention, water quality (allowance)",
+    "rate": 272.06,
+    "input": "site:biopond_media_cy",
+    "amount": 58221,
+    "qty_unit": "CY media"
+   },
+   {
+    "qty": 3608,
+    "line": "Earthwork excavation (cut, surplus loaded for export)",
+    "rate": 32.25,
+    "input": "site:excavation_cy",
+    "amount": 116358,
+    "qty_unit": "CY"
+   },
+   {
+    "qty": 138,
+    "line": "Export surplus (haul off, 1,651 CY)",
+    "rate": 500,
+    "input": "site:haul_off_load",
+    "amount": 69000,
+    "qty_unit": "load"
+   },
+   {
+    "qty": 27907244,
+    "line": "Developer fee",
+    "rate": 0.045,
+    "input": "dev_fee_pct",
+    "amount": 1256974,
+    "qty_unit": "$ hard cost"
+   },
+   {
+    "qty": 27907244,
+    "line": "Soft costs and design",
+    "rate": 0.0977,
+    "input": "soft_pct",
+    "amount": 2725312,
+    "qty_unit": "$ hard cost"
+   },
+   {
+    "qty": 27907244,
+    "line": "Financing",
+    "rate": 0.0839,
+    "input": "financing_pct",
+    "amount": 2341025,
+    "qty_unit": "$ hard cost"
+   },
+   {
+    "qty": 97,
+    "line": "Water capacity fee",
+    "rate": 1375,
+    "input": "fee:mws_water_capacity",
+    "amount": 133375,
+    "qty_unit": "units of flow"
+   },
+   {
+    "qty": 97,
+    "line": "Sewer capacity fee",
+    "rate": 2300,
+    "input": "fee:mws_sewer_capacity",
+    "amount": 223100,
+    "qty_unit": "units of flow"
+   },
+   {
+    "qty": 1,
+    "line": "Water tap",
+    "rate": 7500,
+    "input": "fee:mws_water_tap_mf",
+    "amount": 7500,
+    "qty_unit": "project"
+   },
+   {
+    "qty": 1,
+    "line": "Sewer connection",
+    "rate": 360,
+    "input": "fee:mws_sewer_conn_mf",
+    "amount": 360,
+    "qty_unit": "project"
+   },
+   {
+    "qty": 1,
+    "line": "Building permit",
+    "rate": 78795.16,
+    "input": "fee:codes_com_permit",
+    "amount": 78795,
+    "qty_unit": "permit"
+   },
+   {
+    "qty": 1,
+    "line": "Zoning examination",
+    "rate": 25,
+    "input": "fee:codes_zoning_exam",
+    "amount": 25,
+    "qty_unit": "permit"
+   },
+   {
+    "qty": 1,
+    "line": "Plan review",
+    "rate": 3785.38,
+    "input": "fee:codes_plan_review",
+    "amount": 3785,
+    "qty_unit": "permit"
+   },
+   {
+    "qty": 1,
+    "line": "Water and sewer availability study",
+    "rate": 800,
+    "input": "fee:mws_availability_study",
+    "amount": 800,
+    "qty_unit": "project"
+   },
+   {
+    "qty": 75520,
+    "line": "Grading permit",
+    "rate": 0.0463,
+    "input": "fee:mws_grading_permit",
+    "amount": 3500,
+    "qty_unit": "disturbed_sf"
+   },
+   {
+    "qty": 78795.16,
+    "line": "Codes technology fee",
+    "rate": 0.1,
+    "input": "fee:codes_tech_fee",
+    "amount": 7880,
+    "qty_unit": "$ of fee"
+   },
+   {
+    "qty": 4300,
+    "line": "Metro Water technology fee",
+    "rate": 0.1,
+    "input": "fee:mws_tech_fee",
+    "amount": 430,
+    "qty_unit": "$ of fee"
+   },
+   {
+    "line": "Land",
+    "input": "recorded land sales",
+    "amount": 17398000
+   }
+  ],
+  "months": 84,
+  "by_year": [
+   {
+    "year": 1,
+    "costs": 32523695,
+    "revenue": 0,
+    "equity_cash_flow": -20222452
+   },
+   {
+    "year": 2,
+    "costs": 16174541,
+    "revenue": 0,
+    "equity_cash_flow": 0
+   },
+   {
+    "year": 3,
+    "costs": 1606370,
+    "revenue": 1058901,
+    "equity_cash_flow": -6137199
+   },
+   {
+    "year": 4,
+    "costs": 0,
+    "revenue": 2245611,
+    "equity_cash_flow": 119736
+   },
+   {
+    "year": 5,
+    "costs": 0,
+    "revenue": 2319654,
+    "equity_cash_flow": 193780
+   },
+   {
+    "year": 6,
+    "costs": 0,
+    "revenue": 2396032,
+    "equity_cash_flow": 270158
+   },
+   {
+    "year": 7,
+    "costs": 0,
+    "revenue": 2474816,
+    "equity_cash_flow": 348942
+   },
+   {
+    "year": 8,
+    "costs": 0,
+    "revenue": 45872458,
+    "equity_cash_flow": 19620584
+   }
+  ],
+  "options": {
+   "refinance": true,
+   "hold_years": 5
+  },
+  "product": "mf_podium",
+  "returns": {
+   "profit": -5806451,
+   "irr_annual": -0.039,
+   "margin_on_cost": -0.1088,
+   "equity_multiple": 0.78
+  },
+  "revenue": {
+   "exit_noi": 2562870,
+   "hold_years": 5,
+   "sale_value": 46597627,
+   "concessions": 515588,
+   "stabilized_noi": 2179646,
+   "lease_up_months": 6,
+   "net_proceeds_and_income": 56367472
+  },
+  "sources": {
+   "equity": 26368612,
+   "total_uses": 53345531,
+   "all_in_rate": 0.0699,
+   "total_sources": 53345531,
+   "senior_debt_peak": 32993279,
+   "debt_share_of_cost": 0.618,
+   "equity_at_refinance": 6327798,
+   "equity_at_development": 20040815,
+   "income_applied_before_loan_peak": 311438
+  },
+  "version": "fin_v4",
+  "available": true,
+  "refinance": {
+   "noi": 2179646,
+   "dscr": 1.03,
+   "loan": 27482492,
+   "rate": 0.0669,
+   "month": 33,
+   "value": 37906885,
+   "cash_out": -6327798,
+   "net_proceeds": 26857667,
+   "annual_debt_service": 2125875,
+   "construction_loan_repaid": 33185465
+  },
+  "scenarios": [
+   {
+    "case": "Bear",
+    "profit": -14263057,
+    "exit_cap": 0.0675,
+    "irr_annual": -0.119,
+    "sale_value": 37968437,
+    "value_per_unit": 298964,
+    "equity_multiple": 0.46
+   },
+   {
+    "case": "Base",
+    "profit": -5806451,
+    "exit_cap": 0.055,
+    "irr_annual": -0.039,
+    "sale_value": 46597627,
+    "value_per_unit": 366910,
+    "equity_multiple": 0.78
+   },
+   {
+    "case": "Bull",
+    "profit": -1239883,
+    "exit_cap": 0.05,
+    "irr_annual": -0.0076,
+    "sale_value": 51257390,
+    "value_per_unit": 403601,
+    "equity_multiple": 0.95
+   }
+  ],
+  "waterfall": {
+   "lp": {
+    "equity": 23731751,
+    "profit": -5225806,
+    "irr_annual": -0.039,
+    "equity_multiple": 0.78
+   },
+   "gp_promote": 0,
+   "gp_coinvest": {
+    "equity": 2636861,
+    "profit": -580645
+   },
+   "total_to_gp": 676329,
+   "developer_fee_in_budget": 1256974
+  },
+  "land_basis": {
+   "n": 3,
+   "basis": "median price per SF of land across 3 recorded purchases made for the land (2 vacant, 1 with an old building) in Mixed Use zoning within 2 mi, times 80,080 SF of subject land",
+   "comps": [
+    {
+     "apn": "09215011500",
+     "price": 8300000,
+     "zoning": "MUG-A",
+     "address": "209 22ND AVE N",
+     "land_sf": 38204,
+     "bought_as": "vacant land",
+     "sale_date": "2024-04-05",
+     "distance_mi": 1,
+     "zoning_class": "Mixed Use",
+     "appraised_land": 7666600,
+     "price_per_land_sf": 217.25,
+     "improvement_share_of_price": 0.008
+    },
+    {
+     "apn": "10403002600",
+     "price": 66900000,
+     "zoning": "MUL-A",
+     "address": "2817 WEST END AVE",
+     "land_sf": 139912,
+     "parcels": 4,
+     "bought_as": "vacant land",
+     "sale_date": "2024-11-13",
+     "distance_mi": 1.56,
+     "zoning_class": "Mixed Use",
+     "appraised_land": 56942800,
+     "price_per_land_sf": 478.16,
+     "improvement_share_of_price": 0.039
+    },
+    {
+     "apn": "10404023000",
+     "price": 10000000,
+     "zoning": "OR20",
+     "address": "1208 16TH AVE S",
+     "land_sf": 46193,
+     "parcels": 6,
+     "bought_as": "1935 building, appraised at 20% of the price",
+     "sale_date": "2025-07-02",
+     "distance_mi": 1.88,
+     "building_use": "Office, Older Walkup Apt",
+     "zoning_class": "Mixed Use",
+     "appraised_land": 6476800,
+     "price_per_land_sf": 216.48,
+     "improvement_share_of_price": 0.204
+    }
+   ],
+   "flags": [
+    "land_comp_search_widened"
+   ],
+   "range": {
+    "low": 17367000,
+    "high": 27844000,
+    "low_per_sf": 216.87,
+    "high_per_sf": 347.71
+   },
+   "rules": {
+    "min_n": 3,
+    "since": "2023-12-11",
+    "size_ratio": [
+     0.25,
+     4
+    ],
+    "radius_max_mi": 8,
+    "radius_start_mi": 1,
+    "price_to_appraisal": [
+     0.5,
+     2,
+     3
+    ],
+    "apartment_zoning_classes": [
+     "Core Commercial",
+     "Mixed Use",
+     "Multi Family"
+    ],
+    "old_building_min_age_years": 30,
+    "vacant_max_improvement_share_of_appraisal": 0.1,
+    "old_building_max_improvement_share_of_price": 0.4
+   },
+   "method": "recorded land sales",
+   "source": "Metro Nashville open data, Parcels (Property Assessor, latest recorded sale)",
+   "subject": {
+    "zoning": "MUG",
+    "land_sf": 80080,
+    "zoning_class": "Mixed Use",
+    "appraised_land": 4408300,
+    "appraised_total": 19118400,
+    "appraised_improvements": 14710100
+   },
+   "n_vacant": 2,
+   "sales_to": "2025-07-02",
+   "available": true,
+   "radius_mi": 2,
+   "land_price": 17398000,
+   "sales_from": "2024-04-05",
+   "zoning_match": "same zoning class",
+   "n_old_building": 1,
+   "price_per_land_sf": 217.25,
+   "existing_building_appraised": 14710100,
+   "other_zoning_nearby_not_used": [
+    {
+     "price": 2850000,
+     "zoning": "DTC",
+     "address": "1102 JEFFERSON ST",
+     "land_sf": 24843,
+     "bought_as": "vacant land",
+     "sale_date": "2025-07-18",
+     "distance_mi": 0.77,
+     "zoning_class": "Special",
+     "price_per_land_sf": 114.72
+    },
+    {
+     "price": 2125000,
+     "zoning": "DTC",
+     "address": "1000 JEFFERSON ST",
+     "land_sf": 21210,
+     "bought_as": "vacant land",
+     "sale_date": "2025-05-02",
+     "distance_mi": 0.9,
+     "zoning_class": "Special",
+     "price_per_land_sf": 100.19
+    },
+    {
+     "price": 652000,
+     "zoning": "RS5",
+     "address": "3002 DELAWARE AVE",
+     "land_sf": 40062,
+     "bought_as": "1940 building, appraised at 13% of the price",
+     "sale_date": "2024-06-14",
+     "distance_mi": 0.94,
+     "zoning_class": "Single Family",
+     "price_per_land_sf": 16.27
+    },
+    {
+     "price": 800000,
+     "zoning": "CS",
+     "address": "2019 CLARKSVILLE PIKE",
+     "land_sf": 25259,
+     "bought_as": "vacant land",
+     "sale_date": "2025-10-03",
+     "distance_mi": 1.17,
+     "zoning_class": "Special Commercial",
+     "price_per_land_sf": 31.67
+    },
+    {
+     "price": 15000000,
+     "zoning": "DTC",
+     "address": "1102 GRUNDY ST",
+     "land_sf": 24906,
+     "bought_as": "1951 building, appraised at 23% of the price",
+     "sale_date": "2026-08-20",
+     "distance_mi": 1.31,
+     "zoning_class": "Special",
+     "price_per_land_sf": 602.26
+    },
+    {
+     "price": 200000,
+     "zoning": "RS7.5",
+     "address": "0 39TH AVE N",
+     "land_sf": 30287,
+     "bought_as": "vacant land",
+     "sale_date": "2025-02-06",
+     "distance_mi": 1.39,
+     "zoning_class": "Single Family",
+     "price_per_land_sf": 6.6
+    },
+    {
+     "price": 21600000,
+     "zoning": "DTC",
+     "address": "500 LAFAYETTE ST",
+     "land_sf": 86061,
+     "bought_as": "vacant land",
+     "sale_date": "2024-09-17",
+     "distance_mi": 1.45,
+     "zoning_class": "Special",
+     "price_per_land_sf": 250.98
+    },
+    {
+     "price": 2950000,
+     "zoning": "IWD",
+     "address": "1123 3RD AVE N",
+     "land_sf": 20603,
+     "bought_as": "vacant land",
+     "sale_date": "2024-04-05",
+     "distance_mi": 1.49,
+     "zoning_class": "Industrial",
+     "price_per_land_sf": 143.19
+    },
+    {
+     "price": 10500000,
+     "zoning": "CF",
+     "address": "10 MUSIC CIR E",
+     "land_sf": 50328,
+     "bought_as": "1979 building, appraised at 33% of the price",
+     "sale_date": "2025-12-01",
+     "distance_mi": 1.54,
+     "zoning_class": "Core Commercial",
+     "price_per_land_sf": 208.63
+    },
+    {
+     "price": 52030000,
+     "zoning": "DTC",
+     "address": "800 DEMONBREUN ST",
+     "land_sf": 63897,
+     "bought_as": "vacant land",
+     "sale_date": "2026-05-29",
+     "distance_mi": 1.66,
+     "zoning_class": "Special",
+     "price_per_land_sf": 814.28
+    }
+   ]
+  },
+  "operations": {
+   "egi": 3374903,
+   "noi": 2179646,
+   "revenue": [
+    {
+     "line": "Gross potential rent, studio",
+     "as_of": "2026-03-04",
+     "units": 27,
+     "amount": 519048,
+     "rent_month": 1602
+    },
+    {
+     "line": "Gross potential rent, 1br",
+     "as_of": "2026-03-04",
+     "units": 75,
+     "amount": 1828800,
+     "rent_month": 2032
+    },
+    {
+     "line": "Gross potential rent, 2br",
+     "as_of": "2026-03-04",
+     "units": 24,
+     "amount": 894816,
+     "rent_month": 3107
+    },
+    {
+     "line": "Gross potential rent, 3br",
+     "as_of": "2026-03-04",
+     "units": 1,
+     "amount": 58860,
+     "rent_month": 4905
+    },
+    {
+     "line": "Vacancy loss",
+     "rate": 0.063,
+     "amount": -207996
+    },
+    {
+     "line": "Credit loss and bad debt",
+     "rate": 0.025,
+     "amount": -77338
+    },
+    {
+     "line": "Other income",
+     "amount": 358713,
+     "per_occupied_unit": 3013
+    }
+   ],
+   "expenses": [
+    {
+     "line": "Payroll",
+     "amount": 265232,
+     "per_unit": 2088
+    },
+    {
+     "line": "Utilities",
+     "amount": 104267,
+     "per_unit": 821
+    },
+    {
+     "line": "Repairs, maintenance, supplies and turns",
+     "amount": 85852,
+     "per_unit": 676
+    },
+    {
+     "line": "Contract services",
+     "amount": 54737,
+     "per_unit": 431
+    },
+    {
+     "line": "Marketing and leasing",
+     "amount": 47625,
+     "per_unit": 375
+    },
+    {
+     "line": "General and administrative",
+     "amount": 21082,
+     "per_unit": 166
+    },
+    {
+     "line": "Insurance",
+     "amount": 69850,
+     "per_unit": 550
+    },
+    {
+     "line": "Replacement reserves",
+     "amount": 25400,
+     "per_unit": 200
+    },
+    {
+     "line": "Real estate taxes",
+     "amount": 419965,
+     "district": "USD",
+     "tax_year": 2026,
+     "rate_per_100": 2.814,
+     "appraised_value": 37310311,
+     "assessment_ratio": 0.4
+    },
+    {
+     "line": "Management fee",
+     "rate": 0.03,
+     "amount": 101247
+    }
+   ],
+   "noi_margin": 0.6458,
+   "rent_basis": "rent_comps",
+   "total_expenses": 1195257,
+   "gross_potential_rent": 3301524
+  },
+  "unit_program": {
+   "units": 127,
+   "binding": "building area",
+   "by_type": [
+    {
+     "share": 0.213,
+     "units": 27,
+     "net_sf": 524,
+     "share_cap": 0.216,
+     "unit_type": "studio",
+     "rent_month": 1602,
+     "share_floor": 0.092
+    },
+    {
+     "share": 0.591,
+     "units": 75,
+     "net_sf": 695,
+     "share_cap": 0.604,
+     "unit_type": "1br",
+     "rent_month": 2032,
+     "share_floor": 0.558
+    },
+    {
+     "share": 0.189,
+     "units": 24,
+     "net_sf": 1097,
+     "share_cap": 0.294,
+     "unit_type": "2br",
+     "rent_month": 3107,
+     "share_floor": 0.187
+    },
+    {
+     "share": 0.008,
+     "units": 1,
+     "net_sf": 1501,
+     "share_cap": 0.037,
+     "unit_type": "3br",
+     "rent_month": 4905,
+     "share_floor": 0.005
+    }
+   ],
+   "n_comps": 8,
+   "unit_mix": {
+    "1br": 75,
+    "2br": 24,
+    "3br": 1,
+    "studio": 27
+   },
+   "avg_net_sf": 744,
+   "local_comps": true,
+   "units_engine": 127
+  },
+  "yield_and_coverage": {
+   "debt_yield": 0.0661,
+   "value_to_cost": 0.87,
+   "development_spread": -0.0141,
+   "dscr_interest_only": 0.95,
+   "target_value_to_cost": 1.35,
+   "stabilized_yield_on_cost": 0.0409
+  }
+ }
+}

@@ -1,11 +1,46 @@
 import React from 'react';
 import type { apartmentFitTakeoff } from '../render3d/apartmentFitTakeoff';
+import type { FloorScheduleCheck } from '../render3d/floorSchedule';
 
 type Fit = NonNullable<ReturnType<typeof apartmentFitTakeoff>>;
 const unitLabel: Record<string, string> = { studio: 'Studio', '1br': '1 bed', '2br': '2 beds', '3br': '3 beds' };
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 
-export const ApartmentFitLedger: React.FC<{ fit: Fit; countSaid?: boolean }> = ({ fit, countSaid = false }) => (
+type LedgerFloor = Fit['ledger'][number];
+
+/** A ground floor gives homes to its rooms only where it draws fewer outlines than the building's typical floor. */
+const groundGivesHomes = (fit: Fit, floor: LedgerFloor): boolean => {
+  const typical = fit.ledger.find(x => x.building === floor.building && x.basis === 'typical-floor-repeat');
+  return !typical || floor.outlines < typical.outlines;
+};
+
+/**
+ * One floor's line. Where the floor schedule is given (the check the home-count sentence reads), the floor's homes are
+ * stated as that sentence states them, "draws 10 of 11", and the room fit as how many of those pass it; a floor shared
+ * by two buildings ("A + B") or one the fit read differently says so in the same words, never "N room fits of M
+ * outlines": one source for the text and the evidence (live build 32daa61: the text read "10 of 11", this list "10 room fits of 10 outlines").
+ */
+function fitFloorLine(floor: LedgerFloor, schedule: FloorScheduleCheck | null | undefined, givesHomes: boolean): string {
+  const n2 = (v: number) => Math.round(v).toLocaleString('en-US');
+  if (floor.basis === 'unavailable') return 'No study plate';
+  const f = schedule?.floors.find(x => x.story === floor.story && (x.building === floor.building || x.building.split(' + ').includes(floor.building)));
+  // the floor's homes as the sentence states them: its own schedule row, a shared row named as shared, or (no schedule)
+  // the outlines this plate draws, in the same "draws" words
+  const own = !f || f.building === floor.building;
+  const drawn = f ? f.drawn : floor.outlines;
+  const said = !f ? `draws ${n2(floor.outlines)}`
+    : `${own ? 'draws' : `${f.building} draw`} ${n2(f.drawn)}${f.drawn === f.engine ? '' : ` of ${n2(f.engine)}`}${own ? '' : ' together'}`;
+  // the room fit as how many of those homes pass it; where the fit read other outlines than the schedule counts, both
+  // counts are named, so the line never reads one count as the other
+  const fitWords = own && drawn === floor.outlines
+    ? (floor.fitted === floor.outlines ? `all ${n2(floor.fitted)} pass the room fit` : `${n2(floor.fitted)} of them pass the room fit`)
+    : `the room fit reads ${n2(floor.outlines)} home${floor.outlines === 1 ? '' : 's'} on ${own ? 'this floor' : `${floor.building}'s part`}, ${n2(floor.fitted)} pass`;
+  const homes = `${said} · ${fitWords}`;
+  const ground = floor.basis === 'ground-floor' && givesHomes ? ' · ground floor: lobby and resident spaces in place of the homes nearest the elevators' : '';
+  return `${homes} · ${n(floor.fittedModuleSf)} SF modules of ${n(floor.footprintSf)} SF floor${ground}`;
+}
+
+export const ApartmentFitLedger: React.FC<{ fit: Fit; countSaid?: boolean; schedule?: FloorScheduleCheck | null }> = ({ fit, countSaid = false, schedule = null }) => (
   <>
     {!countSaid && fit.programGap !== 0 && (
       <p className="mt-1 text-xs font-medium text-amber-800" data-testid="apartment-fit-program-gap">
@@ -26,8 +61,7 @@ export const ApartmentFitLedger: React.FC<{ fit: Fit; countSaid?: boolean }> = (
         {fit.ledger.map(floor => (
           <li key={floor.id}>
             <span className="font-semibold">{floor.building} · Floor {floor.story}</span>
-            {floor.basis === 'unavailable' ? ' · No study plate' : ` · ${floor.fitted} room fits of ${floor.outlines} outlines · ${n(floor.fittedModuleSf)} SF modules of ${n(floor.footprintSf)} SF floor`}
-            {floor.basis === 'ground-floor' ? ' · ground floor: lobby and resident spaces in place of the homes nearest the elevators' : ''}
+            {` · ${fitFloorLine(floor, schedule, groundGivesHomes(fit, floor))}`}
             {Object.entries(floor.rejected).map(([reason, count]) => <p key={reason} className="pl-2">{count} × {reason}</p>)}
           </li>
         ))}
