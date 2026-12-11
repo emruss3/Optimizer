@@ -85,26 +85,33 @@ These files are only used in dev-only routes, Storybook stories, or experimental
 - `src/components/ConnectedProjectWorkflow.tsx` - Connected workflow (dev mode only)
 - `src/components/RealUnderwritingWorkflow.tsx` - Underwriting workflow (dev mode only)
 
-## Group C: UNREFERENCED - Dead Code
+## Group C: DELETED / still unreferenced
 
-These files are not imported anywhere or only referenced by other Group C files. **These can be moved to legacy/ folder later.**
+Deleted 2026-12-11 (port of `cursor/delete-legacy-planner-variants-6915`, confirmed still unreferenced on current main):
 
-- `src/components/SitePlannerWrapper.tsx` - Wrapper component (not imported)
-- `src/components/SetbackOverlay.tsx` - Setback overlay (not imported)
-- `src/store/sitePlan.ts` - Site plan store (not imported)
-- `src/services/sitePlanEngine.ts` - Site plan engine (not imported)
+- ~~`src/components/SetbackOverlay.tsx`~~
+- ~~`src/store/sitePlan.ts`~~
+- ~~`src/features/site-planner/hooks/useMouseHandlers.ts`~~
+- ~~`src/features/site-planner/types.ts`~~
+- ~~`src/features/site-planner/engine/scorePad.ts`~~
+- ~~`src/components/DebugSelection.tsx`~~ (only importer of `store/sitePlan`; itself unmounted)
+
+Still present and unreferenced (left for a later pass):
+
+- `src/components/SitePlannerWrapper.tsx`
+- `src/services/sitePlanEngine.ts`
 
 ## Summary
 
-- **Group A (LIVE)**: 37 files - **These are the files we refactor**
-- **Group B (DEV/EXPERIMENTAL)**: 12 files - **Leave these alone**
-- **Group C (UNREFERENCED)**: 4 files - **Can be archived later**
+- **Group A (LIVE)**: production planner path — refactor here
+- **Group B (DEV/EXPERIMENTAL)**: leave alone unless a live route mounts them
+- **Group C**: delete confirmed-dead files; do not resurrect them
 
 ## Refactoring Strategy
 
-1. **Focus only on Group A files** - These are the production files that users actually interact with
-2. **Ignore Group B files** - These are experimental/dev-only and should not be touched
-3. **Archive Group C files** - Move to `legacy/` folder with a comment explaining they're unused
+1. **Focus only on Group A files**
+2. **Ignore Group B files** unless a route mounts them
+3. **Delete confirmed Group C files** rather than parking them in `legacy/`
 
 ## Entry Point Paths to Site Planner
 
