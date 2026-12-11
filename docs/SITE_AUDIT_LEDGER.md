@@ -11,7 +11,7 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, about 23:55 UTC (one checks list LIVE-6 ported to main, in review; screen fixes MF-8 and UI-3 ported to main, in review; before that the engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
+Last updated: 2026-12-11, about 00:30 UTC (Homes panel SF-6, 7, 9, 10, 11 ported to main, in review; one checks list LIVE-6 ported to main, in review; screen fixes MF-8 and UI-3 ported to main, in review; before that the engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
@@ -103,7 +103,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | SF-3 | Panel opens on an empty tab | Merged, PR #498 | App | Local: opens on homes that fit. Not yet seen on live |
 | SF-4 | Lots and catalogue not designed for each other | Not started | Both | Owner decision on products |
 | SF-5 | Auto mix ignores price | Investigating (pricing: LIVE-3) | Both | |
-| SF-6, 7, 9, 10, 11 | One Homes panel, table of homes, reasons, layout, states | Built (in progress) | App | In review |
+| SF-6, 7, 9, 10, 11 | One Homes panel, table of homes, reasons, layout, states | Built, ported to main 2026-12-11, in review | App | `s2-homes-panel.patch` (9 commits, squashed to 4) applied with `git am -3` on branch `port-patches` from 8d4fcc1. The patch was built on #498, so it already reads main's `placedHome()` for the home on a lot, main's `designsForLot()` list and main's default tab; its `homeFacts.ts` replaces the panel's header-only `portfolioFacts()`, one source for the table, plan and Home Mix. Two import conflicts in `SiteWorkspace.tsx` (land basis clause, home overlap) kept both; one in `placement.ts` keeps main's Warwick revision 8 drive face in the motor-court check and adds the refusal reason. With that revision the 2400 W Heiman refusal count moves 31 Warwick refusals from width to depth (134 wide, 126 deep; was 165, 95); 722 refusals and 52 fits unchanged; test updated. `npx vitest run src/components/site-planner src/features/site-plan`: 322 files, 2,466 tests pass (HomesPanel, placementReasons, planStates, frameBounds, SiteWorkspace Homes button). Type check 2,262 errors before and after, none added in the touched files; lint 0 errors. Not done here: SF-7's "fits N of M lots" per home, and SF-11's story-limit fallback, kept panel state, reload and stock apply. Not seen on live |
 | SF-8 | Fill all lots with a mix | Not started | App | |
 
 ## MF: multifamily

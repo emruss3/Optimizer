@@ -49,7 +49,7 @@ Each file is `git format-patch` output; apply with `git am` on a branch from `ma
 | Patch | Scope | State |
 |---|---|---|
 | `s1-screen-fixes.patch` | MF-8, UI-3: Compare options empty state, Escape, Garage levels link, working bar on a failed context | Ported to main 2026-12-10 (branch `port-patches`, conflicts in `EngineWorkingBar.tsx` and `SiteWorkspace.tsx` resolved by intent), in review |
-| `s2-homes-panel.patch` | SF-6, 7, 9, 10, 11: one Homes panel, table of homes, reasons, states | Built (7 commits); review not finished |
+| `s2-homes-panel.patch` | SF-6, 7, 9, 10, 11: one Homes panel, table of homes, reasons, states | Ported to main 2026-12-11 (branch `port-patches`, 9 commits squashed to 4; import conflicts in `SiteWorkspace.tsx` and the motor-court check in `placement.ts` resolved by intent, keeping main's `placedHome()` and Warwick revision 8), in review |
 | `s2-keep-plan-on-overlap.patch` | MAX-4: a subdivision is kept when one home overlaps | Built; review not finished |
 | `s2-one-checks-list.patch` | LIVE-6: one list of checks for every tab | Ported to main 2026-12-10 (branch `port-patches`, conflict in `SiteWorkspace.tsx` takeoff failure path resolved by intent), in review |
 | `s2-typecheck-gate.patch` | PROC-1: type check in CI against a baseline | Ported to main 2026-12-10 (branch `port-patches`, baseline regenerated from 8d4fcc1), in review |
