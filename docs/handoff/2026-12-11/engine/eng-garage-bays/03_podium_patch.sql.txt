@@ -1,0 +1,39 @@
+-- Applied as migration mf_garage_bays_podium_off_2026_12_11.
+-- MF-4 engine half: the podium drafter counts its garage levels from bays (fn_mf_garage_bays) instead of a flat
+-- 370 sq ft a stall. Behind training.ai_config mf_garage_bays.on (false); set_config('mf.garage_bays','on',true)
+-- turns it on for one transaction. Off: the output is unchanged.
+insert into training.ai_config(key, value) values ('mf_garage_bays', jsonb_build_object('on', false,
+  'opts', jsonb_build_object('stall_w_ft', 9, 'stall_d_ft', 18, 'aisle_ft', 24, 'ramp_rise_ft', 10, 'ramp_grade', 0.12, 'ramp_landing_ft', 24, 'stairs', 2, 'elevators', 1),
+  'source', '2026-12-11 MF-4 (audit 12-10): count garage stalls from per-arm bays, as the app draws them (connectedGarageLayout.ts), not a flat sq ft a stall'))
+on conflict (key) do nothing;
+
+do $$
+declare src text; a1 text; a2 text; a3 text; a4 text; m0 text;
+begin
+  select pg_get_functiondef('public.fn_generate_podium_site_plan(integer,text,integer,uuid)'::regprocedure) into src;
+  m0 := md5(src);
+  if m0 <> '02e72a5dd05feaa619fb562f644e0cb1' then raise exception 'podium md5 drifted: %', m0; end if;
+  a1 := 'pool_amenity jsonb := ''[]''::jsonb;' || chr(10) || 'begin';
+  a2 := '  per_lv := floor(aP / (cfg->>''garage_sf_per_stall'')::numeric);' || chr(10);
+  a3 := '  if jsonb_array_length(pool_amenity) > 0 then out := out || jsonb_build_object(''amenity'', pool_amenity); end if;';
+  foreach a4 in array array[a1, a2, a3] loop
+    if (length(src) - length(replace(src, a4, ''))) / length(a4) <> 1 then raise exception 'anchor count <> 1: %', left(a4, 60); end if;
+  end loop;
+  src := replace(src, a1, 'pool_amenity jsonb := ''[]''::jsonb; gb jsonb;' || chr(10) || 'begin');
+  src := replace(src, a2, a2 ||
+'  -- MF-4 (training.ai_config mf_garage_bays, default off): the garage level counted from bays laid on each arm of the plate
+  if coalesce(nullif(current_setting(''mf.garage_bays'', true), ''''), case when coalesce((select value->''on'' from training.ai_config where key = ''mf_garage_bays'') = ''true''::jsonb, false) then ''on'' else ''off'' end) = ''on'' then
+    begin
+      gb := public.fn_mf_garage_bays(P, coalesce((select value->''opts'' from training.ai_config where key = ''mf_garage_bays''), ''{}''::jsonb));
+      if coalesce((gb->>''stalls'')::int, 0) > 0 then
+        flags := flags || jsonb_build_array(''garage_counted_from_bays_v1'');
+        gb := gb || jsonb_build_object(''flat_stalls_per_level'', per_lv, ''flat_sf_per_stall'', (cfg->>''garage_sf_per_stall'')::numeric);
+        per_lv := (gb->>''stalls'')::int;
+      else gb := null; end if;
+    exception when others then gb := null; flags := flags || jsonb_build_array(''garage_bays_failed_v1'');
+    end;
+  end if;
+');
+  src := replace(src, a3, '  if gb is not null then out := jsonb_set(out, ''{parking,garage_bays}'', gb - ''bays''); end if;' || chr(10) || a3);
+  execute src;
+end $$;

@@ -160,3 +160,36 @@ before land rises $70,123 (98,765 sq ft x $0.71).
 ### 2026-12-11 PR 553 review follow-up: PUBLIC execute revoked (MF-1 functions)
 
 Migration `mf_square_ring_revoke_public_2026_12_11`: `revoke execute ... from public` on `fn_mf_square_ring_pass`, `fn_mf_square_ring` and `fn_generate_podium_site_plan`. anon, authenticated and service_role keep their explicit grants (checked in `pg_proc.proacl` after), so no caller changes and no function body changed (md5s as recorded above). `fn_generate_podium_site_plan` search_path ("public, extensions", no pg_temp) is left for the next time that function is patched, as the review asked.
+
+### 2026-12-11 (evening) MF-4 engine half: garage counted from bays (off)
+
+Files: `docs/handoff/2026-12-11/engine/eng-garage-bays/` (01 new function, 02 floor of 330 sq ft a stall, 03 podium patch).
+Switch: `training.ai_config` `mf_garage_bays.on` false (opts: 9 x 18 ft stalls, 24 ft aisle, 10 ft rise at 12%, 24 ft
+landings, 2 stairs + 1 elevator bank, `min_sf_per_stall` 330); `set_config('mf.garage_bays','on',true)` for one
+transaction.
+
+- `fn_mf_garage_bays(geometry, jsonb)` new, md5 `fc6d4295...`, security invoker, search_path pinned, PUBLIC revoked.
+- `fn_generate_podium_site_plan` md5 `02e72a5d...` to `b278d875...`. When on, the garage level (`stalls_per_level`) is
+  the bay count instead of plate / 370, and `parking.garage_bays` carries the count, losses, sq ft a stall and the flat
+  number it replaced. Flag `garage_counted_from_bays_v1`.
+- Off: 553602, 558613 and 659461 podium plans byte-identical before and after (md5 `6b43eba8`, `4b646dc5`, `42615958`).
+  Anon through PostgREST: 200, same md5.
+- On (one transaction): 1023 21st Ave N 202 -> 218 a level (343 sq ft a stall), 353 -> 381 stalls; 2700 Charlotte 216 ->
+  243 (330), 378 -> 425; 468 Ponder 237 -> 265 (held to 330 from 310 bays), stalls stay 186 (the target). Homes
+  unchanged on all three (UZO: parking does not limit homes). 330 to 870 ms a call.
+- Release `mf_garage_bays_off_2026-12-11`. Drift 0.
+
+### 2026-12-11 (evening) Garage-parking option in fn_max_buildout (off)
+
+File: `docs/handoff/2026-12-11/engine/eng-garage-option/proposal.sql.txt`. Owner ruling 12-11: the engine keeps the
+parking (supersedes `p487850-max/ENGINE.md` item 3) and returns the garage option so Compare options can price it.
+Switch: `max_buildout_garage_option.on` false (`garage_sf_per_stall` 340); `set_config('mf.garage_option','on',true)`.
+
+- `fn_max_buildout_attach_garage(jsonb, text)` new, md5 `05db1688...`, security definer, search_path pinned, PUBLIC
+  revoked. `fn_max_buildout` md5 `26bb430a...` to `85692a82...` (one line: the attacher after the base call).
+- Off: `fn_max_buildout` 487850, 553602, 659461 byte-identical (md5 `4324fdcf`, `c4c3a71a`, `9a4f3d28`); anon 200, same md5.
+- Incident: the first version ran as the caller, and anon cannot read `training.ai_config`, so `fn_max_buildout` returned
+  401 through PostgREST for about 22 s (22:59:09 to 22:59:31 UTC) until the attacher was made security definer.
+- On, 1011 21st Ave N: `garage_parking_option` 240,240 GSF (FAR binds), 320 homes at 750 sq ft (410 stalls, 2 garage
+  levels under a 72,072 sq ft plate), 274 at 875 (373 stalls, 2 levels), 154 at 1,550; surface maximum 108, so +212.
+- Release `max_buildout_garage_option_off_2026-12-11`. Drift 0.

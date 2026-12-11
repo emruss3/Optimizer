@@ -394,7 +394,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; engine `pending` + `fn_mf_rework_to_fit_app` on live, switched off (`mf_rework_pending_off_2026-12-11`, engine-long v11, #553); app half (call it on the long path) not started — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 10 |
 | MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors); engine squaring on live, switched off (`mf_square_ring_off_2026-12-11`, #553), not a clear win yet — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 6 |
 | MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); engine `floor_schedule` on live, switched off (`mf_floor_schedule_off_2026-12-11`, #553); app half (read and draw it) not started — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 7 |
-| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); waiting on engine (per-arm count) — verified (ledger) | 11 |
+| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); engine half on live, switch off (`mf_garage_bays`), claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) — app to read `parking.garage_bays` | 11 |
 | MF-6 | Exit travel distance not checked | P1 | M | not started; waiting on owner (decision 12: exit travel limit) before/with work — verified (ledger + decisions) | 32 |
 | MF-7 | Surface lots over-parked | P1 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
 | MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger) | 33 |
@@ -428,7 +428,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | LIVE-9 | "Queued" bar with no outcome | P1 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
 | LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | not started — verified (ledger) | 21 |
 | GRD-5 | Aprons and front walks climbing from the door | P0 | S | merged (#501 partly); waiting on ground mesh (remaining) — verified (ledger) | 39 |
-| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | not started; engine half waiting on engine / owner decision 4 — verified (ledger) | 22 (wiring 39) |
+| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | app part merged #559; engine half (mews walk) claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), not started | 22 (wiring 39) |
 | GRD-8 | Apartment entries with no walk | P1 | M | not started — verified (ledger) | 23 |
 | GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | live-seen (#503, 2026-12-10) — verified (ledger Done) | 1 |
 | GRD-10 | Driveways over 12% in the plan | P1 | M | live-seen screen (#525, 2026-12-11); plan half waiting on ground mesh; walk level waiting on owner (decision 2) — verified (ledger) | 14, 39 |
@@ -454,7 +454,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger) | 34 |
 | PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger) | 13 |
 | NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | not started — inferred (no ledger row) | 26 |
-| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, 2026-12-11 as LIVE-11); waiting on engine (access reading) — verified (ledger LIVE-11) | 17 |
+| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, as LIVE-11); engine reading checked: correct (550510 has no street frontage; reached only across 2518 W Heiman St), no engine change — claimed: Claude engine thread | 17 |
 | NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | live-seen (#524, 2026-12-11 as LIVE-12 / CAP-4 step 1) — verified (ledger) | 3 |
 
 70 items. Also checked in batch 1, with no brief of their own: SF-1, SF-2, SF-3, NUM-2, NUM-3, NUM-4, NUM-5, NUM-7,
