@@ -47,6 +47,8 @@ export interface MfCountLimits {
     basis: string | null;
     /** where the code sets no minimum: the overlay, else the district */
     codePlace: string | null;
+    /** the code's own words for it ("17.20.040.G: no parking required within the UZO; ...") */
+    codeSource: string | null;
     stallsDrawn: number | null;
     stallsBasis: number | null;
     homesIfParkingLimited: number | null;
@@ -83,6 +85,7 @@ export function parseMfCountLimits(raw: unknown): MfCountLimits | null {
       codeRequiresParking: bool(p.code_requires_parking),
       basis: str(p.basis),
       codePlace: str(code?.overlay) ?? str(code?.district),
+      codeSource: str(code?.source),
       stallsDrawn: num(p.stalls_drawn),
       stallsBasis: num(p.stalls_basis),
       homesIfParkingLimited: num(p.homes_if_parking_limited),
@@ -102,6 +105,17 @@ export function mfCountLimitsOf(resp: unknown): MfCountLimits | null {
   return parseMfCountLimits(obj(obj(r.metrics)?.unit_program)?.limits)
     ?? parseMfCountLimits(obj(r.unit_program)?.limits)
     ?? parseMfCountLimits(obj(r.unit_program_feedback)?.limits);
+}
+
+/**
+ * The basis of a requirement of none, as the record states it: "Urban Zoning Overlay: no minimum (Metro Code
+ * 17.20.040.G)". Null unless the engine says the code requires no parking here.
+ */
+export function noParkingRequiredBasis(l: MfCountLimits | null | undefined): string | null {
+  const p = l?.parking;
+  if (p?.codeRequiresParking !== false) return null;
+  const section = p.codeSource?.match(/^\s*([0-9][0-9A-Za-z.]*)\s*:/)?.[1] ?? null;
+  return `${p.codePlace ?? 'The zoning code'}: no minimum${section ? ` (Metro Code ${section})` : ''}`;
 }
 
 /** What binds, in words a reader knows: a market target is never called required parking. */

@@ -32,7 +32,7 @@ import {
   type ParkingFacility,
 } from './parkingFacility';
 import { isEntryRouteKind } from '../scene/entryRoute';
-import { mfCountLimitsOf, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
+import { mfCountLimitsOf, noParkingRequiredBasis, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -1644,7 +1644,18 @@ export function seedFamilyPlanToElements(
     (schematicGarage || operableClientGarage) && !authoritativeGarage ? null : stallsReported
   );
   const summaryDisagrees = layoutCount != null && stallsReported != null && layoutCount !== stallsReported;
-  const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  // the code's requirement, where the unit program says the code requires no parking (the Urban Zoning Overlay): 0, with
+  // its basis, and the engine's stall target kept as the market target it is (1011 21st Ave N, fid 487850: "108
+  // required" on six views under a header that said the code requires none)
+  const countLimits = mfCountLimitsOf(resp);
+  const noneRequiredBasis = opts.house ? null : noParkingRequiredBasis(countLimits);
+  const parkingField = (resp as { parking_field?: { stalls_required?: unknown; stalls_code_max?: unknown } | null }).parking_field ?? null;
+  const engineTarget = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  const stallsRequired = noneRequiredBasis ? 0 : engineTarget;
+  const marketTarget = num(resp.parking?.market_target)
+    ?? (noneRequiredBasis ? num(parkingField?.stalls_required) ?? (engineTarget && engineTarget > 0 ? engineTarget : null) : null);
+  // the parking code's maximum (release parking_code, snapshot mf_parking_code_uzo_fit, off on live): a ceiling, never a minimum
+  const codeMax = num((m as { stalls_code_max?: unknown }).stalls_code_max) ?? num(parkingField?.stalls_code_max);
   const parkingStatus = opts.house
     ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
     : operableClientGarage && !authoritativeGarage
@@ -1687,8 +1698,10 @@ export function seedFamilyPlanToElements(
         ...(!opts.house && stallsRequired != null && typeof resp.parking?.legal_basis === 'string' && resp.parking.legal_basis.trim()
           // the code's part only: "Urban Zoning Overlay: no minimum (Metro 2022); stalls toward market ratio 1.388" names
           // the market ratio after the semicolon, which is a target, not the basis of a requirement
-          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() } : {}),
-        ...(num(resp.parking?.market_target) != null ? { parkingMarketTarget: num(resp.parking?.market_target)! } : {}),
+          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() }
+          : noneRequiredBasis ? { parkingRequiredBasis: noneRequiredBasis } : {}),
+        ...(marketTarget != null ? { parkingMarketTarget: marketTarget } : {}),
+        ...(!opts.house && codeMax != null ? { parkingCodeMax: codeMax } : {}),
         stallsDrawn: stallsDrawn ?? undefined,
         stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined
@@ -1773,7 +1786,7 @@ export function seedFamilyPlanToElements(
     basis: resp.plan_basis ?? null,
     flags,
     parkingFacility,
-    limits: mfCountLimitsOf(resp),
+    limits: countLimits,
   };
 }
 

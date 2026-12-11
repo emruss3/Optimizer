@@ -159,6 +159,16 @@ export interface SiteMetrics {
   parkingRequiredBasis?: string;
   /** The market parking target the engine aims at where the code asks for fewer: never a requirement, never a cap on homes. */
   parkingMarketTarget?: number;
+  /**
+   * The most stalls the code allows, where it sets a maximum (Nashville's Urban Zoning Overlay: Table 17.20.030's UZO
+   * column; the engine's `stalls_code_max`, release parking_code, off on live until it is switched on). Never a minimum.
+   */
+  parkingCodeMax?: number;
+  /**
+   * The drawn surface stalls that do not pass the stall and aisle screen, grouped by why, with the bays they are on
+   * (site-plan api/surfaceParkingRecord). Absent when the screen did not run; empty when every drawn stall passes.
+   */
+  stallsScreenFailures?: Array<{ reason: string; stalls: number; bays: string[] }>;
   /** Stalls laid out on each level of a garage the app draws (site-plan api/parkingRecord), P1 … then B1 …. */
   garageLevelStalls?: Array<{ label: string; drawn: number; planned: number | null; sqFt?: number | null; reachable?: number | null }>;
   /**
