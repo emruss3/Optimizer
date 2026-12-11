@@ -37,6 +37,7 @@ import { wktLines, wktPoint, wktPolygons, wktMemberPolygons } from './wkt';
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc } from './engineGate';
 import { accessConflictLine } from './accessFinding';
+import type { HeldLand } from './countLimits';
 
 export type SfV1Basis = 'by_right' | 'override';
 
@@ -324,6 +325,13 @@ export function withoutPattern(opt: SfV1Options): SfV1Options {
   return rest;
 }
 
+/** The same options without the fill scenario: the way back to the flood hold the code sets. */
+export function withoutFlood(opt: SfV1Options): SfV1Options {
+  const { flood: _flood, ...rest } = opt;
+  void _flood;
+  return rest;
+}
+
 function cleanOpt(opt: SfV1Options | null | undefined): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(opt ?? {})) if (v !== undefined && v !== null) clean[k] = v;
@@ -491,6 +499,35 @@ export interface SfV1Summary {
   ms: number | null;
   generatorVersion: string | null;
   basisLine: string;
+}
+
+/**
+ * The land the generator holds out of the layout, by cause, in the answer's own acres: the flood hold (the flood
+ * hazard area, or only the regulatory floodway under the fill scenario), the hillside hold (over 25% slope) and the
+ * wetland and water-buffer pieces. The hillside hold is counted once: on a drawn plan it is also among the natural
+ * pieces. A plan that carries no flood figure of its own takes the site's (fn_sf_v1_site_app).
+ */
+export function sfV1HeldLand(
+  s: Pick<SfV1Summary, 'floodHold' | 'heldAcres' | 'hillsideAcres' | 'openPieces'>,
+  siteHeldAcres?: number | null,
+): HeldLand[] {
+  const out: HeldLand[] = [];
+  const flood = s.heldAcres ?? siteHeldAcres ?? 0;
+  if (flood > 0) out.push({ kind: s.floodHold === 'floodway' ? 'floodway' : 'flood', acres: flood });
+  // the engine's own name for a natural piece decides its source: land beside a wetland is not the wetland
+  const natural = (source: ConstraintSource[]) => s.openPieces
+    .filter(p => /^natural/i.test(p.kind) && (p.acres ?? 0) > 0 && source.includes(constraintSourceOf(p.kind)))
+    .reduce((a, p) => a + (p.acres ?? 0), 0);
+  const hillside = s.hillsideAcres != null && s.hillsideAcres > 0 ? s.hillsideAcres : natural(['slope']);
+  if (hillside > 0) out.push({ kind: 'hillside', acres: hillside });
+  const wetland = natural(['wetland', 'wetland_buffer']);
+  if (wetland > 0) out.push({ kind: 'wetland', acres: wetland });
+  return out;
+}
+
+/** The fill scenario is the plan on the sheet: an override whose answer holds out only the regulatory floodway. */
+export function sfV1FillScenarioOn(s: Pick<SfV1Summary, 'basis' | 'floodHold'>): boolean {
+  return s.basis === 'override' && s.floodHold === 'floodway';
 }
 
 type Poly3857 = { type: 'Polygon'; coordinates: number[][][] };

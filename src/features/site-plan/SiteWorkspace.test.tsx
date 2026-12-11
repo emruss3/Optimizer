@@ -384,6 +384,36 @@ describe('SiteWorkspace: the project tabs (proforma workspace reorganization, 20
   });
 });
 
+describe('SiteWorkspace: the header says what limits the home count (owner, 2026-12-10; MAX-2)', () => {
+  it('reads the engine\'s limits off the plan and words them under the count, on the planner and on Financials', async () => {
+    compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));
+    genV2Mock.mockImplementation(async (_fid, ctxId) => {
+      const resp = serverResp(ctxId);
+      // the unit program as the engine returns it since the parking switch (metrics.unit_program.limits)
+      (resp.metrics as Record<string, unknown>).unit_program = { units: 40, binding: 'building area', limits: { homes: 40, binding: 'building area', homes_on_building_area_alone: 40,
+        parking: { limits_homes: false, code_requires_parking: false, code: { overlay: 'Urban Zoning Overlay', district: 'MUG' }, homes_if_parking_limited: 34, homes_kept_by_not_limiting: 6 } } };
+      return resp;
+    });
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const line = await screen.findByTestId('project-count-limit', undefined, { timeout: 8000 });
+    expect(line.getAttribute('data-binding')).toBe('building area');
+    expect(line.textContent).toBe('40 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 6 more homes than a market parking target would allow.');
+    expect(screen.getByTestId('project-fact-units').textContent).toContain('Units40');
+    // an apartment plan offers no lot override
+    expect(screen.queryByTestId('project-count-limit-action')).toBeNull();
+    // the same line stays under the count on the Financials tab
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(screen.getByTestId('project-count-limit').textContent).toContain('40 homes, limited by building area.');
+  }, 15000);
+
+  it('a plan whose engine answer carries no limits shows no line', async () => {
+    compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('project-fact-units', undefined, { timeout: 8000 });
+    expect(screen.queryByTestId('project-count-limit')).toBeNull();
+  }, 15000);
+});
+
 describe('SiteWorkspace: selected-use transition owns exactly one context', () => {
   it('a use switch clears the old slot, a STALE compile cannot reclaim it, and generation waits for the new compile', async () => {
     const dMf = deferred<PlannerContextResponse | null>();
@@ -770,6 +800,23 @@ describe('SiteWorkspace: a subdivision is not thrown away because one home overl
     expect(screen.getByTestId('sfv1-lots').textContent).toBe('5 lots');
     expect(screen.queryByText(/By-right subdivision rejected/)).toBeNull();
     expect(screen.queryByText(/Plan rejected/)).toBeNull();
+  }, 15000);
+
+  it('a plan far under the district maximum says what holds the land out, with the fill scenario on the header (0 Martingale Dr, MAX-5)', async () => {
+    // the same five lots with most of the parcel in the flood hazard area, held out before the layout
+    open({ ...delk.deep, ogc_fid: 669046, held_acres: 3.5 });
+    const line = await screen.findByTestId('project-count-limit', undefined, { timeout: 8000 });
+    // the count and its maximum stay as they were
+    expect(screen.getByTestId('project-fact-lots').textContent).toBe('Lots5/ 38 max');
+    const sentence = '5 lots by right: 3.5 of 4.5 acres are in the flood hazard area. That land accounts for about 30 of the 38 max.';
+    expect(line.textContent).toContain(sentence);
+    // the panel leads with the same line
+    expect(screen.getByTestId('sfv1-count-limit').textContent).toContain(sentence);
+    // the header's button is the panel's own override, through the same handler
+    const before = sfV1PlanMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('project-count-limit-action'));
+    await waitFor(() => expect(sfV1PlanMock.mock.calls.length).toBe(before + 1));
+    expect((sfV1PlanMock.mock.calls[before] as unknown[])[1]).toEqual({ flood: 'floodway' });
   }, 15000);
 
   it('still rejects a plan that fails for anything else, with the area in sq ft', async () => {

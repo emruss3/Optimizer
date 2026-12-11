@@ -30,6 +30,7 @@ import {
   type ParkingFacility,
 } from './parkingFacility';
 import { isEntryRouteKind } from '../scene/entryRoute';
+import { mfCountLimitsOf, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -205,6 +206,8 @@ export interface MfPlanResponse {
   unit_program_feedback?: {
     units?: number | null; units_generator?: number | null; binding?: string | null;
     unit_mix?: Record<string, number> | null; by_type?: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null;
+    /** what limits the count and what it costs; the engine puts it in `metrics.unit_program.limits` (api/countLimits) */
+    limits?: MfCountLimitsRaw | null;
   } | null;
   parcel_ogc_fid?: number;
   typology?: string;
@@ -279,6 +282,8 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   metrics: SiteMetrics | null;
   basis: string | null;
   flags: string[];
+  /** what limits the home count and what it costs, as the engine's unit program reports it */
+  limits: MfCountLimits | null;
 } {
   const now = new Date().toISOString();
   const elements: Element[] = [];
@@ -467,6 +472,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         ...(summaryDisagrees ? ['parking_summary_disagrees'] : []),
       ]),
     ],
+    limits: mfCountLimitsOf(resp),
   };
 }
 
@@ -1017,7 +1023,7 @@ export function seedFamilyPlanToElements(
     /** Mapped street-frontage polylines in the plan frame (EPSG:3857). */
     frontageLines?: number[][][] | null;
   } = {}
-): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
+): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null; limits: MfCountLimits | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
   const meta = { createdAt: now, updatedAt: now, source: 'ai-generated' as const };
@@ -1732,6 +1738,7 @@ export function seedFamilyPlanToElements(
     basis: resp.plan_basis ?? null,
     flags,
     parkingFacility,
+    limits: mfCountLimitsOf(resp),
   };
 }
 
