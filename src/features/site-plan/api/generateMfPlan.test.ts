@@ -558,13 +558,14 @@ describe('seed_v2 payload family (order-6)', () => {
 
   it('strips GeoJSON CRS metadata from seed geometries before they reach the canvas', () => {
     const crs = { type: 'name', properties: { name: 'EPSG:2274' } };
-    const withCrs: SeedFamilyResponse = {
+    const seedBld = SEED_RESP.buildings![0]!;
+    const withCrs = {
       ...SEED_RESP,
-      buildings: SEED_RESP.buildings.map((b) => ({
-        ...b,
-        geom_2274: { ...b.geom_2274, crs } as typeof b.geom_2274,
-      })),
-    };
+      buildings: [{
+        ...seedBld,
+        geom_2274: { ...seedBld.geom_2274, crs } as typeof seedBld.geom_2274,
+      }],
+    } as unknown as SeedFamilyResponse;
     const { elements } = seedFamilyPlanToElements(withCrs);
     const buildings = elements.filter((e) => e.type === 'building');
     expect(buildings).toHaveLength(1);
