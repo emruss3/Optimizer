@@ -135,7 +135,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Utilities: water, sewer, storm, electric</div>
           <h2 className="text-lg font-semibold text-slate-900">{sheet?.address ?? 'Current plan'}</h2>
-          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site ? `${r.site.acres} ac` : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
+          <div className="text-xs text-slate-500">{[sheet?.zoning, sheet?.acres ?? (r.site ? `${r.site.acres} ac` : null), sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
         </div>
         <div className="text-right">
           <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Concept · not for construction</span>

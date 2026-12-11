@@ -171,6 +171,9 @@ import { buildStackParking, firstParkingLevelId } from './render3d/buildingStack
 import { garageLevelCounts } from './scene/garageLevels';
 import { plannerEscape, leavingAsksFirst, SELF_CLOSING_ON_ESCAPE, type EscapeLayer } from './ui/plannerEscape';
 import type { GarageReviewModel } from './render3d/garageReview';
+import { gradingRates as gradingRatesOf } from './api/gradingRates';
+import { grossAcres, grossAcresText, grossAndNetDensity, siteAcres } from './api/siteAcres';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from './render3d/driveLimit';
 import { accessFinding, frontageLinesInPlanFrame, ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
@@ -4110,6 +4113,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return null;
     }
   }, [parcel?.geometry]);
+  // one record of the site's acreage, each figure named: deeded, mapped, and the acres the layout is planned on when
+  // land is held out of it (site audit 12-10, NUM-10a: 13.18, 13.15 and 10.99 ac on one parcel, none of them named)
+  const siteAcreage = useMemo(() => siteAcres({ deeded: parcel.deeded_acres, mapped: mappedAcres,
+    planning: sfV1Summary?.siteAcres, held: sfV1Summary?.heldAcres }), [parcel.deeded_acres, mappedAcres, sfV1Summary]);
+  const siteAcresLabel = grossAcresText(siteAcreage);
+  // a subdivision on a site with land held out: the lots over the whole site, and over the acres planned
+  const sfV1Density = sfV1Summary ? grossAndNetDensity(sfV1Summary.lots, siteAcreage, sfV1Summary.densityDuAc) : null;
   const sheetTitle = useMemo(
     () =>
       buildSheetTitleBlock({
@@ -4586,7 +4596,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // a subdivision's count is the engine's lot count; the massing metrics carry none
     if (!units && sfV1OnSheet && sfV1Summary) {
       data.push({ label: 'Lots', value: n(sfV1Summary.lots) });
-      if (sfV1Summary.densityDuAc != null) data.push({ label: 'Density', value: `${n(sfV1Summary.densityDuAc, 1)} per acre` });
+      // on a site with land held out, the gross figure is on the site area printed above it, and the engine's is named
+      const both = grossAndNetDensity(sfV1Summary.lots, siteAcreage, sfV1Summary.densityDuAc);
+      if (both) data.push({ label: 'Density', value: `${n(both.gross, 1)} per acre gross · ${n(both.net, 1)} on ${n(siteAcreage.planning!, 2)} ac net of held land` });
+      else if (sfV1Summary.densityDuAc != null) data.push({ label: 'Density', value: `${n(sfV1Summary.densityDuAc, 1)} per acre` });
     } else if (!units && thV3OnSheet && thV3Summary) {
       data.push({ label: 'Homes', value: n(thV3Summary.homes) });
       if (thV3Summary.homesPerAcre != null) data.push({ label: 'Density', value: `${n(thV3Summary.homesPerAcre, 1)} per acre` });
@@ -4597,7 +4610,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // Townhome guest parking lives in decision rows — do not invent a total-stalls SITE DATA line.
     if (stalls && !thV3OnSheet) data.push({ label: 'Parking', value: `${n(stalls)} stalls${units ? ` · ${n(stalls / units, 2)} per home` : ''}` });
     return { project: sheetTitle.project, subtitle: sheetTitle.subtitle, date: sheetTitle.date, notes: sheetTitle.notes, data: seedViewOn ? [] : data };
-  }, [sheetTitle, mappedAcres, parcel.deeded_acres, parcel.zoning, metrics, detachedSfOnSheet, seedViewOn, sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary]);
+  }, [sheetTitle, mappedAcres, parcel.deeded_acres, parcel.zoning, metrics, detachedSfOnSheet, seedViewOn, sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, siteAcreage]);
   // The sheet's picture: the ground it shows, rendered from above from the
   // same model the 3D view draws. Loaded when a sheet first asks for it.
   const archStyle = useArchStyle();
@@ -4698,7 +4711,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           } : null);
           const drives = grade?.frontage?.drives ?? [];
           setDrivewayScreen(drives.length ? { revision: scene.identity.planRevision ?? null,
-            maxPct: Math.round(Math.max(...drives.map(d => d.maxGrade)) * 1000) / 10, limitPct: 12 } : null);
+            maxPct: Math.round(Math.max(...drives.map(d => d.maxGrade)) * 1000) / 10, limitPct: DRIVE_LIMIT_PCT } : null);
         }
         // one reading of the plan's quantities for the pro forma and the tie-out tests (render3d/planTakeoff)
         const { walls: takeoff, earth, moved, utilities, quantities } = planTakeoff(data, grade, scene.buildings, frontageLocal(data));
@@ -4786,16 +4799,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // The Grading tab: the cut/fill measured on the 3D's own finished surface, with the engine's figures beside it, priced at the
   // pro forma's earthwork and wall rates when it has run (owner, 12-07: "build it")
   const [gradingState, setGradingState] = useState<GradingState>({ status: 'idle' });
-  const gradingRates = useMemo(() => {
-    const line = (re: RegExp) => pricedFin?.budget?.find(l => re.test(l.line))?.rate;
-    const excavationCy = line(/earthwork/i), wallFaceSf = line(/retaining wall/i), borrowCy = line(/borrow/i);
-    // the haul-off line carries its own truck size: "Export surplus (haul off, 7,000 CY)", 700 loads
-    const haul = pricedFin?.budget?.find(l => /export surplus/i.test(l.line));
-    const haulCy = haul ? Number(/([\d,]+) CY/.exec(haul.line)?.[1]?.replace(/,/g, '')) : NaN;
-    const haulCyPerLoad = haul?.qty && Number.isFinite(haulCy) ? haulCy / haul.qty : undefined;
-    return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf, ...(borrowCy != null ? { borrowCy } : {}),
-      ...(haul?.rate != null && haulCyPerLoad ? { haulLoad: haul.rate, haulCyPerLoad } : {}) } : undefined;
-  }, [pricedFin]);
+  const gradingRates = useMemo(() => gradingRatesOf(pricedFin?.budget), [pricedFin]);
   const gradingWanted = viewMode === 'grading' || viewMode === 'utilities' || (showGrading && viewMode === '2d');
   // the Utilities view: water, sewer and electric laid out on the same graded surface (owner, 12-08)
   const [utilitiesState, setUtilitiesState] = useState<UtilitiesState>({ status: 'idle' });
@@ -5247,7 +5251,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? [entryCount ? `${connectedEntries} of ${entryCount} modeled door-to-frontage walks` : null,
       frontageGaps ? 'Frontage gap remains' : null, 'Concept grade · public tie-in not verified'].filter(Boolean).join(' · ')
     : null;
-  const drivewayNeedsReview = currentDrivewayScreen != null && currentDrivewayScreen.maxPct > currentDrivewayScreen.limitPct;
+  const drivewayNeedsReview = currentDrivewayScreen != null && driveOverLimit(currentDrivewayScreen.maxPct);
   const feasibility = assessPlanFeasibility({
     revision: planRevisionForPricing, drawing: designDrawing,
     multifamily: financialsSheet?.kind === 'mf',
@@ -6197,6 +6201,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         address={parcel.address ?? `Parcel ${parcelIdStr}`}
         zoning={(parcel.zoning as string | undefined) ?? null}
         acres={mappedAcres ?? parcel.deeded_acres ?? null}
+        acresBasis={grossAcres(siteAcreage)?.basis ?? null}
         optionLabel={exportSchemeName}
         options={shellOptions}
         activeOptionId={publishedOptionId}
@@ -7088,9 +7093,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {viewMode === 'utilities' ? (
-            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null, acres: siteAcresLabel }} /></div>
           ) : viewMode === 'grading' ? (
-            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null,
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null, acres: siteAcresLabel,
               pricingBasis: selectedModel?.kind === 'rental'
                 ? `Cost basis · ${selectedModel.selected.basis.costLedger.basis}. Compare quantities and separate construction rates in Financials.`
                 : 'Confirm the priced earthwork quantities and rates in Financials before relying on costs.' }} /></div>
@@ -7270,7 +7275,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             thV3OnSheet && thV3Summary
               ? { lots: thV3Summary.homes, densityDuAc: thV3Summary.homesPerAcre, fails: thV3Summary.requiredFails, status: 'done', label: 'Townhomes', densityLabel: 'homes / ac' }
               : sfV1Summary && !displayElements.some(e => e.id.startsWith('sfseed-'))
-              ? { lots: sfV1Summary.lots, densityDuAc: sfV1Summary.densityDuAc, fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
+              ? { lots: sfV1Summary.lots, ...(sfV1Density ? { densityDuAc: sfV1Density.gross, densityLabel: 'du / ac gross', netDensityDuAc: sfV1Density.net } : { densityDuAc: sfV1Summary.densityDuAc }), fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
               : legacyLots != null
               // the legacy lot generator's answer: a lot count, provisional (no code tests ran on it)
               ? { lots: legacyLots, densityDuAc: mappedAcres && mappedAcres > 0 ? Math.round((legacyLots / mappedAcres) * 100) / 100 : null, fails: [], status: 'done', legacy: true }
@@ -7714,7 +7719,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           plannerCtx={plannerCtx}
           violations={violations}
           lineageFlags={planLineage?.flags ?? []}
-          acres={parcel.deeded_acres ?? null}
+          acres={mappedAcres ?? parcel.deeded_acres ?? null}
+          acresBasis={grossAcres(siteAcreage)?.basis ?? null}
           onClose={() => setExportOpen(false)}
         />
       )}

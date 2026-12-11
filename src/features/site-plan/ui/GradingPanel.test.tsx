@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import GradingPanel, { contourSegments, lotOf } from './GradingPanel';
 import type { GradingReport } from '../render3d/gradingReport';
+import { DRIVE_LIMIT_PCT } from '../render3d/driveLimit';
+import { STREET_STANDARDS } from '../render3d/streetDesign';
 
 const report: GradingReport = {
   map: { x0: 0, y0: 0, cellM: 2, nx: 2, ny: 2, depthM: new Float32Array([-1, 0.5, 0, 2]), existingFt: new Float32Array([500, 501, 502, 503]), finishedFt: new Float32Array([499, 501.5, 502, 505]) },
   streetArrows: [],
   earthwork: { cutCy: 1200, fillCy: 900, netCy: -300, streetCutCy: 400, streetFillCy: 100, disturbedAcres: 1.2, cellFt: 7 },
   pads: [{ id: 'h1', label: 'House 1', engineFt: 506.6, modelFt: 506.6, existingLowFt: 505, existingHighFt: 509, cutFt: 2.4, fillFt: 1.6 }],
+  padBanks: [],
   drives: [{ id: 'd1', label: 'House 1', lengthFt: 40, riseFt: 3, maxGradePct: 7.5, stations: [{ ft: 0, existingFt: 500, finishedFt: 500 }, { ft: 40, existingFt: 504, finishedFt: 503 }] }],
   walks: [], walls: [{ path: [[0, 0], [4, 0]], bottomM: 0, topM: 1.5, height_ft: 4.9, length_ft: 13.1, face_sf: 64.2, cost: 5457, engineering: true }],
   wallGroups: [{ id: 'wall-0', source: 'engine', height_ft: 4.9, length_ft: 13.1, face_sf: 64.2, cost: 5457, engineering: true }],
@@ -35,6 +38,54 @@ describe('the Grading tab', () => {
   it('says when the grading cannot be measured', () => {
     render(<GradingPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
     expect(screen.getByTestId('grading-error').textContent).toMatch(/terrain data is unavailable/);
+  });
+});
+
+// site audit 12-10: GP-3 (4.65 ac disturbed on a 2.88 ac site), GP-6 (no earthwork cost without walls), GRD-10 (two
+// driveway limits) and NUM-10a (the site's acreage, named)
+describe('the Grading tab\'s site-work figures', () => {
+  const ring: Array<[number, number]> = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const onSite: GradingReport = { ...report,
+    earthwork: { ...report.earthwork, disturbedAcres: 4.65, disturbedSf: { property: 123010, rightOfWay: 4356, offProperty: 75184 } },
+    site: { ring, acres: 2.88, onsiteAcres: 2.82, rightOfWayAcres: 0.1, offsiteAcres: 1.73 } };
+
+  it('reads the disturbed ground on the property, never more than the site, with what is past the line beside it', () => {
+    render(<GradingPanel state={{ status: 'done', report: onSite }} sheet={{ acres: '2.89 ac mapped' }} />);
+    const totals = screen.getByTestId('grading-totals').textContent!;
+    expect(totals).toContain('2.82 ac');
+    expect(totals).toContain('on the property, of 2.89 ac mapped');
+    expect(totals).toContain('0.1 ac in the street right-of-way');
+    expect(totals).toContain('1.73 ac off the property');
+    expect(totals).not.toContain('4.65 ac');
+    // the header names the same acreage the project header does
+    expect(screen.getByTestId('grading-title').textContent).toContain('2.89 ac mapped');
+  });
+
+  it('falls back to the parcel ring\'s own area when the sheet gives no acreage, and to the whole area with no property line', () => {
+    const { unmount } = render(<GradingPanel state={{ status: 'done', report: onSite }} />);
+    expect(screen.getByTestId('grading-totals').textContent).toContain('on the property, of 2.88 ac');
+    unmount();
+    render(<GradingPanel state={{ status: 'done', report }} />);
+    expect(screen.getByTestId('grading-totals').textContent).toContain('1.2 ac');
+  });
+
+  it('shows the earthwork cost on a plan with no walls, and no wall cost', () => {
+    render(<GradingPanel state={{ status: 'done', report: { ...report, walls: [], wallGroups: [], costs: { earthwork: 40959, walls: null } } }} />);
+    const totals = screen.getByTestId('grading-totals').textContent!;
+    expect(totals).toContain('$40,959');
+    expect(totals).not.toContain('no quantity-based price applied');
+  });
+
+  it('marks a driveway over the street standards\' 12%, and one at 12% not', () => {
+    expect(DRIVE_LIMIT_PCT).toBe(STREET_STANDARDS.driveMaxGrade * 100);
+    const drive = (id: string, pct: number) => ({ ...report.drives[0]!, id, label: id, maxGradePct: pct });
+    render(<GradingPanel state={{ status: 'done', report: { ...report, pads: [], drives: [drive('a', 12.4), drive('b', 12)] } }} />);
+    const cells = Array.from(screen.getByTestId('grading-drives').querySelectorAll('td')).filter(td => /^1[0-9.]+%$/.test(td.textContent ?? ''));
+    const red = (pct: string) => cells.find(td => td.textContent === pct)!.className.includes('text-red-700');
+    expect(red('12.4%')).toBe(true);
+    expect(red('12%')).toBe(false);
+    expect(screen.getByTestId('grading-panel').textContent).toContain(`(${DRIVE_LIMIT_PCT}% limit)`);
+    expect(screen.getByTestId('grading-panel').textContent).not.toContain('12.5');
   });
 });
 

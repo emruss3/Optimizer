@@ -40,11 +40,12 @@ describe('ExportReport — the exit artifact', () => {
         violations={[]}
         lineageFlags={[]}
         acres={1.1}
+        acresBasis="mapped"
         onClose={onClose}
       />
     );
     expect(screen.getByText('2611 W HEIMAN ST')).toBeTruthy();
-    expect(screen.getByText(/Zoning RM40 · 1\.10 ac/)).toBeTruthy();
+    expect(screen.getByText(/Zoning RM40 · 1\.10 ac mapped/)).toBeTruthy();
     expect(screen.getByAltText('Site plan')).toBeTruthy();
     expect(screen.getByTestId('tabulation')).toBeTruthy();
     expect(screen.getByTestId('headline')).toBeTruthy();

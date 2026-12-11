@@ -1180,7 +1180,10 @@ export function sfV1SummaryLine(s: SfV1Summary): string {
   const basis = s.basis === 'override' ? 'as an OVERRIDE' : 'by right';
   if (s.lots === 0) return `0 lots ${basis}${s.reason ? ` — ${s.reason}` : ''} · generator: ${s.generatorVersion ?? 'sf_v1'}`;
   const module = s.lotWFt != null && s.lotDFt != null ? ` @ ${s.lotWFt} × ${s.lotDFt} ft` : '';
-  const dens = s.densityDuAc != null ? ` · ${s.densityDuAc} du/ac gross` : '';
+  // the engine divides the lots by the acres it plans on. With land held out those are not the gross site, and the
+  // figure says so (2400 W Heiman St: "3.91 du/ac gross" on 10.99 of 13.18 acres; site audit 12-10, NUM-10a)
+  const net = s.heldAcres != null && s.heldAcres > 0 && s.siteAcres != null && s.siteAcres > 0;
+  const dens = s.densityDuAc != null ? ` · ${s.densityDuAc} du/ac ${net ? `on ${s.siteAcres} ac net of held land` : 'gross'}` : '';
   const land = s.rowPct != null && s.lotPct != null ? ` · ${s.rowPct}% ${isDrivePattern(s.pattern) ? 'easement' : 'ROW'} / ${s.lotPct}% lots${s.openPct != null ? ` / ${s.openPct}% open` : ''}` : '';
   const flood = s.floodHold ? ` · flood hold: ${s.floodHold}` : '';
   const { passed } = checkCounts(s.tests);

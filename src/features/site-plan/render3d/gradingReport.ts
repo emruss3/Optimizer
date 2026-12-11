@@ -5,9 +5,10 @@
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
 import { extent } from './extent';
-import { conceptCourt, gradedEarthwork, gradingWorkPolygons, holesOfPolygon, type Grade, type GradeWall, type Terrain } from './terrain';
-import type { Earthwork } from './streetProfileReport';
+import { conceptCourt, gradedEarthwork, gradedPaving, gradingWorkPolygons, holesOfPolygon, type Grade, type GradeWall, type Terrain } from './terrain';
+import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
 import { STREET_STANDARDS } from './streetDesign';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from './driveLimit';
 
 const FT = 0.3048;
 
@@ -22,8 +23,9 @@ export interface GradingInput {
   enginePadFt?: Readonly<Record<string, number>>;
   engine?: EngineGradingSummary | null;
   name?: (id: string) => string;
-  /** $ per CY of earthwork and per SF of retaining-wall face (the site cost set's rates) */
-  rates?: { excavationCy: number; wallFaceSf: number; borrowCy?: number; haulLoad?: number; haulCyPerLoad?: number };
+  /** $ per CY of earthwork and per SF of retaining-wall face (the site cost set's rates). A plan with no walls has no
+   *  wall line in its budget, so the wall rate may be missing: the earthwork is priced all the same. */
+  rates?: { excavationCy: number; wallFaceSf?: number; borrowCy?: number; haulLoad?: number; haulCyPerLoad?: number };
   /** the property line, local metres: the limit of grading */
   site?: number[][];
 }
@@ -38,6 +40,9 @@ export interface GradingCheck { id: string; label: string; value: string; limit:
 export interface DriveProfile { id: string; label: string; lengthFt: number; riseFt: number; maxGradePct: number; basis?: 'mapped-frontage' | 'axis-study'; worstFromFt?: number; worstToFt?: number; stations: Array<{ ft: number; existingFt: number; finishedFt: number }>; from?: [number, number]; to?: [number, number] }
 export interface WalkReading { id: string; maxRunningPct: number; maxCrossPct: number; steps: number; worstCrossAt?: [number, number]; stepsAt?: Array<[number, number]> }
 export interface PadReading { id: string; label: string; engineFt: number | null; modelFt: number; existingLowFt: number; existingHighFt: number; cutFt: number; fillFt: number }
+/** A floor cut into the ground with nothing drawn to hold the bank: the finished ground stands `bankFt` above the floor
+ *  `runFt` from the wall, more than the tie-in slope takes up in that run, and no retaining wall is listed there. */
+export interface PadBank { id: string; label: string; bankFt: number; runFt: number; at: [number, number] }
 
 export interface GradingReport {
   /** finished minus existing on a regular grid, metres (NaN outside the work) */
@@ -48,6 +53,8 @@ export interface GradingReport {
   pavingDatumShiftFt?: number;
   courtSlopePct?: number;
   pads: PadReading[];
+  /** the floors below the ground beside them with no wall to hold it (GP-5), the deepest first */
+  padBanks: PadBank[];
   drives: DriveProfile[];
   walks: WalkReading[];
   /** every wall piece, as drawn (the map) */
@@ -61,14 +68,52 @@ export interface GradingReport {
   costs: { earthwork: number | null; walls: number | null };
   /** the plan drawn over the map: buildings, paving and the rest */
   outlines: Array<{ id?: string; kind: 'building' | 'paved' | 'other'; ring: Ring; holes?: Ring[] }>;
-  /** the property line, its area, and the ground changed outside it (0.1 ft or more) */
-  site?: { ring: Ring; acres: number; offsiteAcres: number };
+  /** the property line and its area, and the disturbed ground of the earthwork takeoff by where it lies: on the
+   *  property (never more than the property), in the street right-of-way the plan builds in, and off the property */
+  site?: { ring: Ring; acres: number; onsiteAcres: number; rightOfWayAcres: number; offsiteAcres: number };
   /** the open ground raised or lowered to use the cut on the site before hauling */
   balance?: { offsetFt: number; netBeforeCy: number; capped: boolean };
 }
 
 /** The earth moved on the graded surface: the one takeoff the Grading view and the proforma both use (render3d/terrain). */
 export { gradedEarthwork };
+
+const SQFT_PER_ACRE = 43560;
+type SitePolygon = { id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] };
+
+/**
+ * That takeoff with the property line (site audit 12-10, GP-3: 1023 21st Ave N read "Disturbed 4.65 ac of 2.88 ac
+ * site", and the sod and the grading permit were priced on all 202,554 sq ft). Cut and fill are gradedEarthwork's, to
+ * the yard; the disturbed ground is also told apart: on the property, in the street right-of-way the plan builds in
+ * (its own streets, alleys and roads with the walk and strip behind the curb: a street running out to the public road
+ * is built there), and off the property, which is a grading defect and is reported as one.
+ *
+ * It is here because terrain.ts, where gradedEarthwork lives, is held for the ground mesh. When that file is free,
+ * gradedEarthwork can take the property line itself and this can go.
+ */
+export function gradedEarthworkOnSite(existing: Pick<Terrain, 'heightAt'>, finished: Pick<Terrain, 'heightAt'>,
+  polygons: ReadonlyArray<SitePolygon>, grade: Pick<Grade, 'frontage' | 'pavementHeightAt'> | undefined,
+  site: ReadonlyArray<ReadonlyArray<number>> | null | undefined): Earthwork {
+  const ring = (site ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
+  if (ring.length < 3) return gradedEarthwork(existing, finished, polygons, grade);
+  const work = gradingWorkPolygons(polygons, grade).filter(p => (p.polygon[0]?.length ?? 0) >= 3);
+  const sections = work.filter(gradedPaving).map(p => ({ ring: ringOf(p), depthM: STREET_STANDARDS.pavementSectionM, holes: holesOfPolygon(p) }));
+  const streets = work.filter(p => !p.building && STREET_KINDS.includes(p.kind ?? ''));
+  const built = polygons.filter(p => !p.building && STREET_KINDS.includes(p.kind ?? '')).map(ringOf).filter(r => r.length >= 3);
+  const verge = STREET_STANDARDS.verge.widthM + 0.5;
+  return earthworkTakeoff(existing, finished, work.map(ringOf), streets.map(ringOf), undefined, undefined, undefined, sections, streets.map(holesOfPolygon),
+    { ring, rightOfWay: (x, y) => built.some(r => inside(x, y, r) || edgeDistance(x, y, r) <= verge) });
+}
+
+/** The ground the site work is priced on (GP-3). `permitSf`: what the plan really disturbs where it may, the property
+ *  and the street right-of-way it builds in, for the grading permit. `plantedSf`: the disturbed ground on the property,
+ *  which is what gets sod. Ground graded off the property is in neither: it is a defect the Grading tab reports, not a
+ *  quantity to buy. Without a property line both are the whole disturbed area, as before. */
+export function disturbedForPricing(earthwork: Earthwork): { permitSf: number; plantedSf: number } {
+  const d = earthwork.disturbedSf;
+  if (!d) { const all = Math.round(earthwork.disturbedAcres * SQFT_PER_ACRE); return { permitSf: all, plantedSf: all }; }
+  return { permitSf: d.property + d.rightOfWay, plantedSf: d.property };
+}
 
 const inside = (x: number, y: number, r: Ring) => {
   let c = false;
@@ -89,6 +134,11 @@ const edgeDistance = (x: number, y: number, r: Ring) => {
 };
 const ringOf = (p: { polygon: number[][][] }): Ring => (p.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
 const round1 = (v: number) => Math.round(v * 10) / 10;
+const STREET_KINDS = ['street', 'alley', 'road'];
+/** The shortest step the grader holds with a wall (terrain gradeSite, minWallM): under it the ground is sloped. */
+const MIN_WALL_M = 0.25;
+/** The first `show` of a list by name, and how many more. */
+const listed = (items: string[], show: number) => items.slice(0, show).join(', ') + (items.length > show ? `, and ${items.length - show} more` : '');
 const PAVED = new Set(['street', 'alley', 'road', 'driveway', 'drive', 'walk', 'parking', 'parking-aisle', 'parking-bay', 'circulation']);
 
 export function gradingReport(input: GradingInput): GradingReport {
@@ -117,7 +167,9 @@ export function gradingReport(input: GradingInput): GradingReport {
     depthM[j * nx + i] = f - e0; existingFt[j * nx + i] = toFt(e0); finishedFt[j * nx + i] = toFt(f);
   }
 
-  const earthwork = gradedEarthwork(existing, finished, work);
+  // the limit of grading: the property line. The takeoff then says where the ground it disturbs lies
+  const siteRing = input.site && input.site.length >= 3 ? input.site.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]) : null;
+  const earthwork = gradedEarthworkOnSite(existing, finished, input.polygons, input.grade, siteRing);
 
   // pads: the 3D's level against the engine's
   const pads: PadReading[] = input.grade.padList.map(p => ({
@@ -222,15 +274,72 @@ export function gradingReport(input: GradingInput): GradingReport {
     maxSlope = Math.max(maxSlope, slope);
   }
 
+  // Floors cut into the ground (site audit 12-10, GP-5: 451 Ponder Pl, 14 of 58 townhome floors below the lowest
+  // existing ground under them, cuts to 6 ft, "RETAINING WALLS 0"). From each building wall outward, the finished
+  // ground may rise one foot in every `tieInRun` (the tie-in slope), plus the height of each retaining wall on the
+  // way. Where graded ground stands higher than that, by a wall's height or more, the bank has nothing to hold it.
+  // This is the grader's own wall rule (terrain gradeSite: a step of 0.25 m or more that the 3:1 slope cannot reach),
+  // which it applies to paved edges on court plans only; here it is read off the finished surface, lawn and paving
+  // alike. The look outward ends at the next building and at the property line.
+  const padBanks: PadBank[] = [];
+  {
+    const boxOf = (r: Ring) => { const [a, b] = extent(r.map(q => q[0])), [c, d] = extent(r.map(q => q[1])); return [a, b, c, d] as const; };
+    const bBox = buildings.map(b => boxOf(b.ring));
+    const yardEnds = (x: number, y: number, self: number) => (siteRing != null && !inside(x, y, siteRing))
+      || buildings.some((b, i) => { const q = bBox[i]!; return i !== self && x >= q[0] && x <= q[1] && y >= q[2] && y <= q[3] && inside(x, y, b.ring); });
+    // the walls as segments with their height, to count the ones a line outward crosses
+    const held = (input.grade.walls ?? []).flatMap(w => w.path.slice(1).map((q, i) => ({ a: w.path[i]!, b: q, h: w.topM - w.bottomM })));
+    const side = (p: readonly [number, number], q: readonly [number, number], x: number, y: number) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+    const crosses = (x0: number, y0: number, x1: number, y1: number, w: (typeof held)[number]) =>
+      side(w.a, w.b, x0, y0) * side(w.a, w.b, x1, y1) <= 0 && side([x0, y0], [x1, y1], w.a[0], w.a[1]) * side([x0, y0], [x1, y1], w.b[0], w.b[1]) <= 0;
+    buildings.forEach((b, bi) => {
+      const floor = input.grade.pads.get(b.id);
+      if (floor == null || b.ring.length < 3) return;
+      let area2 = 0;
+      for (let i = 0, j = b.ring.length - 1; i < b.ring.length; j = i++) area2 += b.ring[j]![0] * b.ring[i]![1] - b.ring[i]![0] * b.ring[j]![1];
+      const out = area2 >= 0 ? 1 : -1;
+      let worst: PadBank | null = null;
+      for (let i = 0, j = b.ring.length - 1; i < b.ring.length; j = i++) {
+        const a = b.ring[j]!, c = b.ring[i]!, dx = c[0] - a[0], dy = c[1] - a[1], len = Math.hypot(dx, dy);
+        if (!(len > 0.5)) continue;
+        const nx = out * dy / len, ny = out * -dx / len, n = Math.max(1, Math.round(len / 2));
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n, ex = a[0] + dx * t, ey = a[1] + dy * t;
+          // outward a metre at a time, as far as a tie-in is looked for
+          let cut = false, wasGraded = false, walled = 0, px = ex, py = ey;
+          for (let d = 0.5; d <= reach; d += 1) {
+            const x = ex + nx * d, y = ey + ny * d;
+            if (yardEnds(x, y, bi)) break;
+            for (const w of held) if (crosses(px, py, x, y, w)) walled += w.h;
+            px = x; py = y;
+            const f = fz(x, y), e0 = ez(x, y), h = f - floor - walled, graded = Math.abs(f - e0) > 0.05;
+            if (f < e0 - 0.05) cut = true;
+            // only ground the grading cut, out to where it meets the ground left alone: a hillside left at its own
+            // slope above a floor set on it is not a bank
+            const measured = cut && (graded || wasGraded);
+            wasGraded = graded;
+            if (!measured || h < MIN_WALL_M || h <= d / std.tieInRun + 0.05 || nearWall(x, y)) continue;
+            if (!worst || h / FT > worst.bankFt) worst = { id: b.id, label: name(b.id), bankFt: round1(h / FT), runFt: round1(d / FT), at: [x, y] };
+          }
+        }
+      }
+      if (worst) padBanks.push(worst);
+    });
+    padBanks.sort((p, q) => q.bankFt - p.bankFt);
+  }
+  // the floors wholly in cut: below the lowest existing ground under them
+  const sunk = pads.map(p => ({ p, by: round1(p.existingLowFt - p.modelFt) })).filter(x => x.by >= 0.1);
+
   const streetsOut = (input.grade.profiles ?? []).map(p => ({ id: p.id, maxGradePct: round1(p.maxGrade * 100) }));
   const rates = input.rates;
-  const walls = (input.grade.walls ?? []).map(w => ({ ...w, cost: rates ? Math.round(w.face_sf * rates.wallFaceSf) : null, engineering: w.height_ft > 4 }));
+  const wallRate = rates?.wallFaceSf ?? null;
+  const walls = (input.grade.walls ?? []).map(w => ({ ...w, cost: wallRate != null ? Math.round(w.face_sf * wallRate) : null, engineering: w.height_ft > 4 }));
   const groups = new Map<string, Array<(typeof walls)[number]>>();
   walls.forEach((w, n) => { const k = w.group != null ? `step-${w.group}` : `wall-${n}`; const l = groups.get(k); if (l) l.push(w); else groups.set(k, [w]); });
   const wallGroups = [...groups.entries()].map(([id, ws]) => {
     const face = round1(ws.reduce((t, w) => t + w.face_sf, 0)), height = Math.max(...ws.map(w => w.height_ft));
     const big = ws.reduce((m, w) => (w.face_sf > m.face_sf ? w : m), ws[0]!), mid = big.path[Math.floor(big.path.length / 2)]!, prev = big.path[Math.max(0, Math.floor(big.path.length / 2) - 1)]!;
-    return { id, source: ws[0]!.source === 'step' ? 'step' as const : 'engine' as const, height_ft: height, length_ft: round1(ws.reduce((t, w) => t + w.length_ft, 0)), face_sf: face, cost: rates ? Math.round(face * rates.wallFaceSf) : null, engineering: height > 4,
+    return { id, source: ws[0]!.source === 'step' ? 'step' as const : 'engine' as const, height_ft: height, length_ft: round1(ws.reduce((t, w) => t + w.length_ft, 0)), face_sf: face, cost: wallRate != null ? Math.round(face * wallRate) : null, engineering: height > 4,
       at: [(mid[0] + prev[0]) / 2, (mid[1] + prev[1]) / 2] as [number, number], topFt: round1(toFt(Math.max(...ws.map(w => w.topM)))), bottomFt: round1(toFt(Math.min(...ws.map(w => w.bottomM)))) };
   }).sort((a, b) => b.face_sf - a.face_sf);
   const moved = Math.max(earthwork.cutCy, earthwork.fillCy);
@@ -238,7 +347,7 @@ export function gradingReport(input: GradingInput): GradingReport {
   // (owner, 12-08: "You can export excess material if you need to. You just have to pay per load.")
   const importCy = Math.max(0, earthwork.fillCy - earthwork.cutCy), exportCy = Math.max(0, earthwork.cutCy - earthwork.fillCy);
   const exportCost = rates?.haulLoad != null && (rates.haulCyPerLoad ?? 0) > 0 ? Math.ceil(exportCy / rates.haulCyPerLoad!) * rates.haulLoad : 0;
-  const costs = { earthwork: rates ? Math.round(rates.borrowCy != null || rates.haulLoad != null ? earthwork.cutCy * rates.excavationCy + importCy * (rates.borrowCy ?? 0) + exportCost : moved * rates.excavationCy) : null, walls: rates ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
+  const costs = { earthwork: rates ? Math.round(rates.borrowCy != null || rates.haulLoad != null ? earthwork.cutCy * rates.excavationCy + importCy * (rates.borrowCy ?? 0) + exportCost : moved * rates.excavationCy) : null, walls: wallRate != null ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
 
   const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
   const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);
@@ -247,28 +356,20 @@ export function gradingReport(input: GradingInput): GradingReport {
   const walkSteps = walks.reduce((t, w) => t + w.steps, 0);
   const tall = wallGroups.filter(w => w.engineering);
   const padMismatch = pads.filter(p => p.engineFt != null && Math.abs(p.engineFt - p.modelFt) > 0.15);
-  // the limit of grading: the property line, and the ground the grading changes beyond it
-  const siteRing = input.site && input.site.length >= 3 ? input.site.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]) : null;
   let site: GradingReport['site'];
-  if (siteRing) {
+  if (siteRing && earthwork.disturbedSf) {
     let area2 = 0;
     for (let i = 0, j = siteRing.length - 1; i < siteRing.length; j = i++) area2 += siteRing[j]![0] * siteRing[i]![1] - siteRing[i]![0] * siteRing[j]![1];
-    // a street running out to the public road is built in its right-of-way, curb, walk and strip included: not off-site grading
-    const streetRings = input.polygons.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? '')).map(ringOf).filter(r => r.length >= 3);
-    const verge = STREET_STANDARDS.verge.widthM + 0.5;
-    const nearStreet = (x: number, y: number) => streetRings.some(r => inside(x, y, r) || edgeDistance(x, y, r) <= verge);
-    let off = 0;
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      if (Math.abs(depthM[j * nx + i]!) < 0.1 * FT) continue;
-      const x = x0 + (i + 0.5) * cellM, y = y0 + (j + 0.5) * cellM;
-      if (!inside(x, y, siteRing) && !nearStreet(x, y)) off++;
-    }
-    site = { ring: siteRing, acres: Math.round((Math.abs(area2) / 2 / 4046.8564224) * 100) / 100, offsiteAcres: Math.round(((off * cellM * cellM) / 4046.8564224) * 100) / 100 };
+    const acres = Math.abs(area2) / 2 / 4046.8564224, ac2 = (v: number) => Math.round(v * 100) / 100;
+    const d = earthwork.disturbedSf;
+    // the lattice counts whole cells, so a fully graded property can count a few over its own area: never more than it
+    site = { ring: siteRing, acres: ac2(acres), onsiteAcres: ac2(Math.min(acres, d.property / SQFT_PER_ACRE)),
+      rightOfWayAcres: ac2(d.rightOfWay / SQFT_PER_ACRE), offsiteAcres: ac2(d.offProperty / SQFT_PER_ACRE) };
   }
   const checks: GradingCheck[] = [
     { id: 'street.grade', label: 'Street grade', value: streetsOut.length ? `${worstStreet}% steepest` : 'No designed street profile', notEvaluated: !streetsOut.length, limit: `${Math.round(std.maxGrade * 100)}% max`, pass: !!streetsOut.length && worstStreet <= std.maxGrade * 100 + 0.05 },
-    { id: 'drive.grade', label: 'Driveway grade', value: drives.length ? `${worstDrive}% steepest of ${drives.length} modeled segments` : 'No driveway profile measured', notEvaluated: !drives.length, limit: `${Math.round(std.driveMaxGrade * 100)}% max`, pass: worstDrive <= std.driveMaxGrade * 100 + 0.5,
-      detail: drives.filter(d => d.maxGradePct > std.driveMaxGrade * 100 + 0.5).map(d => `${d.label} ${d.maxGradePct}%`).join(', ') || undefined },
+    { id: 'drive.grade', label: 'Driveway grade', value: drives.length ? `${worstDrive}% steepest of ${drives.length} modeled segments` : 'No driveway profile measured', notEvaluated: !drives.length, limit: `${DRIVE_LIMIT_PCT}% max`, pass: !driveOverLimit(worstDrive),
+      detail: drives.filter(d => driveOverLimit(d.maxGradePct)).map(d => `${d.label} ${d.maxGradePct}%`).join(', ') || undefined },
     { id: 'access.continuity', label: 'Continuous pedestrian and emergency access', value: 'Not evaluated', limit: 'Route and entry geometry required', pass: false, notEvaluated: true },
     ...(input.grade.entries?.length ? [{
       id:'entry.protected',label:'Protected modeled door-to-frontage walks',
@@ -282,6 +383,13 @@ export function gradingReport(input: GradingInput): GradingReport {
     { id: 'walk.running', label: 'Sidewalk running grade', notEvaluated: !walks.length, value: walks.length ? `${worstRun}% steepest` : 'No walk profile measured', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.05 },
     { id: 'walk.steps', label: 'Steps in walks and sidewalks', notEvaluated: !walks.length, value: walks.length ? `${walkSteps} found` : 'No walk profile measured', limit: 'none', pass: walkSteps === 0 },
     { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
+    { id: 'pad.bank', label: 'Floors below the ground beside them', notEvaluated: !buildings.length,
+      value: !buildings.length ? 'No building pad measured' : padBanks.length ? `${padBanks.length} of ${buildings.length} with no wall, to ${padBanks[0]!.bankFt} ft` : 'none past the tie-in slope',
+      limit: `${std.tieInRun}:1 tie-in inside the yard, or a wall`, pass: padBanks.length === 0,
+      detail: [
+        padBanks.length ? `${listed(padBanks.map(b => `${b.label} ${b.bankFt} ft (${b.runFt} ft from the wall)`), 12)}: a retaining wall, or the ground lowered` : null,
+        sunk.length ? `${sunk.length} floor${sunk.length === 1 ? ' is' : 's are'} below the lowest existing ground under ${sunk.length === 1 ? 'it' : 'them'}, by ${sunk.length === 1 ? `${sunk[0]!.by} ft` : `${Math.min(...sunk.map(x => x.by))} to ${Math.max(...sunk.map(x => x.by))} ft`}; deepest cut ${Math.max(...pads.map(p => p.cutFt))} ft` : null,
+      ].filter(Boolean).join('. ') || undefined },
     { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${wallGroups.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
     ...(site ? [{ id: 'site.limit', label: 'Grading stays on the property', value: site.offsiteAcres > 0 ? `${site.offsiteAcres} ac graded off the property` : 'none off the property', limit: 'none without an easement', pass: site.offsiteAcres < 0.05,
       ...(site.offsiteAcres >= 0.05 ? { detail: 'street and drive tie-ins reach past the property line: an easement or a wall at the line' } : {}) }] : []),
@@ -323,5 +431,5 @@ export function gradingReport(input: GradingInput): GradingReport {
   }
   return { ...(input.grade.frontage ? { pavingDatumShiftFt: round1(input.grade.frontage.pavingDatumShiftM / FT) } : {}),
     ...(input.grade.grading && conceptCourt(input.grade,input.polygons) ? { courtSlopePct: input.grade.grading.graded_slope_pct } : {}),
-    ...(site ? { site } : {}), ...(input.grade.balance ? { balance: input.grade.balance } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
+    ...(site ? { site } : {}), ...(input.grade.balance ? { balance: input.grade.balance } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, padBanks, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
 }
