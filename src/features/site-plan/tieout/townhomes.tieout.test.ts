@@ -9,6 +9,12 @@ import { beforeAll, describe, it } from 'vitest';
 import { replayTownhomes667574 } from './replay';
 import { knownGap, tie } from './rows';
 
+const UTILITIES = [
+  ['water main, ft', 'waterMainLf', 'water_main_lf'], ['water services, ft', 'waterServiceLf', 'water_service_lf'], ['hydrants', 'hydrants', 'hydrants'],
+  ['sewer main, ft', 'sewerMainLf', 'sewer_main_lf'], ['sewer laterals, ft', 'sewerLateralLf', 'sewer_lateral_lf'], ['manholes', 'manholes', 'manholes'],
+  ['electric conduit, ft', 'conduitLf', 'conduit_lf'], ['storm pipe, ft', 'stormPipeLf', 'storm_pipe_lf'], ['storm inlets', 'inlets', 'inlets'], ['light poles', 'lights', 'light_poles'],
+] as const;
+
 describe('tie-out: townhomes, 2622 W Heiman St (667574)', () => {
   let plan: Awaited<ReturnType<typeof replayTownhomes667574>>;
   beforeAll(async () => { plan = await replayTownhomes667574(); }, 180_000);
@@ -32,42 +38,18 @@ describe('tie-out: townhomes, 2622 W Heiman St (667574)', () => {
   tie('retaining wall face, sq ft', () => plan.figures.walls.faceSf);
   tie('retaining wall length, ft', () => plan.figures.walls.lengthFt);
 
-  knownGap('homes served by utilities', {
-    owner: 'LIVE-5 (with NUM-6)',
-    closesWhen: 'mains run along the alley and every home has a sewer lateral and a water service',
-    today: { 'plan summary': 32, 'Utilities view (sewer laterals)': 0, 'Utilities view (water services)': 0 },
-    closesUpward: true,
-  }, () => ({
+  tie('homes served by utilities', () => ({
     'plan summary': plan.summary.homes,
     'Utilities view (sewer laterals)': plan.site.utilities.sewer.laterals.length,
     'Utilities view (water services)': plan.site.utilities.water.services.length,
-  }));
+  }), { atLeast: 32 });
 
-  // a limit: the alley and the guest stalls are drawn, and nothing of them is taken off or sent, so the site work is
-  // priced as a per-lot allowance
-  knownGap('paving drawn against paving priced', {
-    owner: 'NUM-6 (GP-4, TH-2)',
-    closesWhen: 'siteTakeoff() runs on an alley plan and the pricing request carries its paving, curb, walks and utilities (site_takeoff: plan)',
-    closed: now => Number(now['pricing request (pave_sf)']) > 0,
-  }, () => ({
-    'drawing (alley and guest stalls, sq ft)': plan.figures.drawnPavedSf,
-    takeoff: plan.figures.takeoff?.pave_sf ?? null,
-    'pricing request (pave_sf)': plan.figures.sent.pave_sf ?? null,
-  }));
+  tie('paving, sq ft', () => plan.figures.surface('pave_sf'));
+  tie('curb, ft', () => plan.figures.surface('curb_lf'));
+  tie('sidewalk, sq ft', () => plan.figures.surface('sidewalk_sf'));
+  tie('disturbed area, sq ft', () => plan.figures.disturbedSf);
 
-  knownGap('storm drainage and lighting laid out against what is priced', {
-    owner: 'NUM-6 (GP-4, TH-2)',
-    closesWhen: 'the takeoff carries the Utilities view\'s storm pipe, inlets and light poles to the pricing request',
-  }, () => ({
-    'Utilities view (storm pipe ft, inlets, light poles)': [plan.site.utilities.quantities.stormPipeLf, plan.site.utilities.quantities.inlets, plan.site.utilities.quantities.lights],
-    'pricing request': [plan.figures.sent.storm_pipe_lf ?? null, plan.figures.sent.inlets ?? null, plan.figures.sent.light_poles ?? null],
-  }));
-
-  // the grading permit is priced on the whole site because no disturbed area is sent
-  knownGap('disturbed area, sq ft', {
-    owner: 'NUM-6 (GP-4, TH-2)',
-    closesWhen: 'the pricing request carries the Grading tab\'s disturbed area with the townhome takeoff',
-  }, () => plan.figures.disturbedSf);
+  for (const [label, view, key] of UTILITIES) tie(`utilities: ${label}`, () => plan.figures.utility(view, key));
 
   knownGap('built area, sq ft', {
     owner: 'LIVE-5',
@@ -91,6 +73,5 @@ describe('tie-out: townhomes, 2622 W Heiman St (667574)', () => {
   }));
 
   it.todo('LIVE-5: each home\'s garage stalls and the guest stalls count as provided parking in Results, Compliance and the pricing request');
-  it.todo('NUM-6: curb, sidewalk and utilities tie across the takeoff, the pricing request and the workbook once an alley plan has a takeoff');
   it.todo('NUM-10(d) (GP-6): the Grading tab prices the earthwork at the pro forma\'s rate on a plan with no walls');
 });
