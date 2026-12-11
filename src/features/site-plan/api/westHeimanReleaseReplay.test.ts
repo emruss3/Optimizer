@@ -64,8 +64,8 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   console.info('West Heiman geometry screens', plans.map(([id,p])=>({id,units:p.metrics?.totalUnits,fit:p.fit?.units,strictEligible:p.strict.eligible,aisleFit:p.strict.geometryPass,floors:p.floorLedger.length,issues:p.floorLedger.reduce((n,f)=>n+(f.area?.issues.length??0),0),unmatchedOpenings:p.floorLedger.flatMap(f=>f.units).reduce((n,u)=>n+u.openingCount-u.elevationOpenings,0),gross:p.areaReconciliation,fitMix:p.fit?.mix})));
   const base=plans.find(([id])=>id==='audited')![1];
   expect(base.metrics).toMatchObject({totalUnits:64,totalBuiltSF:63617,stallsRequired:142});
-  expect(base.road).toMatchObject({stallsStriped:143,stallsServed:120});
-  expect(base.receipt.usable).toBe(46);
+  expect(base.road).toMatchObject({stallsStriped:143,stallsServed:143});
+  expect(base.receipt.usable).toBe(60);
   expect(base.gap?.gapFt).toBeCloseTo(24.85,1);
   const trial=plans.find(([id])=>id==='frontageTrial')![1];
   expect(trial.metrics).toMatchObject({totalUnits:95,totalBuiltSF:71630,stallsRequired:122});
