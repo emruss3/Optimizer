@@ -10,6 +10,7 @@ import {
   generateThSitePlan,
   type MfPlanResponse,
   explainStallCounts, parkingStatusOf, mfPlanFailureCause, planFailureCause } from './generateMfPlan';
+import { needsRework, reworkToFitWarning } from './reworkToFit';
 
 const rpcMock = vi.fn();
 const invokeMock = vi.fn();
@@ -320,6 +321,44 @@ describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)'
     await generateMfSitePlanV2(1, 'ctx-1');
     expect(rpcMock).toHaveBeenCalledTimes(1 + LEVELING_MAX_REQUESTS);
   });
+});
+
+describe('generateMfSitePlanV2 rework-to-fit (MF-3, MAX-6: 468 Ponder Pl, 101 homes with 95 fitted and no sign a rework was due)', () => {
+  // the stored 12-09 answer for 468 Ponder Pl (fid 659461)
+  const skipped = { parcel_ogc_fid: 659461, buildings: [{ id: 'a' }, { id: 'b' }], metrics: { units: 101 },
+    rework_to_fit: { version: 'rework_to_fit_v2', skipped: 'no time left in this call for a redraw' } };
+
+  it('a skipped rework shows a warning: the plan comes back as the engine sent it, with its home count, in one request', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: skipped, error: null });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(plan).toEqual(skipped);
+    expect(plan?.metrics?.units).toBe(101);
+    // skipped is not pending: no second request is made for it, on the direct path or the long one
+    expect(needsRework(plan)).toBe(false);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+    const warning = reworkToFitWarning(plan, Number(plan?.metrics?.units));
+    expect(warning?.state).toBe('skipped');
+    expect(warning?.message).toMatch(/^Rework to fit did not run\. The engine reported "no time left in this call for a redraw".*The count stays at 101 homes\.$/);
+  });
+
+  it('a pending rework is not run by the app yet: the plan is kept and the sheet is told it has not run', async () => {
+    invokeMock.mockReset();
+    const pending = { ...skipped, rework_to_fit: { version: 'rework_to_fit_v3', pending: true, target_homes: 101 } };
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(plan).toEqual(pending);
+    expect(needsRework(plan)).toBe(true);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(reworkToFitWarning(plan, 101)?.message).toMatch(/^Rework to fit has not run\..*to fit 101 homes in a further request.*The count stays at 101 homes\.$/);
+  });
+
+  // waits for the engine (owner or engine session): `rework_to_fit: {pending: true, target_homes: N}` in place of
+  // `skipped`, and a rework function on the engine-long allow-list (scope MAX-6 steps 1 and 2)
+  it.todo('a pending rework triggers one long call, and the reworked plan takes the sheet');
+  it.todo('a rework call that fails says so on the sheet and keeps the plan and its home count');
 });
 
 describe('generateMfSitePlanV2 past the 20 s limit', () => {

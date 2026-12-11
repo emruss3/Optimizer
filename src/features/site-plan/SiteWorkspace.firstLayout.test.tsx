@@ -549,3 +549,45 @@ describe('SiteWorkspace: the first apartment layout is a placeholder until the e
     expect(genV2Mock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('SiteWorkspace: a rework-to-fit the engine did not run is said on the sheet (MF-3, MAX-6: 468 Ponder Pl)', () => {
+  const skippedResp = (ctxId: string): MfPlanResponse => ({
+    ...serverResp(ctxId),
+    rework_to_fit: { version: 'rework_to_fit_v2', skipped: 'no time left in this call for a redraw' },
+  });
+
+  it('the warning stands above the sheet and in the plan\'s warnings, and the home count is not lowered', async () => {
+    genV2Mock.mockImplementation(async (_fid, ctxId) => skippedResp(ctxId));
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    render(<SiteWorkspace parcel={PARCEL} />);
+
+    const line = await screen.findByTestId('rework-to-fit-warning');
+    expect(line.textContent).toBe('Rework to fit did not run. The engine reported "no time left in this call for a redraw", so the buildings were not redrawn to hold all 40 homes and their floors may hold fewer. The count stays at 40 homes.');
+    // the Checks tab lists it with the plan's warnings, in the same words
+    fireEvent.click(screen.getByTestId('dock-tab-flags'));
+    expect(screen.getByText('rework-to-fit').parentElement?.textContent).toBe(`rework-to-fit${line.textContent}`);
+    // the plan is priced at the homes the engine planned, not at a fitted count
+    await waitFor(() => expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40));
+    // skipped is not pending: the app makes no second plan request for it
+    expect(genV2Mock).toHaveBeenCalledTimes(1);
+    expect(longMock.mock.calls.map(c => c[0])).toEqual(['fn_mf_ai_design']);
+    // the warning belongs to the plan: it is still there once the comparison has ended
+    await screen.findByTestId('first-layout-outcome');
+    expect(screen.getByTestId('rework-to-fit-warning')).toBeTruthy();
+  });
+
+  it('a plan with no skipped rework shows no such line, and the next plan drawn clears the last one\'s warning', async () => {
+    genV2Mock.mockImplementationOnce(async (_fid, ctxId) => skippedResp(ctxId));
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('rework-to-fit-warning');
+    await screen.findByTestId('first-layout-outcome');
+
+    // the default mock answers without a rework field
+    fireEvent.click(screen.getByRole('button', { name: 'Run generate' }));
+    await waitFor(() => expect(genV2Mock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('rework-to-fit-warning')).toBeNull());
+    fireEvent.click(screen.getByTestId('dock-tab-flags'));
+    expect(screen.queryByText('rework-to-fit')).toBeNull();
+  });
+});
