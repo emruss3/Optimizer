@@ -1160,7 +1160,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         contact = !!b && tie.drives.some(d => b.x1 >= Math.min(d.from[0], d.to[0])-6 && b.x0 <= Math.max(d.from[0], d.to[0])+6
           && b.y1 >= Math.min(d.from[1], d.to[1])-6 && b.y0 <= Math.max(d.from[1], d.to[1])+6);
       }
-      const road = street && tie?.roadIds.has(street) ? {
+      // On the single mesh the public street is already a finish of the ground at the plan's height (step 8): do not
+      // re-lay street details on roadAt less 5 in, which sat up to about 35 in over the plan at 1023 21st Ave N.
+      const road = !onMesh && street && tie?.roadIds.has(street) ? {
         ...laid,
         // All drawn street details, including the unbroken sidewalk across the
         // mouth, use the same concept road profile and finished surface datum.
@@ -1372,6 +1374,31 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const plan: GroundPlan = {
       open,
       inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
+      // Mapped public streets as mesh regions (step 8): same widths the put() ribbons used. Heights come from the plan.
+      mappedRoads: !satellite && !photo && data.roads.length
+        ? data.roads.map((r, index) => ({ owner: `street:${r.id ?? String(index)}`, path: r.path }))
+        : null,
+      mappedRoad: {
+        asphalt: { slot: 'asphalt|flat', color: [112, 110, 109, 255] },
+        vergeOuter: { slot: 'grass|flat', color: [130, 148, 100, 255] },
+        vergeInner: real
+          ? { slot: 'grass|flat', color: LAWN, grass: true }
+          : { slot: 'concrete|flat', color: WALK, grass: false },
+        apron: { slot: real ? 'fresh-asphalt|flat' : 'plain|flat', color: [121, 118, 113, 255] },
+      },
+      frontageAprons: frontage?.drives.length
+        ? frontage.drives.map(d => ({
+          owner: `pavement:${d.id}`,
+          bands: d.apronBands.flatMap(band => {
+            const ring: ClipPolygon = [band.map(p => [p[0], p[1]])];
+            try {
+              const poly = data.polygons.find(p => p.id === d.id);
+              if (!poly) return [ring];
+              return polygonClipping.intersection(clipPoly(poly.polygon), ring);
+            } catch { return [ring]; }
+          }),
+        }))
+        : null,
       neighbourLawn: opts.noContext ? null : neighbourLawn,
       parcelLawn,
       lotLawn: data.lots.length && !opts.review ? lotLawn : null,
@@ -1635,9 +1662,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const [index, r] of data.roads.entries()) {
     const roadId = r.id ?? String(index);
     owner = `street:${roadId}`;
-    put(real ? 'grass|flat' : 'concrete|flat', ribbon(r.path, 13.4, GROUND.roadVergeInner), real ? LAWN : WALK);
-    put('grass|flat', ribbon(r.path, 10.6, GROUND.roadVergeOuter), [130, 148, 100, 255]);
-    put('asphalt|flat', ribbon(r.path, 7.3, real ? 0.125 : 0.13), [112, 110, 109, 255]);
+    // On the single mesh the verge and asphalt are regions of the ground (step 8); the old put() ribbons sat on a
+    // lattice / roadAt-5 in lift and read as a street not of the parcel. Keep the sheet path only when the mesh is off.
+    if (!meshed) {
+      put(real ? 'grass|flat' : 'concrete|flat', ribbon(r.path, 13.4, GROUND.roadVergeInner), real ? LAWN : WALK);
+      put('grass|flat', ribbon(r.path, 10.6, GROUND.roadVergeOuter), [130, 148, 100, 255]);
+      put('asphalt|flat', ribbon(r.path, 7.3, real ? 0.125 : 0.13), [112, 110, 109, 255]);
+    }
     const crossing = (x: number, y: number) => pavedAt(x, y) || mappedRoadSegments.some(seg => {
       if (seg.road === index || x < seg.minX || x > seg.maxX || y < seg.minY || y > seg.maxY) return false;
       return segmentDistance2(seg, x, y) < 3.65 ** 2;
@@ -1646,6 +1677,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       ? (x: number, y: number) => frontage.roadAt(roadId, x, y) != null && !!frontage.apronAt(x, y)
       : undefined;
     if (real || continueWalk) for (const part of streetDetails(r.path, crossing, continueWalk)) {
+      // Mesh already drew the asphalt ribbon at the plan; another asphalt sheet on top was the double frontage.
+      if (meshed && part.part === 'asphalt') continue;
       owner = `street:${r.id ?? index}:${part.part}`;
       const key = part.part === 'asphalt' ? (real ? 'asphalt|flat' : 'plain|flat') : part.part === 'joint' ? 'plain|flat' : 'concrete|solid';
       put(key, part.geometry, part.color);
@@ -1916,11 +1949,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const walkSkin = real && data.referenceGrade && p.kind === 'walk' && m.surface === 'concrete' ? 0.065 : null;
     const gradedApron = p.ramp && frontage?.drives.find(d => d.id === p.id);
     if (gradedApron) {
-      // One top surface per material, not a slab over the asphalt and the
-      // walk. The bands flank the concrete and meet the road without a lip.
-      for (const band of gradedApron.apronBands) {
-        for (const patch of polygonClipping.intersection(clipPoly(p.polygon), [band])) {
-          put(real ? 'fresh-asphalt|flat' : 'plain|flat', flatRegion(patch, 0), [121, 118, 113, 255], false, undefined, false, gradedApron.heightAt);
+      // On the single mesh the apron bands are regions (step 8); the plan already holds their height. Off the mesh,
+      // one top surface per material flanks the concrete and meets the road without a lip.
+      if (!meshed) {
+        for (const band of gradedApron.apronBands) {
+          for (const patch of polygonClipping.intersection(clipPoly(p.polygon), [band])) {
+            put(real ? 'fresh-asphalt|flat' : 'plain|flat', flatRegion(patch, 0), [121, 118, 113, 255], false, undefined, false, gradedApron.heightAt);
+          }
         }
       }
       continue;

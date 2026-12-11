@@ -26,6 +26,25 @@ export interface GroundPlan {
   open: GroundFinish;
   /** streets laid across the gaps between parcels, where the scene draws them */
   inferredStreets: { slot: string; color: readonly number[]; polygons: ClipPolygon[] } | null;
+  /**
+   * Mapped public roads (data.roads): verge and asphalt ribbons that the scene used to put() as separate sheets.
+   * Each path is the centre line; widths match siteScene (13.4 / 10.6 / 7.3 m). Finishes differ by look.
+   */
+  mappedRoads: Array<{ owner: string; path: number[][] }> | null;
+  mappedRoad: {
+    asphalt: { slot: string; color: readonly number[] };
+    /** Outer verge (planting strip beside the curb). */
+    vergeOuter: { slot: string; color: readonly number[] };
+    /** Inner band: lawn in Illustrated, walk concrete in Review. */
+    vergeInner: { slot: string; color: readonly number[]; grass: boolean };
+    /** Frontage apron asphalt beside the concrete throat. */
+    apron: { slot: string; color: readonly number[] };
+  };
+  /**
+   * Frontage apron asphalt bands (beside the concrete throat). Drawn as mesh regions so their height is the plan's
+   * (grade.terrain already carries the apron); the old put() path used a separate finishedAt sheet.
+   */
+  frontageAprons: Array<{ owner: string; bands: ClipPolygon[] }> | null;
   /** the neighbours' parcels as lawn, where the scene draws them */
   neighbourLawn: readonly number[] | null;
   parcelLawn: readonly number[];
@@ -54,8 +73,11 @@ export interface GroundPlan {
 
 /** The order finishes are drawn in. It never sets a height. */
 export const GROUND_PRIORITY = {
-  inferredStreet: 2, neighbour: 5, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
-  paving: 60, street: 70, gutter: 72, curb: 75, cutOut: 80,
+  inferredStreet: 2,
+  /** Mapped-road verge ribbons (under the asphalt, over the far plate / inferred gap). */
+  mappedVerge: 3,
+  neighbour: 5, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
+  paving: 60, street: 70, /** Frontage apron asphalt beside the throat. */ frontageApron: 71, gutter: 72, curb: 75, cutOut: 80,
 } as const;
 
 const pavingPriority = (kind: string | undefined): number =>
@@ -118,6 +140,26 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   const only = (f: GroundFinish & { grass?: boolean }): GroundFinish => ({ owner: f.owner, slot: f.slot, color: f.color });
 
   if (plan.inferredStreets) for (const p of plan.inferredStreets.polygons) hard(q => q.inferredStreets && { owner: 'streets', slot: q.inferredStreets.slot, color: q.inferredStreets.color }, GROUND_PRIORITY.inferredStreet, xy(p));
+  // Mapped public streets: the same three ribbons the scene put() as sheets (verge inner, verge outer, asphalt). Height
+  // is the plan's (frontage road profile is already in grade.terrain); they are no longer draped on a lattice or on
+  // roadAt less 5 in (ground mesh step 8 / GP-9).
+  for (const road of plan.mappedRoads ?? []) {
+    const inner = (q: GroundPlan) => ({ owner: road.owner, slot: q.mappedRoad.vergeInner.slot, color: q.mappedRoad.vergeInner.color });
+    const outer = (q: GroundPlan) => ({ owner: road.owner, slot: q.mappedRoad.vergeOuter.slot, color: q.mappedRoad.vergeOuter.color });
+    const asphalt = (q: GroundPlan) => ({ owner: road.owner, slot: q.mappedRoad.asphalt.slot, color: q.mappedRoad.asphalt.color });
+    for (const outline of ribbonOutline(road.path, 13.4)) {
+      if (plan.mappedRoad.vergeInner.grass) lawn(inner, GROUND_PRIORITY.mappedVerge, xy(outline));
+      else hard(inner, GROUND_PRIORITY.mappedVerge, xy(outline));
+    }
+    for (const outline of ribbonOutline(road.path, 10.6)) lawn(outer, GROUND_PRIORITY.mappedVerge, xy(outline));
+    for (const outline of ribbonOutline(road.path, 7.3)) hard(asphalt, GROUND_PRIORITY.street, xy(outline));
+  }
+  for (const apron of plan.frontageAprons ?? []) {
+    for (const band of apron.bands) {
+      if ((band[0]?.length ?? 0) < 4) continue;
+      hard(q => ({ owner: apron.owner, slot: q.mappedRoad.apron.slot, color: q.mappedRoad.apron.color }), GROUND_PRIORITY.frontageApron, xy(band));
+    }
+  }
   if (plan.neighbourLawn) for (const c of data.contextPolygons) {
     if (c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3) lawn(q => q.neighbourLawn && { owner: 'context-parcels', slot: 'grass|flat', color: q.neighbourLawn }, GROUND_PRIORITY.neighbour, xy([c.polygon[0]!]));
   }
@@ -378,6 +420,10 @@ export function groundShapeKey(data: MassingData, plan: GroundPlan): string {
   const rings = (rs: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>>) => { num(rs.length); for (const r of rs) { num(r.length); for (const p of r) { num(p[0] ?? 0); num(p[1] ?? 0); } } };
   num(plan.inferredStreets ? plan.inferredStreets.polygons.length : -1);
   for (const p of plan.inferredStreets?.polygons ?? []) rings(p);
+  num(plan.mappedRoads?.length ?? -1);
+  for (const r of plan.mappedRoads ?? []) { str(r.owner); rings([r.path]); }
+  num(plan.frontageAprons?.length ?? -1);
+  for (const a of plan.frontageAprons ?? []) { str(a.owner); num(a.bands.length); for (const b of a.bands) rings(b); }
   num(plan.neighbourLawn ? 1 : 0); num(plan.lotLawn ? 1 : 0); num(plan.padBends ? 1 : 0);
   for (const p of data.polygons) {
     if (p.building || plan.court.pieces.has(p) || (p.polygon[0]?.length ?? 0) < 3) { num(-1); continue; }
