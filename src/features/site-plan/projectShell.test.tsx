@@ -48,7 +48,7 @@ describe('financial impact against the saved version', () => {
     expect(by.cost!.tone).toBe('better');
     expect(by.noi!.delta).toBe('±$0');
     expect(by.noi!.tone).toBe('same');
-    expect(by.yoc!.delta).toMatch(/^\+0\.0 pp$|^\+0\.1 pp$/);
+    expect(by.yoc!.delta).toBe('+0.05 pp');
     expect(by.yoc!.tone).toBe('better');
   });
   it('never invents a land price, and shows no delta without a baseline', () => {

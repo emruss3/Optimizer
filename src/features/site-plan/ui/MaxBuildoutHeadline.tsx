@@ -1,6 +1,7 @@
 import React from 'react';
 import type { MaxBuildout } from '../api/maxBuildout';
 import { bindingLabel } from '../api/maxBuildout';
+import { surfaceMaxStatement, type MaxStatement } from './overviewLimits';
 
 const fmt = (n: number | null | undefined, d = 0): string =>
   n == null ? '—' : n.toLocaleString(undefined, { maximumFractionDigits: d });
@@ -11,6 +12,12 @@ const fmt = (n: number | null | undefined, d = 0): string =>
  * it — "achievable" is reserved for solver-proven numbers. Below 85% capture
  * the gap is stated as an unresolved optimization, never blended into a
  * single number that reads as done.
+ *
+ * `statement` is the maximum the page's header states (overviewLimits apartmentMaxima): the panel prints that floor
+ * area and that homes maximum, never a second one (1011 21st Ave N, 12-11: the header read 274 homes and 240,240 GSF
+ * while this panel read "113,150 GSF theoretical upper bound · 73u @ 1,550 SF", the surface-parking ladder at the
+ * largest home size, where the code requires no parking). Without one, it states the surface-parking bound and the
+ * most homes that bound fits.
  */
 const MaxBuildoutHeadline: React.FC<{
   buildout: MaxBuildout | null;
@@ -29,14 +36,17 @@ const MaxBuildoutHeadline: React.FC<{
     max_stories?: number | null;
     description?: string | null;
   } | null;
-}> = ({ buildout, achievedGsf, currentStories, optimizationStatus, optimizationProof, constructionType }) => {
+  /** the maximum the header states, on its basis */
+  statement?: MaxStatement | null;
+}> = ({ buildout, achievedGsf, currentStories, optimizationStatus, optimizationProof, constructionType, statement }) => {
   if (!buildout || buildout.max_gsf <= 0) return null;
+  const st = statement ?? surfaceMaxStatement(buildout);
 
   const capture =
     achievedGsf != null && achievedGsf > 0
-      ? Math.min(999, (achievedGsf / buildout.max_gsf) * 100)
+      ? Math.min(999, (achievedGsf / st.gsf) * 100)
       : null;
-  const gap = achievedGsf != null && achievedGsf > 0 ? Math.max(0, buildout.max_gsf - achievedGsf) : null;
+  const gap = achievedGsf != null && achievedGsf > 0 ? Math.max(0, st.gsf - achievedGsf) : null;
   // The server's verdict wins; capture-inference is only the fallback for
   // plans generated before the classification contract existed.
   const solved = optimizationStatus
@@ -49,13 +59,14 @@ const MaxBuildoutHeadline: React.FC<{
       : null;
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+    <div className="bg-white border border-gray-200 rounded-lg px-3 py-2" data-testid="max-buildout-headline">
       <div className="text-sm text-gray-900">
-        <span className="font-semibold tabular-nums">
-          {fmt(buildout.max_gsf)} GSF theoretical upper bound
+        <span className="font-semibold tabular-nums" data-testid="max-buildout-gsf">
+          {fmt(st.gsf)} GSF {st.label}
         </span>
         <span className="text-gray-600">
-          {' '}· {fmt(buildout.units_at_max)}u @ {fmt(buildout.at_unit_gsf)} SF · {buildout.at_stories} st
+          {st.homes != null && <span data-testid="max-buildout-homes">{' '}· {fmt(st.homes)} homes max{st.homesBasis ? ` (${st.homesBasis})` : ''}</span>}
+          {st.stories != null ? ` · ${st.stories} st` : ''}
           {constructionType?.type && (
             <span
               className="ml-1 inline-block align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
@@ -65,9 +76,10 @@ const MaxBuildoutHeadline: React.FC<{
               {constructionType.type}
             </span>
           )}
-          {' '}· binding: {bindingLabel(buildout.binding_constraint)}
+          {' '}· binding: {bindingLabel(st.binding)}
         </span>
       </div>
+      {st.comparison && <div className="text-[11px] text-gray-500" data-testid="max-buildout-comparison">{st.comparison}</div>}
       {capture != null && gap != null && (
         <div className="text-[12px] tabular-nums mt-0.5">
           <span className="text-gray-700">
@@ -90,7 +102,8 @@ const MaxBuildoutHeadline: React.FC<{
       )}
 
       {buildout.stories_ladder.length > 1 && (
-        <table className="mt-1.5 text-[11px] tabular-nums text-gray-700">
+        <table className="mt-1.5 text-[11px] tabular-nums text-gray-700" data-testid="max-buildout-ladder">
+          {!st.surfaceIsBasis && <caption className="text-left text-[10px] text-gray-400">With surface parking, for comparison: not a limit here</caption>}
           <thead>
             <tr className="text-[10px] uppercase tracking-wide text-gray-400">
               <th className="text-left font-medium pr-3">Stories</th>
@@ -111,14 +124,18 @@ const MaxBuildoutHeadline: React.FC<{
             </tr>
           </thead>
           <tbody>
+            {/* the ladder's homes are at its largest average home, not a maximum: named so, and left out where the
+                surface-parking ladder is only the comparison */}
+            {st.surfaceIsBasis && (
             <tr>
-              <td className="pr-3 text-gray-500">Units</td>
+              <td className="pr-3 text-gray-500">Homes at {fmt(buildout.at_unit_gsf)} SF</td>
               {buildout.stories_ladder.map(r => (
                 <td key={r.stories} className={`text-right px-2 ${r.stories === (currentStories ?? -1) ? 'font-semibold text-blue-700' : ''}`}>
                   {fmt(r.units)}
                 </td>
               ))}
             </tr>
+            )}
             <tr>
               <td className="pr-3 text-gray-500">GSF</td>
               {buildout.stories_ladder.map(r => (
@@ -148,7 +165,7 @@ const MaxBuildoutHeadline: React.FC<{
           frontier (every stall costs ground). Where the engine's advisory
           podium ceiling is materially higher, say so — a developer on an ORI
           lot is otherwise told "100% capture" of a number 2.5× too low. */}
-      {buildout.structured_parking_ceiling &&
+      {st.surfaceIsBasis && buildout.structured_parking_ceiling &&
         buildout.structured_parking_ceiling.gsf > buildout.max_gsf * 1.15 && (
           <div
             data-testid="structured-ceiling-chip"

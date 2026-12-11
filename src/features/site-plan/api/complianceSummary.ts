@@ -7,6 +7,7 @@
 import type { ParkingCounts } from '../ui/parkingCounts';
 import type { ContextApplicationState } from '../ui/ContextLineage';
 import { checksCount, failingLine, type PlanChecks } from './planChecks';
+import { screenFailuresLine } from './surfaceParkingRecord';
 
 export type ComplianceStatus = 'met' | 'review' | 'unresolved' | 'not-verified';
 export const COMPLIANCE_LABEL: Record<ComplianceStatus, string> = {
@@ -96,7 +97,11 @@ export function complianceFindings(input: {
       label: 'Parking & access',
       finding: input.routeUnresolved ? 'The drive does not reach the street'
         : !p || (counted == null && p.required == null) ? 'No parking counted for this plan'
-        : surface != null && p.required != null ? `${surface} modeled fit and access of ${p.required} required${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
+        // the surface screen against a requirement it falls short of
+        : surface != null && p.required != null && surface < p.required ? `${surface} modeled fit and access of ${p.required} required${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
+        // otherwise the drawn stalls first, then how many pass the screen and why the rest do not, then the requirement
+        : surface != null && p.required != null && counted != null
+          ? `${counted.toLocaleString()} stalls drawn, ${surface === counted ? 'all' : surface.toLocaleString()} meet the modeled fit and access screen${p.screenFailures?.length && surface < counted ? ` (${screenFailuresLine(p.screenFailures)})` : ''}; ${required}${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
         : highGrade ? `Driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit`
         : surface === null ? 'Modeled surface fit and access not evaluated'
         : untraced ? `${counted ?? '—'} stalls drawn${required ? `, ${required}` : ''}; routes to them not checked`
@@ -110,7 +115,8 @@ export function complianceFindings(input: {
         : !p || (counted == null && p.required == null) ? 'not-verified'
         : surface === null ? 'not-verified'
         : untraced && surface === undefined ? 'review'
-        : p.required != null && supply != null ? (supply >= p.required ? 'met' : 'unresolved')
+        // a drawn stall that does not pass is not a shortfall against the code, but the drawing needs review
+        : p.required != null && supply != null ? (supply < p.required ? 'unresolved' : surface != null && counted != null && surface < counted ? 'review' : 'met')
         : 'review',
     });
     const w = input.pedestrian;

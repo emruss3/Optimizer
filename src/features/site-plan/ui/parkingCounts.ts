@@ -16,6 +16,7 @@
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { garageLevelsLine, type GarageLevelStalls } from '../api/parkingRecord';
 import { requiredByCode } from '../api/parkingRequired';
+import { screenFailuresLine } from '../api/surfaceParkingRecord';
 
 export interface ParkingCounts {
   drawn: number | null;
@@ -24,6 +25,10 @@ export interface ParkingCounts {
   /** usable in a stall-by-stall takeoff at 9 x 18 ft (api/stallTakeoff) */
   fitted: number | null;
   eligibleSurface?: number | null;
+  /** the drawn surface stalls that do not pass the screen, grouped by why (api/surfaceParkingRecord) */
+  screenFailures?: Array<{ reason: string; stalls: number; bays: string[] }> | null;
+  /** the most stalls the code allows, where it sets a maximum: a ceiling, never a requirement */
+  codeMax?: number | null;
   /** stalls inside a parking structure (podium or wrap garage), not drawn as bays */
   structured: number | null;
   required: number | null;
@@ -58,6 +63,8 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     reachable: num(m?.stallsReachable),
     fitted: num(m?.stallsFitted),
     ...(m?.stallsEligibleSurface !== undefined ? { eligibleSurface: m.stallsEligibleSurface } : {}),
+    ...(m?.stallsScreenFailures ? { screenFailures: m.stallsScreenFailures } : {}),
+    ...(typeof m?.parkingCodeMax === 'number' ? { codeMax: m.parkingCodeMax } : {}),
     structured,
     required: requiredByCode(m),
     requiredBasis: requiredByCode(m) != null ? (m?.parkingRequiredBasis ?? null) : null,
@@ -122,18 +129,24 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   if (c.reachable != null && c.reachable !== c.drawn && c.reachable !== c.structured) {
     parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
   }
-  if (c.fitted != null && c.eligibleSurface !== undefined) parts.push(`${c.fitted.toLocaleString()} in the preliminary bay-fit estimate`);
+  // the surface screen's stages, each where it keeps fewer than are drawn, and the stalls that fail it named with why
+  // (the bay-fit estimate is a stage of the screen: once the screen has run, its count and the stalls it names say it)
+  if (c.fitted != null && c.eligibleSurface !== undefined) {
+    if (c.eligibleSurface == null && c.fitted !== c.drawn) parts.push(`${c.fitted.toLocaleString()} in the preliminary bay-fit estimate`);
+  }
   else if (c.fitted != null && c.structured != null) parts.push(`${c.fitted.toLocaleString()} usable surface stalls at 9 × 18 ft on an aisle`);
   else if (c.fitted != null && c.fitted !== (c.reachable ?? c.drawn)) parts.push(`${c.fitted.toLocaleString()} usable at 9 × 18 ft on an aisle`);
-  if (c.eligibleSurface != null) parts.push(`${c.eligibleSurface.toLocaleString()} meet the modeled surface screen`);
+  if (c.eligibleSurface != null && c.eligibleSurface !== c.drawn) {
+    parts.push(`${c.eligibleSurface.toLocaleString()} meet the modeled surface screen${c.screenFailures?.length ? `: ${screenFailuresLine(c.screenFailures)}` : ''}`);
+  }
   if (!parts.length && c.reported != null) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   return parts;
 }
 
 /** "0 required by code (Urban Zoning Overlay: no minimum (Metro 2022))", "92 required"; null when unknown. */
-export function requiredText(c: Pick<ParkingCounts, 'required' | 'requiredBasis'>): string | null {
+export function requiredText(c: Pick<ParkingCounts, 'required' | 'requiredBasis' | 'codeMax'>): string | null {
   if (c.required == null) return null;
-  return `${c.required.toLocaleString()} required${c.requiredBasis ? ` by code (${c.requiredBasis})` : ''}`;
+  return `${c.required.toLocaleString()} required${c.requiredBasis ? ` by code (${c.requiredBasis})` : ''}${c.codeMax != null ? `, ${c.codeMax.toLocaleString()} the most the code allows` : ''}`;
 }
 
 /** The stalls the plan draws: surface bays plus garage levels (or the engine's summary when nothing is drawn). */

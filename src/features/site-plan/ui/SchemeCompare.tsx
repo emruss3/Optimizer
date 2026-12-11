@@ -3,6 +3,7 @@ import { X, Calculator, Eye } from 'lucide-react';
 import type { Element } from '../../../engine/types';
 import type { MfCandidate } from '../api/generateMfPlan';
 import { schemeStalls } from '../api/parkingRecord';
+import { planHomesOf } from '../api/planHomes';
 
 const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -22,7 +23,7 @@ interface Row {
 const signed = (d: number, text: string) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${text}`;
 
 const ROWS: Row[] = [
-  { key: 'units', label: 'Units', value: c => num(c.metrics.units_est), show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },
+  { key: 'units', label: 'Units', value: c => planHomesOf(c.metrics), show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },
   // the stalls the scheme's drawing lays out (garage levels and surface bays), as the workspace counts them on the sheet
   // (NUM-9); the engine's saved figure only until the drawing is replayed
   { key: 'stalls', label: 'Parking stalls', value: (c, drawing) => schemeStalls(num(c.metrics.stalls), drawing).stalls, show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },

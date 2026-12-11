@@ -28,6 +28,19 @@ describe('stall takeoff at 9 x 18 ft (audit 99ebcc9, C3)', () => {
     expect(t.bays[1]!.reason).toMatch(/does not reach the street/);
     expect(stallTakeoffLine(t)).toMatch(/^Stall takeoff at 9 × 18 ft: 8 usable of 20 that fit the bays \(bays labelled 20\)/);
   });
+  it('lays out a stepped bay row by row instead of fitting none (1011 21st Ave N: 37 stalls on two stepped bays fitted 0)', () => {
+    // two rows of 18 ft: the north row 13 stalls (117 ft), the south row 12 (108 ft) set 9 ft in at the west end; aisles both sides
+    const stepped = [[9, 24], [117, 24], [117, 60], [0, 60], [0, 42], [9, 42], [9, 24]];
+    const t = stallTakeoff([{ id: 'b6', ring: stepped, stalls: 25, served: true }], [rect(0, 0, 120, 24), rect(0, 60, 120, 24)], [], parcel, 1);
+    expect(t.bays[0]).toMatchObject({ rows: 2, fitted: 25, usable: 25, reason: null });
+  });
+  it('a stall stepped out past the row opens onto no aisle and is said so', () => {
+    // a 99 ft row of 11 with one stall hanging off the far end on the side away from the aisle
+    const tail = [[0, 24], [99, 24], [99, 60], [90, 60], [90, 42], [0, 42], [0, 24]];
+    const t = stallTakeoff([{ id: 'b7', ring: tail, stalls: 12, served: true }], [rect(0, 0, 120, 24)], [], parcel, 1);
+    expect(t.bays[0]).toMatchObject({ rows: 2, fitted: 12, usable: 11 });
+    expect(t.bays[0]!.reason).toMatch(/does not open onto a drive aisle/);
+  });
   it('reads a plan in its own units: EPSG:3857 metres at Nashville', () => {
     const ftPerUnit = Math.cos((36.17 * Math.PI) / 180) / 0.3048;
     const u = 1 / ftPerUnit;

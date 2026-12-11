@@ -708,7 +708,8 @@ describe('seed_v2 payload family (order-6)', () => {
     expect(drive.id).toBe('sfseed-drive-1');
     expect(metrics?.totalBuiltSF).toBe(1236);
     expect(metrics?.totalUnits).toBe(1);
-    expect(basis).toContain('single_family as-of-right');
+    // the engine's snake_case reads as words (api/planBasisText)
+    expect(basis).toContain('single family as-of-right');
     expect(validatePlanElements(elements).ok).toBe(true);
   });
 });

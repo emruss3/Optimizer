@@ -145,8 +145,9 @@ function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   }
 
   if (!accessCuts && reachable != null) parts.push(`${n(reachable)} reachable`);
-  if (i.stallsFitted != null) parts.push(`${n(i.stallsFitted)} pass the stall/aisle screen on traced bays`);
-  if (eligible != null) parts.push(`${n(eligible)} eligible under the surface screen`);
+  // each screen where it keeps fewer than are drawn: all of them passing is said once, as the drawn count
+  if (i.stallsFitted != null && i.stallsFitted !== drawn && (eligible == null || eligible === drawn)) parts.push(`${n(i.stallsFitted)} pass the stall/aisle screen on traced bays`);
+  if (eligible != null && eligible !== drawn) parts.push(`${n(eligible)} eligible under the surface screen`);
   if (hasRequired) parts.push(requiredPart(required, i.stallsRequiredBasis)!);
 
   const disagree = hasDrawn && hasReported && drawn !== reported;

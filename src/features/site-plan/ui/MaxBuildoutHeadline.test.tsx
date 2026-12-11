@@ -38,7 +38,7 @@ describe('MaxBuildoutHeadline — frontier honesty chips (order-8 audit)', () =>
     render(<MaxBuildoutHeadline buildout={b} achievedGsf={34100} />);
     const chip = screen.getByTestId('structured-ceiling-chip');
     expect(chip.textContent).toContain('89,733 GSF');
-    expect(chip.textContent).toContain('far');
+    expect(chip.textContent).toContain('FAR');
     expect(screen.queryByTestId('height-missing-chip')).toBeNull();
   });
 

@@ -196,6 +196,21 @@ export function collectDrives(elements: Element[]): number[][][] {
 }
 
 /**
+ * Every ring of each drive collectDrives returns, in the same order: the outer edge and the edge of each hole. A drive
+ * drawn as a loop round an island of stalls has its inner edge as a hole, and the island's stalls front on it (1011 21st
+ * Ave N, fid 487850: a 28-stall island inside the drive read as "19 ft short" of the drive's outer edge).
+ */
+export function collectDriveRings(elements: Element[]): number[][][][] {
+  return elements.filter(e => e.type === 'circulation' && ringOf(e) != null)
+    .map(e => (e.geometry.coordinates as number[][][]).filter(r => Array.isArray(r) && r.length >= 4));
+}
+
+/** A bay meets a drive when it comes within tolM of any edge of it, its holes included. */
+function bayMeetsDrive(bay: number[][], driveRings: number[][][], tolM: number): boolean {
+  return driveRings.some(r => ringDistance(bay, r) <= tolM);
+}
+
+/**
  * Whether a street the plan draws meets the given edge (the street frontage the parcel map reports): its paving or its
  * right-of-way band within tolM of the line. A driveway, a walk, a shared private drive, an alley and an apartment
  * drive are not a street. Used where the engine reads no street access and the plan is checked against the frontage
@@ -293,7 +308,7 @@ export function mfAccessSummary(
 
   const servedMask = bays.map(b => {
     for (let i = 0; i < drives.length; i++) {
-      if (curbRoots.has(comps[i]!) && (driveRings[i] ?? [drives[i]!]).some(r => ringDistance(b.ring, r) <= tolM)) return true;
+      if (curbRoots.has(comps[i]!) && bayMeetsDrive(b.ring, driveRings[i] ?? [drives[i]!], tolM)) return true;
     }
     return false;
   });
@@ -348,6 +363,7 @@ export function accessBreak(
   distanceFt?: (a: ArrayLike<number>, b: ArrayLike<number>) => number,
 ): AccessBreak | null {
   const drives = collectDrives(elements);
+  const driveRings = collectDriveRings(elements);
   const bays = collectBays(elements).map(b => b.ring);
   const edge = curbEdge(parcelRing, frontageLine);
   if (drives.length === 0 || !edge) return null;
@@ -381,7 +397,7 @@ export function accessBreak(
   const strandedDriveIdx: number[] = [];
   for (let i = 0; i < drives.length; i++) {
     if (curbRoots.has(comps[i]!)) continue;
-    const touchesBay = bays.some(b => ringDistance(b, drives[i]!) <= tolM);
+    const touchesBay = bays.some(b => bayMeetsDrive(b, driveRings[i] ?? [drives[i]!], tolM));
     if (touchesBay) strandedDriveIdx.push(i);
   }
   if (strandedDriveIdx.length > 0) {
@@ -402,7 +418,7 @@ export function accessBreak(
   }
 
   // Case 3: orphan bays that touch no drive — mark bay → curb-network gap.
-  const orphanBays = bays.filter(b => !drives.some(d => ringDistance(b, d) <= tolM));
+  const orphanBays = bays.filter(b => !drives.some((d, i) => bayMeetsDrive(b, driveRings[i] ?? [d], tolM)));
   if (orphanBays.length === 0 || curbDrives.length === 0) return null;
   let orphanBest: { from: number[]; to: number[]; d: number } | null = null;
   for (const bay of orphanBays) {

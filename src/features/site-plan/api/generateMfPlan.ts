@@ -32,7 +32,9 @@ import {
   type ParkingFacility,
 } from './parkingFacility';
 import { isEntryRouteKind } from '../scene/entryRoute';
-import { mfCountLimitsOf, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
+import { mfCountLimitsOf, noParkingRequiredBasis, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
+import { readablePlanBasis } from './planBasisText';
+import { planHomesOf } from './planHomes';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -436,7 +438,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         achievedFAR: mNum(m.far) ?? 0,
         parkingRatio: mNum(m.parking_ratio_provided) ?? 0,
         openSpacePct: mNum(m.open_space_pct) ?? 0,
-        totalUnits: mNum(m.units_est),
+        totalUnits: planHomesOf(m as Record<string, unknown>) ?? undefined,
         stallsProvided: stallsDrawn ?? stallsReported,
         stallsRequired: mNum(m.stalls_required),
         stallsDrawn,
@@ -465,7 +467,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   return {
     elements,
     metrics,
-    basis: resp.plan_basis ?? null,
+    basis: readablePlanBasis(resp.plan_basis),
     flags: [
       ...new Set([
         // Deduped: best-effort pinned solves append their marker once per
@@ -742,6 +744,9 @@ export interface SeedFamilyResponse {
     coverage_pct?: number | null;
     density_du_ac?: number | null;
     capture_vs_surface_frontier_pct?: number | null;
+    /** the generator's floor-area target and what clamped it (e.g. parking_land) */
+    target_max_gsf?: number | null;
+    yield_clamp_reason?: string | null;
   } | null;
   buildability?: Record<string, unknown> | null;
   plan_basis?: string;
@@ -1644,7 +1649,30 @@ export function seedFamilyPlanToElements(
     (schematicGarage || operableClientGarage) && !authoritativeGarage ? null : stallsReported
   );
   const summaryDisagrees = layoutCount != null && stallsReported != null && layoutCount !== stallsReported;
-  const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  // the code's requirement, where the unit program says the code requires no parking (the Urban Zoning Overlay): 0, with
+  // its basis, and the engine's stall target kept as the market target it is (1011 21st Ave N, fid 487850: "108
+  // required" on six views under a header that said the code requires none)
+  const countLimits = mfCountLimitsOf(resp);
+  const noneRequiredBasis = opts.house ? null : noParkingRequiredBasis(countLimits);
+  const parkingField = (resp as { parking_field?: { stalls_required?: unknown; stalls_code_max?: unknown } | null }).parking_field ?? null;
+  const engineTarget = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  const stallsRequired = noneRequiredBasis ? 0 : engineTarget;
+  // the parking code's maximum (release parking_code, PR #507's snapshot mf_parking_code_uzo_fit, off on live): a
+  // ceiling, never a minimum. With it on, the engine writes metrics.stalls_code_max and holds metrics.stalls_required and
+  // metrics.stalls_market_target to it, while parking_field.stalls_required keeps the redraw's uncapped target
+  const codeMax = num((m as { stalls_code_max?: unknown }).stalls_code_max) ?? num(parkingField?.stalls_code_max);
+  const targetRead = num(resp.parking?.market_target)
+    ?? num((m as { stalls_market_target?: unknown }).stalls_market_target)
+    ?? (noneRequiredBasis ? num(parkingField?.stalls_required) ?? (engineTarget && engineTarget > 0 ? engineTarget : null) : null);
+  // a market target never stands above the most the code allows
+  const marketTarget = targetRead != null && codeMax != null ? Math.min(targetRead, codeMax) : targetRead;
+  // the engine's own modeled parking figures, kept so the page can name them beside the drawn count: the count its unit
+  // program sized homes with (limits.parking.stalls_basis) and its ratio (metrics.parking_ratio_provided, stalls over
+  // its first estimate of homes, units_est)
+  const engineRatio = num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided);
+  const engineModeled = countLimits?.parking?.stallsBasis != null || engineRatio != null
+    ? { engineParking: { unitProgramStalls: countLimits?.parking?.stallsBasis ?? null, ratio: engineRatio, ratioHomes: num(legacy.units_est) } }
+    : {};
   const parkingStatus = opts.house
     ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
     : operableClientGarage && !authoritativeGarage
@@ -1687,8 +1715,11 @@ export function seedFamilyPlanToElements(
         ...(!opts.house && stallsRequired != null && typeof resp.parking?.legal_basis === 'string' && resp.parking.legal_basis.trim()
           // the code's part only: "Urban Zoning Overlay: no minimum (Metro 2022); stalls toward market ratio 1.388" names
           // the market ratio after the semicolon, which is a target, not the basis of a requirement
-          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() } : {}),
-        ...(num(resp.parking?.market_target) != null ? { parkingMarketTarget: num(resp.parking?.market_target)! } : {}),
+          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() }
+          : noneRequiredBasis ? { parkingRequiredBasis: noneRequiredBasis } : {}),
+        ...(marketTarget != null ? { parkingMarketTarget: marketTarget } : {}),
+        ...(!opts.house && codeMax != null ? { parkingCodeMax: codeMax } : {}),
+        ...(!opts.house ? engineModeled : {}),
         stallsDrawn: stallsDrawn ?? undefined,
         stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined
@@ -1706,6 +1737,8 @@ export function seedFamilyPlanToElements(
         parkingStrategy: resp.parking?.strategy ?? undefined,
         parkingLimited: m.parking_limited === true,
         capturePct: num(m.capture_pct) ?? undefined,
+        ...(num(m.target_max_gsf) != null ? { targetMaxGsf: num(m.target_max_gsf)! } : {}),
+        ...(typeof m.yield_clamp_reason === 'string' && m.yield_clamp_reason.trim() ? { sizedBy: m.yield_clamp_reason.trim() } : {}),
       } as SiteMetrics)
     : null;
 
@@ -1770,10 +1803,10 @@ export function seedFamilyPlanToElements(
   return {
     elements: outElements,
     metrics: outMetrics,
-    basis: resp.plan_basis ?? null,
+    basis: readablePlanBasis(resp.plan_basis),
     flags,
     parkingFacility,
-    limits: mfCountLimitsOf(resp),
+    limits: countLimits,
   };
 }
 
@@ -2147,7 +2180,8 @@ export async function enrichCandidatesWithMoney(
   const shown = await Promise.all(
     candidates.slice(0, SCHEMES_MONEY_LIMIT).map(async c => {
       const gfa = Number(c.metrics.gfa_sqft);
-      const units = Number(c.metrics.units_est);
+      // the plan's homes, as the rail and the header state them (never the pre-layout estimate)
+      const units = planHomesOf(c.metrics) ?? NaN;
       if (!Number.isFinite(gfa) || gfa <= 0) return c;
       const m = await fetchMfMoney(ogcFid, gfa, Number.isFinite(units) ? units : undefined);
       return { ...c, marginOnCost: m?.available ? m.margin_on_cost ?? null : null };

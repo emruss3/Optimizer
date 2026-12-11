@@ -85,15 +85,23 @@ const fmt1 = (v: number | undefined): string | null =>
     ? (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1))
     : null;
 
-const TypeRow: React.FC<{ label: string; value: string | null; basis: string }> = ({ label, value, basis }) =>
+const TypeRow: React.FC<{ label: string; value: string | null; basis: string; plan?: string | null }> = ({ label, value, basis, plan }) =>
   value == null ? null : (
     <div className="flex justify-between text-sm py-0.5">
       <span className="text-gray-600">{label}</span>
       <span className="font-medium tabular-nums">
         {value} <span className="text-[10px] text-gray-400 font-normal">{basis}</span>
+        {plan != null && <span className="block text-[10px] text-gray-500 font-normal text-right" data-testid="precedent-plan-value">this plan {plan}</span>}
       </span>
     </div>
   );
+
+/** The plan on the sheet, beside the precedent figures, so a reader does not take a neighbour's form for this plan's. */
+export interface PrecedentPlanFacts {
+  stories: number | null;
+  coveragePct: number | null;
+  buildings: number | null;
+}
 
 /**
  * "Local precedent basis" — what nearby buildings of the selected use look
@@ -102,9 +110,10 @@ const TypeRow: React.FC<{ label: string; value: string | null; basis: string }> 
  */
 const PrecedentBasis: React.FC<{
   precedent: PrecedentPriors;
-  typology?: string | null;
-  zoningBase?: string | null;
-}> = ({ precedent, typology, zoningBase }) => {
+  typology?: string | null | undefined;
+  zoningBase?: string | null | undefined;
+  plan?: PrecedentPlanFacts | null | undefined;
+}> = ({ precedent, typology, zoningBase, plan = null }) => {
   const sel = precedent.selection ?? null;
   const n = sel?.sample_size ?? precedent.sample_size;
   const confidence = sel?.confidence ?? precedent.confidence;
@@ -152,7 +161,10 @@ const PrecedentBasis: React.FC<{
         </div>
       )}
 
-      <div className="text-[11px] font-medium text-gray-500 uppercase tracking-wide mb-0.5">Typical form</div>
+      <div className="text-[11px] font-medium text-gray-500 uppercase tracking-wide mb-0.5">Typical form nearby</div>
+      {/* 1011 21st Ave N (12-11): "Stories 3–4.5", "Coverage 77.7%", "Buildings per site 1" read as this plan's
+          figures or its limits beside a 6-story, 24%, two-building plan. They are neither. */}
+      <p className="text-[10.5px] text-gray-500 mb-1 leading-snug" data-testid="precedent-not-limits">What nearby buildings did. Context only: these never limit this plan's homes or floor area.</p>
       <TypeRow label="Footprint" value={fmtNum(precedent.footprint_sqft?.p50) && `${fmtNum(precedent.footprint_sqft?.p50)} SF`} basis="median" />
       <TypeRow
         label={depthIsObb ? 'Whole-building depth' : 'Depth'}
@@ -170,9 +182,12 @@ const PrecedentBasis: React.FC<{
             : null
         }
         basis="local form norm"
+        plan={plan?.stories != null ? fmt1(plan.stories) : null}
       />
-      <TypeRow label="Coverage" value={fmt1(precedent.coverage_pct?.p75) && `${fmt1(precedent.coverage_pct?.p75)}%`} basis="p75 form evidence" />
-      <TypeRow label="Buildings per site" value={fmt1(precedent.building_count?.p50)} basis="median form evidence" />
+      <TypeRow label="Coverage" value={fmt1(precedent.coverage_pct?.p75) && `${fmt1(precedent.coverage_pct?.p75)}%`} basis="p75 form evidence"
+        plan={plan?.coveragePct != null ? `${Math.round(plan.coveragePct)}%` : null} />
+      <TypeRow label="Buildings per site" value={fmt1(precedent.building_count?.p50)} basis="median form evidence"
+        plan={plan?.buildings != null ? String(plan.buildings) : null} />
       {sel?.lot_band && (
         <TypeRow label="Lot-size band" value={sel.lot_band === 'any' ? 'any lot size' : `${sel.lot_band} of subject`} basis="" />
       )}
@@ -193,6 +208,8 @@ interface ContextPanelProps {
   context: DesignContext | null;
   /** solver_brief.precedent_priors from the same compiled snapshot */
   precedent?: PrecedentPriors | null;
+  /** the plan on the sheet, printed beside the precedent figures */
+  planFacts?: PrecedentPlanFacts | null | undefined;
   /** context.market from the compiled snapshot (pricing comps) */
   pricing?: unknown;
   /** One-line snapshot identity (version · precedents · prior · access) */
@@ -216,6 +233,7 @@ interface ContextPanelProps {
 const ContextPanel: React.FC<ContextPanelProps> = ({
   context,
   precedent,
+  planFacts = null,
   pricing,
   contextSummary,
   loading,
@@ -372,6 +390,7 @@ const ContextPanel: React.FC<ContextPanelProps> = ({
           precedent={precedent}
           typology={context?.typology}
           zoningBase={context?.zoningBase}
+          plan={planFacts}
         />
       )}
 

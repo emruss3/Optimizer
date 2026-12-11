@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { GitBranch, Pin, History, RefreshCw, Calculator, Columns, CopyPlus } from 'lucide-react';
 import { SCHEMES_MONEY_LIMIT, type MfCandidate } from '../api/generateMfPlan';
+import { planHomesOf } from '../api/planHomes';
 
 const n = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -169,7 +170,7 @@ const SchemesRail: React.FC<{
       )}
       <div className="space-y-1 max-h-64 overflow-y-auto">
         {current.map(c => {
-          const units = n(c.metrics.units_est);
+          const units = planHomesOf(c.metrics);
           const stalls = savedSchemeStalls(c.metrics);
           const far = n(c.metrics.far);
           // SF-first: this scheme's yield against the lot's legal max GSF
@@ -292,7 +293,7 @@ const SchemesRail: React.FC<{
                     <span className="font-mono text-[10px] text-gray-400">
                       {c.createdAt ? new Date(c.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                     </span>
-                    <span className="tabular-nums">{n(c.metrics.units_est) ?? '—'} u</span>
+                    <span className="tabular-nums">{planHomesOf(c.metrics) ?? '—'} u</span>
                     <span className="ml-auto text-[9px] uppercase tracking-wide text-gray-400">stale</span>
                   </button>
                   {actions(c)}

@@ -226,11 +226,32 @@ export function homeCountReading(check: FloorScheduleCheck, planHomes: number): 
   const explained = roomHomes > 0 && roomHomes === check.short && homes === check.scheduled && onlyGround;
   const roomBuildings = check.buildings.filter(b => Object.values(b.groundRooms).some(count => count > 0)).length;
   const floors = check.floorsPast.map(f => `${f.building}, floor ${f.story}, draws ${n(f.drawn)} of ${n(f.engine)}`);
+  // where the rooms do not account for the shortfall, each building floor by floor, so the whole gap is named and the
+  // rooms are stated as what the ground floor holds, not as the cause (1011 21st Ave N, 12-11: "Ground-floor rooms take
+  // 5 homes" beside A's floor 1 drawing 6 fewer, A's floors 2 to 6 drawing 10 of 11 each, and B drawing 66 of 63)
+  const byBuilding = check.buildings.filter(b => b.drawn !== b.scheduled || check.floors.some(f => f.building === b.building && f.drawn !== f.engine))
+    .map(b => {
+      const held = roomList(b.groundRooms);
+      // a ground floor that holds rooms is named on its own; otherwise like floors run together
+      const runs: { from: number; to: number; drawn: number; engine: number; ground: boolean }[] = [];
+      for (const f of check.floors.filter(x => x.building === b.building).sort((x, y) => x.story - y.story)) {
+        const last = runs[runs.length - 1];
+        const ground = f.level === 'ground' && !!held;
+        if (last && last.to === f.story - 1 && last.drawn === f.drawn && last.engine === f.engine && !last.ground && !ground) last.to = f.story;
+        else runs.push({ from: f.story, to: f.story, drawn: f.drawn, engine: f.engine, ground });
+      }
+      const parts = runs.map(r => {
+        const which = r.from === r.to ? `floor ${r.from} draws` : `floors ${r.from} to ${r.to} draw`;
+        const each = r.from === r.to ? '' : ' each';
+        const of = r.drawn === r.engine ? `${n(r.drawn)}${each}` : `${n(r.drawn)} of ${n(r.engine)}${each}`;
+        return `${which} ${of}${r.ground ? ` (its ground floor holds ${held})` : ''}`;
+      });
+      return `${b.building} draws ${n(b.drawn)} of ${n(b.scheduled)}: ${parts.join(', ')}.`;
+    });
   const cause = explained
     ? `${roomBuildings > 1 ? 'Ground floors give' : 'The ground floor gives'} ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'} to ${roomBuildings > 1 ? 'their rooms' : 'its rooms'}: ${rooms}.`
     : [
-        rooms ? `Ground-floor rooms take ${n(roomHomes)} ${roomHomes === 1 ? 'home' : 'homes'}: ${rooms}.` : '',
-        floors.length ? `${floors.join('; ')}.` : `The plates draw ${n(drawn)}.`,
+        byBuilding.length ? byBuilding.join(' ') : floors.length ? `${floors.join('; ')}.` : `The plates draw ${n(drawn)}.`,
         homes !== check.scheduled ? `The buildings schedule ${n(check.scheduled)}.` : '',
       ].filter(Boolean).join(' ');
   return {
