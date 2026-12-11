@@ -22,9 +22,9 @@ import { resolve } from 'node:path';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import type { Element } from '../../../engine/types';
 import { feature4326To3857 } from '../../../utils/reproject';
-import { frontageLinesInPlanFrame } from '../api/accessFinding';
+import { accessFinding, frontageLinesInPlanFrame, reconcileBasisAccess } from '../api/accessFinding';
 import { financialsSheetOf } from '../api/financialsSheet';
-import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { parcelRingInCanvasMeters, seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
 import type { ParcelFrontage } from '../api/parcelFrontage';
 import type { ParcelTopo } from '../api/parcelTopo';
 import { fetchPlanFinancials, financialsPlan, type FinancialsResult, type PricingFetcher } from '../api/planFinancials';
@@ -60,6 +60,11 @@ import { complianceFindings } from '../api/complianceSummary';
 import { reconcileUnitMix } from '../ui/unitMixReconcile';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 import topo667574 from './__fixtures__/topo-667574.json';
+import mf487850 from './__fixtures__/mf-487850.json';
+import { accessBreak } from '../api/mfAccess';
+import { readSurfaceParking, reconcileBasisStalls, withSurfaceParking } from '../api/surfaceParkingRecord';
+import { mfCountLimitLine } from '../api/countLimits';
+import { assessPlanFeasibility } from '../api/planFeasibility';
 
 const SQFT_PER_ACRE = 43560;
 const SQFT_PER_M2 = 10.7639104;
@@ -299,4 +304,56 @@ async function forSaleWorkbook(fid: number, sheet: Sheet, request: Record<string
   if (!priced.available) throw new Error(`parcel ${fid}: ${priced.reason}`);
   const fin: FinancialsResult = priced;
   return { priced: fin, workbook: forSaleCase(forSaleSpecs(fin, NO_REGISTRY, sheet.units, sheet.kind), {}).values };
+}
+
+/**
+ * 1011 21st Ave N, fid 487850: 127 apartments in two 6-story bars with surface parking behind them, in the Urban Zoning
+ * Overlay (the code requires no parking). Recorded on live build 1d79fa5, 2026-12-11 (revision a9846713; no saved plan,
+ * the page drew the current draft). Read for its parking: every place the page states a surface plan's stalls, each
+ * through the workspace's own code, with the plan's surface reading (api/surfaceParkingRecord) as the workspace takes it.
+ */
+export function replaySurfaceParking487850() {
+  const capture = mf487850 as unknown as { plan: SeedFamilyResponse & { metrics: Record<string, unknown>; plan_basis?: string }; parcelGeometry: unknown; frontage: unknown };
+  const parcelRing = parcelRingInCanvasMeters(capture.parcelGeometry as Polygon | MultiPolygon)!;
+  const frontage = capture.frontage as ParcelFrontage;
+  const frontageLines = frontageLinesInPlanFrame(frontage);
+  const mapped = seedFamilyPlanToElements(capture.plan, { parcelRing, frontageLines });
+  const elements = mapped.elements;
+  // the street edge the workspace traces to: the frontage the parcel map gives (not a placeholder on this parcel)
+  const streetEdge = accessFinding({ frontage, engineAccess: null, flags: mapped.flags, drives: null })?.frontageLine ?? null;
+  const reading = readSurfaceParking(elements, parcelRing, streetEdge);
+  const metrics = withSurfaceParking(mapped.metrics, elements, reading)!;
+  const scene = buildDrawingScene({ parcelId: 487850, schemeId: 'tieout', elements, parcelGeometry: capture.parcelGeometry as Polygon, envelope: null, context: null,
+    schedule: { units: metrics.totalUnits ?? null, stalls: metrics.stallsDrawn ?? metrics.stallsProvided ?? null, status: metrics.parkingStatus ?? null }, generator: capture.plan.generator_version ?? null });
+  const access = accessFinding({ frontage, engineAccess: null, flags: mapped.flags, drives: reading.access });
+  const counts = parkingCounts(metrics);
+  const { rows } = tabulationRows(elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'), metrics);
+  return {
+    answer: capture.plan.metrics, metrics, elements, reading, limits: mapped.limits, parking: counts,
+    /** every place the apartment page states the plan's parking, each read by the workspace's own code */
+    views: {
+      header: builtSummary(metrics, elements),
+      headerLimit: mapped.limits ? mfCountLimitLine(mapped.limits, metrics.totalUnits) : null,
+      kpi: stallsStat(metrics),
+      schedule: { pkgReqTotal: rows.reduce((t, r) => t + r.pkgReq, 0), stalls: tabulationStalls(metrics), ratio: tabulationRatio(metrics), receipt: parkingReceipt(metrics) },
+      results: { stalls: stallsOverRequired(metrics), ratio: metrics.parkingRatio.toFixed(2) },
+      fact: parkingFact(metrics, metrics.totalUnits ?? null),
+      // the workspace's A-01 input for a surface plan
+      exhibit: exhibitSchedule({ ...apartmentParkingInput(metrics), stallsUsable: reading.usable, stallsFitted: reading.takeoff?.usable ?? null, stallsEligible: reading.evidence?.eligible ?? null })
+        .find(r => r.label === 'Parking') ?? null,
+      checks: complianceFindings({
+        contextState: 'applied', checks: { checks: [], failed: [], graded: 0, noAccess: null }, violations: [], actionableFlags: 0, rejected: 0,
+        openItems: [], parking: counts, routeUnresolved: !!accessBreak(elements, parcelRing, access?.frontageLine ?? null, 3), hasTopo: true, planDrawn: true,
+      }).find(f => f.key === 'parking') ?? null,
+      compare: schemeStalls(typeof capture.plan.metrics.stalls === 'number' ? capture.plan.metrics.stalls : null, elements),
+      rail: savedSchemeStalls(capture.plan.metrics as Record<string, number | string | null>),
+      sheet: { figure: renderSitePlanSheet(scene, { project: '1011 21st Ave N', date: '' }, 'tabloid').figures.find(f => f.label === 'PARKING STALLS')?.value ?? null, renderJob: drawingStalls(scene.schedule) },
+      basis: reconcileBasisStalls(reconcileBasisAccess(capture.plan.plan_basis ?? mapped.basis ?? '', reading.access), metrics),
+      access: { headline: access?.headline ?? null, routeBreak: accessBreak(elements, parcelRing, access?.frontageLine ?? null, 3) },
+      feasibility: assessPlanFeasibility({
+        revision: 'tieout', drawing: false, multifamily: true, access: 'clear', contextReview: false, heightConflict: false, planRejected: false, openChecks: false,
+        parkingRequired: mapped.metrics?.stallsRequired ?? null, parkingEligible: reading.evidence?.eligible ?? null, parkingDisagrees: false, fit: { demonstrated: 1, scheduled: 1 },
+      }).reasons,
+    },
+  };
 }
