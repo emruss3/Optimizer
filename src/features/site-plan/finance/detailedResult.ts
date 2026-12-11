@@ -30,10 +30,12 @@ export interface DetailedHeadline {
   netSales: number | null;
   residualLand: number | null;
   downsideLand: number | null;
+  /** the land cost these returns were run on (not the supported price): every surface labels its returns with it */
+  land: number;
 }
 
-export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: { units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; fittedMix?: Record<string,number> | undefined }, acres: number | null): FinanceBasis {
-  return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres, fittedMix: sheet.fittedMix });
+export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: { units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; fittedMix?: Record<string,number> | undefined }, acres: number | null, plateNote?: string | null | undefined): FinanceBasis {
+  return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres, fittedMix: sheet.fittedMix, plateNote });
 }
 
 export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
@@ -47,7 +49,7 @@ export function selectedRentalHeadline({ basis, cases, model: r }: ReturnType<ty
   return {
     kind: 'rental', landTarget: `${v.target_value_to_cost.toFixed(2)}× value / cost target`, caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
     profit: r.returns.profit, marginOnCost: null, peakEquity: r.returns.peakEquity, netSales: null,
-    residualLand: land.supported ? land.land : null, downsideLand: down.supported ? down.land : null,
+    residualLand: land.supported ? land.land : null, downsideLand: down.supported ? down.land : null, land: v.land,
   };
 }
 
@@ -55,7 +57,7 @@ export function forSaleHeadline(values: ForSaleValues, limit = forSaleLand(value
   return {
     kind: 'for_sale', missingLandInput: missingSaleBasis(values), landTarget: `${pc(values.target_margin_on_cost)} profit on cost`, caseName: 'Rolling build and sell', total: r.totals.totalCost, noi: null, yoc: null, irr: r.returns.irr,
     profit: r.totals.profit, marginOnCost: r.totals.marginOnCost, peakEquity: r.capital.peakEquity, netSales: r.totals.netSales,
-    residualLand: limit, downsideLand: null,
+    residualLand: limit, downsideLand: null, land: values.land,
   };
 }
 

@@ -7,12 +7,14 @@
 import type { Element } from '../../../engine/types';
 import { housingDesignById } from './catalogue';
 import { detachedHouses, parentLotOf } from './eligibility';
-import { resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
-import { HOME_DESIGNS } from './originalDesigns';
+import { placedHome, resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
 import { PROVISIONAL_PAD } from './starterHomes';
+import { HOME_STATE_LABEL, homeStateOf, type HomeState } from './planStates';
 
 export interface HomeRow {
   houseId: string; lot: string; design: string; kind: 'stock' | 'concept' | 'engine';
+  /** Empty, Suggested, Chosen or Locked (planStates): the same word the Homes panel uses for the lot. */
+  state: HomeState;
   beds: number | null; footprintSf: number | null;
   /** Conditioned area stated by the design, not gross area that includes the garage. */
   heatedSf: number | null;
@@ -40,15 +42,20 @@ export function homesSchedule(elements: Element[]): { rows: HomeRow[]; totals: D
   const rows: HomeRow[] = detachedHouses(elements).map(h => {
     const p = h.properties ?? {};
     const id = typeof p.housingDesignId === 'string' && p.housingPlacementStatus === 'placed' ? p.housingDesignId : null;
-    const concept = id ? HOME_DESIGNS.find(d => d.id === id) : undefined;
+    // the release standing on the lot, by id and revision (placedHome): the id alone named a different house
+    const home = id ? placedHome(p) : null;
+    const concept = home?.design;
     const stock = id && !concept ? housingDesignById(id) : undefined;
-    const design = concept ? p.housingAssignmentSource === 'starter' ? `${concept.name} (starter concept)` : `${concept.name} (concept)` : stock ? stock.planNumber : PROVISIONAL_PAD;
+    // a lot with no placed home is Empty, whatever design id an older drawing left on it
+    const state: HomeState = home || stock ? homeStateOf(p) : 'empty';
+    // the home with its state, in the four plain words (it read "(starter concept)" and "(concept)")
+    const design = home ? `${home.name} · ${HOME_STATE_LABEL[state]}` : stock ? stock.planNumber : PROVISIONAL_PAD;
     const kind: HomeRow['kind'] = concept ? 'concept' : stock ? 'stock' : 'engine';
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
     const measured = concept?.exteriorAsset ? resolvePlacedPortfolioMeasurement(p) : null;
     const heatedSf = concept?.exteriorAsset ? measured?.conditionedSf ?? null
       : concept ? num(p.housingHeatedSf) : stock ? num(p.housingHeatedSf) ?? stock.heatedSf : null;
-    return { houseId: h.id, lot: parentLotOf(h, elements)?.name ?? h.name ?? h.id, design, kind, beds: kind === 'engine' ? null : measured?.beds ?? num(p.houseBeds), footprintSf: num(p.houseFootprintSf) ?? num(p.areaSqFt), heatedSf };
+    return { houseId: h.id, lot: parentLotOf(h, elements)?.name ?? h.name ?? h.id, design, kind, state, beds: kind === 'engine' ? null : measured?.beds ?? num(p.houseBeds), footprintSf: num(p.houseFootprintSf) ?? num(p.areaSqFt), heatedSf };
   });
   const order = (s: string) => Number(/(\d+)/.exec(s)?.[1] ?? 0);
   rows.sort((a, b) => order(a.lot) - order(b.lot));

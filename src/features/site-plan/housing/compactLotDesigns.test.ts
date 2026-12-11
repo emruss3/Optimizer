@@ -44,7 +44,7 @@ describe('compact two-story catalog homes', () => {
     const result = placeHome(design, house, base, site, 30);
     expect(result.reason).toBeUndefined();
     const placed = result.placement!;
-    const model = buildMassingData(placed.elements);
+    const model = buildMassingData(placed.elements, { reviewHomeIds: new Set([id]) });
     expect(model.authoredHomes).toContain(house.id);
     const approaches = model.slabs.filter(s => s.id === house.id && s.approach && !s.approach.privateLanding).map(s => s.approach!.kind);
     expect(approaches.sort()).toEqual(['apron', 'walk']);

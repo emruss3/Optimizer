@@ -1,4 +1,5 @@
 import reviews from './portfolioGeneratorReviews.json';
+import { WARWICK_SOURCE } from './warwickVerifiedSource';
 
 type Asset = { file: string; sha256: string };
 type GeneratorReview = {
@@ -22,7 +23,9 @@ export default function PortfolioGeneratorReview({ slug, name }: { slug: string;
   return <section aria-label={`Verified generator outputs for ${name}`}>
     <p className="portfolio-plan-status">
       {review.workflow === 'archived-source-run' ? 'Revalidated original-source run' : 'Verified original-source run'} · {review.checkedOpenings} openings checked.
-      The existing lot placement still uses {review.legacyPlacement}. Its fit and underwriting quantities do not come from this review.
+      {slug === 'gh01' && review.revision === WARWICK_SOURCE.archive
+        ? ' The planner uses this verified building and both matching floor plans for revision 8. Existing lots saved on older revisions are unchanged.'
+        : ` The existing lot placement still uses ${review.legacyPlacement}. Its fit and underwriting quantities do not come from this review.`}
     </p>
     {review.workflow === 'fresh-source-run' && review.matchesArchived &&
       Object.values(review.matchesArchived).every(Boolean) &&

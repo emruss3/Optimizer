@@ -11,7 +11,7 @@
 import React from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { reconcileUnitMix, residualWords } from './unitMixReconcile';
-import { parkingCounts, parkingCountsDisagree, parkingSupplyForAdequacy, parkingSupplyParts } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingDrawnTotal, parkingSupplyForAdequacy, parkingSupplyParts } from './parkingCounts';
 
 export interface BuiltSummary {
   units: number;
@@ -29,7 +29,7 @@ export interface BuiltSummary {
   composition: string;
   /** e.g. "a parking field behind it" */
   parking: string;
-  /** "76 apartments in one 5-story building · 133,595 GSF · 118 stalls (1.6 per unit)" */
+  /** "76 apartments in one 5-story building · 133,595 GSF · 118 stalls (1.55 per home)" */
   headline: string;
   /** "One connected S-form bar with a parking field behind it · 8 studios, 30 one-beds, …" */
   detail: string;
@@ -157,8 +157,10 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
   // the street-reachable count over 150 drawn); one figure and a per-unit ratio when they agree
   const counts = parkingCounts(metrics);
   const split = parkingCountsDisagree(counts);
-  const stalls = split ? parkingSupplyForAdequacy(counts) : (counts.drawn ?? counts.reported);
-  const stallsPerUnit = !split && stalls != null && units > 0 ? Math.round((stalls / units) * 10) / 10 : null;
+  // surface bays and garage levels together: a podium's garage stalls are the plan's parking (NUM-9)
+  const stalls = split ? parkingSupplyForAdequacy(counts) : parkingDrawnTotal(counts);
+  // two places, as the Schedule, Results, Concept fit and sheet A-01 state it (NUM-9: 1.14, not 1.1)
+  const stallsPerUnit = !split && stalls != null && units > 0 ? Math.round((stalls / units) * 100) / 100 : null;
 
   const physical = physicalBuildingCount(buildings);
   const composition = compositionWords(buildings[0].properties?.compositionNote as string | undefined, physical);
@@ -170,7 +172,7 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
     gsf != null ? `${gsf.toLocaleString()} GSF` : null,
     split
       ? `stalls: ${parkingSupplyParts(counts).join(', ')}`
-      : stalls != null ? `${stalls} stall${stalls === 1 ? '' : 's'}${stallsPerUnit != null ? ` (${stallsPerUnit} per unit)` : ''}` : null,
+      : stalls != null ? `${stalls} stall${stalls === 1 ? '' : 's'}${stallsPerUnit != null ? ` (${stallsPerUnit.toFixed(2)} per home)` : ''}` : null,
   ].filter(Boolean).join(' · ');
 
   const first = composition.charAt(0).toUpperCase() + composition.slice(1);

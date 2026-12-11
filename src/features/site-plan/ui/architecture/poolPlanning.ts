@@ -47,6 +47,7 @@ export function assessPools(elements: Element[], project?: (p: number[]) => numb
   const rings = (el: Element) => (el.geometry?.coordinates ?? []).map(r => r.map(local)) as polygonClipping.Polygon;
   const garages = drawable.filter(e => e.type === 'parking' && e.properties?.structured === true).map(e => ({ element: e, polygon: rings(e) }));
   const buildings = drawable.filter(e => e.type === 'building' && e.properties?.use !== 'amenity').map(e => rings(e));
+  const gradeCourts = drawable.filter(e => e.type === 'greenspace' && e.properties?.atGrade === true).map(e => rings(e));
   const area = (p: polygonClipping.MultiPolygon) => p.reduce((sum, r) => sum + polygonArea(r), 0);
   return candidates.map(el => {
     const pad = rings(el);
@@ -55,9 +56,12 @@ export function assessPools(elements: Element[], project?: (p: number[]) => numb
     try {
       if (!massingDrawable(el) || polygonArea(pad) <= 0.01) return reject('The pool reservation has no usable boundary.');
       base.reservationSqFt = Math.round(polygonArea(pad) / METERS_PER_FOOT ** 2);
-      const touches = garages.filter(g => area(polygonClipping.intersection(pad, g.polygon)) > 0.0001);
       const support = el.properties?.poolLevel === 'grade' || el.properties?.atGrade === true ? 'grade'
         : el.properties?.poolLevel === 'garage-deck' ? 'garage-deck' : null;
+      // a pool at grade wholly inside an at-grade courtyard stands over the garage's level below grade, not on its deck
+      // (an inset podium: 1023 21st Ave N, 12-09); the garage under that courtyard is no conflict
+      const inGradeCourt = support === 'grade' && gradeCourts.some(c => area(polygonClipping.difference(pad, c)) <= 0.0001);
+      const touches = inGradeCourt ? [] : garages.filter(g => area(polygonClipping.intersection(pad, g.polygon)) > 0.0001);
       const garageId = typeof el.properties?.poolGarageId === 'string' ? el.properties.poolGarageId : null;
       if ((support === 'grade' && (touches.length || garageId)) || touches.length > 1)
         return reject('Pool support conflicts with the garage footprint.');

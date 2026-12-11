@@ -2,6 +2,7 @@ import { DOGWOOD_COORDINATED_PLAN, DOGWOOD_REFERENCE_PLAN } from './dogwoodCoord
 import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
 import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
 import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
+import { WARWICK_VERIFIED_PLAN } from './warwickVerifiedSource';
 import { BELMONT_COORDINATED_PLAN, BELMONT_FLOOR_PLAN, BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 
 /**
@@ -35,6 +36,8 @@ export type StudyFloor = {
   porch?: readonly Box[];
   /** Enclosed non-garage service area that is not part of the conditioned plan. */
   unconditioned?: readonly Box[];
+  /** Registered garage boundary where the source plan is supplied as sheets, not room boxes. */
+  garage?: readonly Box[];
   stairLayout?: 'return';
   courts?: readonly Box[];
   accessory?: readonly { label: string; box: Box; openings: readonly StudyOpening[] }[];
@@ -42,6 +45,7 @@ export type StudyFloor = {
 export type PortfolioFloorPlan = {
   note: string;
   revision: number;
+  beds?: number;
   floors: readonly [StudyFloor, StudyFloor, ...StudyFloor[]];
 };
 const r = (name: string, box: Box, kind: Kind = 'day'): StudyRoom => [name, box, kind];
@@ -220,7 +224,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
         ['Upper hall','Rear landing'],['Rear landing','Bedroom 3'],['Rear landing','Bedroom 4'],['Rear landing','Bath landing'],['Bath landing','Hall bath']],
     }],
   },
-  gh01: WARWICK_COORDINATED_PLAN,
+  gh01: WARWICK_VERIFIED_PLAN,
   mj01: DOGWOOD_REFERENCE_PLAN,
   ga02: {
     revision: 4,
@@ -326,6 +330,7 @@ export function portfolioPlanForRevision(slug: string, revision: string): Portfo
   if (slug==='br02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.br02!, revision: 5 };
   if (slug==='fr02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.fr02!, revision: 5 };
   if (revision==='6' && slug==='gh01') return WARWICK_FLOOR_PLAN;
+  if (revision==='7' && slug==='gh01') return WARWICK_COORDINATED_PLAN;
   if (revision==='6' && slug==='gh02') return BELMONT_FLOOR_PLAN;
   if (revision==='7' && slug==='gh02') return BELMONT_COORDINATED_PLAN;
   if (revision==='6' && slug==='mj01') return DOGWOOD_LEGACY_PLAN;

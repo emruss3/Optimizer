@@ -60,6 +60,12 @@ describe('KpiStrip — a by-right subdivision on the sheet', () => {
     );
     expect(screen.getByTestId('kpi-subdivision').textContent).toContain('Lots25');
     expect(screen.getByTestId('kpi-subdivision').textContent).toContain('du / ac2.33');
+    expect(screen.getByTestId('kpi-subdivision').textContent).not.toContain('net');
+    // land held out of the layout: the gross and the net density, each named (2400 W Heiman St, site audit 12-10)
+    rerender(<KpiStrip metrics={sub} investment={null} subdivision={{ lots: 43, densityDuAc: 3.26, densityLabel: 'du / ac gross', netDensityDuAc: 3.91, fails: ['street.grade_max'], status: 'done' }} />);
+    expect(screen.getByTestId('kpi-subdivision').textContent).toContain('du / ac gross3.26');
+    expect(screen.getByTestId('kpi-subdivision').textContent).toContain('du / ac net3.91');
+    rerender(<KpiStrip metrics={sub} investment={null} subdivision={{ lots: 25, densityDuAc: 2.33, fails: ['street.grade_max'], status: 'done' }} />);
     expect(screen.queryByText('Stalls')).toBeNull();
     expect(screen.getByTestId('kpi-subdivision-verdict').textContent).toBe('1 test fail');
     rerender(<KpiStrip metrics={sub} investment={null} subdivision={{ lots: 35, densityDuAc: 3.26, fails: [], status: 'done' }} />);
@@ -330,6 +336,17 @@ describe('KpiStrip — the proforma and the for-sale estimate (platform financia
     render(<KpiStrip metrics={base} investment={null} money={money} strategy="rental" pricing />);
     expect(screen.queryByText(/For-sale margin/)).toBeNull();
     expect(screen.getByTestId('kpi-proforma-pricing').textContent).toContain('Pricing…');
+  });
+});
+
+describe('KpiStrip concept fit is the plan count (MAX-3)', () => {
+  it('shows the plan\'s homes, not a lower plate count', () => {
+    render(<KpiStrip metrics={base} investment={null} demonstratedFit={{ homes: 310, gap: '310 homes. The plates draw 299. The count stays at 310.' }} />);
+    const fit = screen.getByTestId('concept-fit');
+    expect(fit.getAttribute('data-homes')).toBe('310');
+    expect(fit.textContent).toContain('310');
+    expect(fit.textContent).not.toContain('299');
+    expect(fit.getAttribute('title')).toContain('The count stays at 310.');
   });
 });
 

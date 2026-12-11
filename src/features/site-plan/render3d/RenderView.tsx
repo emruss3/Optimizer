@@ -10,7 +10,8 @@ import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { SceneInspector } from '../ui/SceneInspector';
 import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeGarageReviewOverlay } from './garageReviewOverlay';
-import { buildSiteModel, loadTreeKit, type SiteModel } from './siteScene';
+import { buildSiteModel, groundMeshSwitch, loadTreeKit, type SiteModel } from './siteScene';
+import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
@@ -124,9 +125,12 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
 }
 
 export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, studyData, referenceStudy, onFail }) => {
-  // One model, two display treatments. Open parcel scenes in Review.
+  // One model, two display treatments. A parcel opens in the rendered look: real grass, concrete, asphalt and planting
+  // (owner, 12-10, on the plain Review look a parcel used to open in: "The grass and sidewalk look awful. They should be
+  // photoreal"). Review stays one click away, and is still the opening look on a device that draws on its processor,
+  // where the rendered look takes several times longer to build.
   const [look, setLook] = useState<'review' | 'rendering'>(() =>
-    !studyData && (previewOnly || referenceStudy || homeCompare) ? 'rendering' : 'review');
+    studyData ? 'review' : previewOnly || referenceStudy || homeCompare || renderQuality() !== 'light' ? 'rendering' : 'review');
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
   const setPlanLines = useCallback((on: boolean) => { if (!studyData) rememberPlanLines(on); setPlanLinesState(on); }, [studyData]);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
@@ -142,8 +146,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const reviewDetail=useMemo(()=>reviewLevel?reviewLevelData(reviewLevel):null,[reviewLevel]);
   const suppressIllustrativeGarageRamps=!!onGarageReviewToggle;
   const data = useMemo(
-    () => {
-      if (studyData) return studyData;
+    // the same inputs give the same object across mounts, so the grading and a parked model are found again (modelPark.ts)
+    // (the parcel ring is remade by the parent on every mount: it is compared by its coordinates)
+    () => studyData ?? keptModelData('render-view', [elements, parcelRing ? JSON.stringify(parcelRing) : null, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps], () => {
       const massing = buildMassingData(elements, {
         ...(parcelRing ? { parcelRing } : {}),
         ...(pedestrianFrontage ? { pedestrianFrontage } : {}),
@@ -159,7 +164,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         ...(suppressIllustrativeGarageRamps ? { suppressIllustrativeGarageRamps:true } : {}),
       });
       return referenceStudy?.decorate(massing) ?? massing;
-    },
+    }),
     [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, studyData, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
@@ -205,7 +210,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const canvas = useRef<HTMLCanvasElement>(null);
   const rig = useRef<Rig | null>(null);
   const [ready, setReady] = useState(false);
-  const [exteriorMeshes, setExteriorMeshes] = useState<'pending' | 'ready' | 'failed'>('pending');
+  const [exteriorFailures, setExteriorFailures] = useState<string[] | null>(null);
   // initialised (model and stage built) is not the same as a picture on screen: data-ready waits for the
   // first frame actually drawn (navigation audit 11-27: an empty canvas read as ready on 211 N 7th)
   const [painted, setPainted] = useState(false);
@@ -818,7 +823,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const el = host.current, cv = canvas.current;
     if (!el || !cv) return;
-    setExteriorMeshes(data.portfolioExteriors?.length ? 'pending' : 'ready');
+    setExteriorFailures(data.portfolioExteriors?.length ? null : []);
     // Paint the fallback crowns first. The detailed trees arrive later without replacing the
     // renderer, camera, tile layer, or the rest of the site model.
     let model: SiteModel, stage: Stage;
@@ -827,6 +832,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const reviewLook = look === 'review' && !present;
     const progressive = budgetViewport(scene.buildings.length, light, reviewLook);
     const started = performance.now();
+    const modelKey = JSON.stringify([light, reviewLook, planLines && !present, usePavers, groundBasis === 'existing', googleActive, groundMeshSwitch({})]);
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };
     if (webGL2Available() === false) {
@@ -837,11 +843,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     mark('3d-building', detail);
     try {
       const review = look === 'review' && !present;
-      model = pendingModel = buildSiteModel(data, {
+      // a model of this plan built this way before, kept when its view went away (modelPark.ts)
+      const parked = modelPark.take(data, modelKey);
+      if (parked) mark('3d-model-reused', detail);
+      model = pendingModel = parked ?? buildSiteModel(data, {
         light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
         ...(googleActive ? { photoSurroundings: true } : {}),
       });
-      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
+      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length, depthFit: !googleActive,
         ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
     } catch (err) {
       pendingModel?.dispose();
@@ -1124,14 +1133,19 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     setReady(true);
     setBuilt(n => n + 1);
     const refresh = () => { if (active) request(); };
+    void model.portfolioReady.then(() => {
+      if (!active) return;
+      setExteriorFailures([...model.portfolioMeshFailures]);
+      stage.invalidateShadows();
+      request();
+    });
     void model.ready.then(() => {
       if (!active) return;
-      setExteriorMeshes(model.portfolioMeshFailures?.length ? 'failed' : 'ready');
       stage.invalidateShadows();
       request();
       // the planted model with its pictures arrived: the first full Rendering frame (Review is marked above)
       if (look !== 'review' || present) markOnce(`render|${scene.identity.revision}|${quality}`, 'rendering-frame', { revision: scene.identity.revision, quality, present });
-    }).catch(() => { if (active) setExteriorMeshes('failed'); });
+    }).catch(() => { /* separately logged in the material-refinement path */ });
     void Promise.all([stage.ready, model.ready]).then(() => {
       if (!active) return;
       mark('3d-materials-settled', { ...detail, ms: Math.round(performance.now() - started) });
@@ -1167,8 +1181,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       window.removeEventListener('keyup', spaceUp);
       window.removeEventListener('blur', spaceReset);
       if (google.current?.group.parent === stage.scene) google.current.group.removeFromParent();
+      // the selection tint is the view's, not the model's
+      const tint = rig.current?.highlight;
+      if (tint) { tint.removeFromParent(); (tint.material as THREE.Material).dispose(); }
+      // kept for the way back (modelPark.ts): its graphics memory is freed while the stage that drew it still exists
+      model.releaseGpu();
       stage.dispose();
-      model.dispose();
+      modelPark.park(data, modelKey, model);
       rig.current = null;
     };
   }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis]);
@@ -1442,8 +1461,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         Building 3D view…
       </div>}
       <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
-      {!!data.portfolioExteriors?.length && exteriorMeshes !== 'ready' && <p role="status" className="pointer-events-none absolute bottom-24 left-2 z-10 max-w-sm rounded bg-white/95 px-2 py-1 text-xs">
-        {exteriorMeshes === 'failed' ? 'An exterior model did not load. Its fit envelope is shown instead.' : 'Loading Middle Tennessee exterior models…'}
+      {!!data.portfolioExteriors?.length && (exteriorFailures === null || exteriorFailures.length > 0) && <p role="status" data-testid="catalog-exterior-status" className="pointer-events-none absolute bottom-24 left-2 z-10 max-w-sm rounded bg-white/95 px-2 py-1 text-xs">
+        {exteriorFailures === null ? 'Loading Middle Tennessee exterior models…'
+          : `${exteriorFailures.length} catalog ${exteriorFailures.length === 1 ? 'home did' : 'homes did'} not load. Only the lot ${exteriorFailures.length === 1 ? 'pad is' : 'pads are'} shown.`}
       </p>}
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {googleActive && (
@@ -1464,7 +1484,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {!studyData && showy && (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
-        {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
+        {data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
           <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
         )}
         {missingHouseStreet && !present && <span className="text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
@@ -1489,7 +1509,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           <option value="review">Review</option><option value="rendering">Illustrated</option>
         </select>}
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
-          title={planLines ? 'Hide the parcel line, buildable envelope, access and hazard areas' : 'Draw the parcel line, buildable envelope, access and hazard areas on the model'}
+          title={planLines ? 'Hide the parcel line and hazard areas' : 'Draw the parcel line and hazard areas on the model (the 2D plan carries the envelope and access)'}
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
           Plan lines
         </button>
@@ -1586,7 +1606,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </table>}
           {gradeModel.grading && <p className="mt-2">Concept maximum cut {ft(gradeModel.grading.deepest_cut_ft)} · fill {ft(gradeModel.grading.deepest_fill_ft)} · {gradeModel.walls?.length ?? 0} modeled wall segments.</p>}
           {gradeModel.pavementHeightAt && gradeModel.grading && groundBasis === 'proposed' &&
-            data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
+            data.polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
             <p className="mt-2" data-testid="court-grade-evidence">Parking court: {gradeModel.grading.graded_slope_pct}% modeled drainage slope before any street transition. The paving, stall markings and vehicles use that same finished surface. Accessible stalls are not evaluated by this court measurement.</p>}
           {frontageDrive && groundBasis === 'proposed' && <p className="mt-2">Mapped frontage crossing: {Math.round(frontageDrive.maxGrade * 1000) / 10}% maximum on the modeled driveway segment.</p>}
           {groundBasis === 'proposed' && (gradeModel.finishedWalks?.length || gradeModel.entries?.length || gradeModel.frontageWalkGaps) ? <section className="mt-2 border-t pt-2" data-testid="finished-walking-surfaces">
@@ -1675,8 +1695,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
           <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-slate-600" />Parcel</span>
-          {envelopeRing && <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-blue-600" />Buildable envelope</span>}
-          {data.curbs.length > 0 && <span className="flex items-center gap-1" data-testid="legend-access"><i className="inline-block w-4 border-t-2 border-amber-500" />Access</span>}
           {accessBreak && <span className="flex items-center gap-1 text-red-700" data-testid="legend-access-break"><i className="inline-block w-4 border-t-2 border-dashed border-red-600" />No drawn connection to the street</span>}
           {data.polygons.some(p => p.privateDrive) && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm bg-slate-700" />Shared private drive</span>}
           {hazards.has('wetland') && <span className="flex items-center gap-1" data-testid="legend-wetland"><i className="inline-block h-2 w-3 bg-teal-200 border border-teal-600" />Wetland / water buffer</span>}
@@ -1735,6 +1753,8 @@ export default RenderView;
 /** Dispatched on window to show the plan's lines in 3D (the feasibility badge). */
 export const LOOK_REVIEW_EVENT = 'pp:look-review';
 const PLAN_LINES_KEY = 'pp.planLines';
+const modelPark = createModelPark<SiteModel>();
+const keptModelData = createKeptMemo();
 
 export function initialPlanLines(): boolean {
   try { return sessionStorage.getItem(PLAN_LINES_KEY) === '1'; } catch { return false; }

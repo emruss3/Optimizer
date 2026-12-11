@@ -7,6 +7,8 @@ import { finishedWalkRings } from './walkGrading';
  * (fn_site_cost behind p_plan.site_takeoff = 'plan'); storm drainage and street lights stay on its takeoff rules.
  */
 import type { MassingData } from '../ui/massingData';
+import { curbLength } from './curbLines';
+import { serviceCorridors } from './serviceCorridor';
 import { GRADED_KINDS, holesOfPolygon, type Grade } from './terrain';
 import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
 
@@ -16,13 +18,29 @@ type P = [number, number];
 const ringOf = (q: { polygon: number[][][] }): P[] => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as P);
 const area = (r: P[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j]![0] * r[i]![1] - r[i]![0] * r[j]![1]; return Math.abs(a) / 2; };
 const pathLength = (p: number[][]) => p.slice(1).reduce((t, q, i) => t + Math.hypot((q[0] ?? 0) - (p[i]![0] ?? 0), (q[1] ?? 0) - (p[i]![1] ?? 0)), 0);
+/** The ground the model polygons take up, m², less what stands over it: polygons that overlap count once, and a hole
+ *  (the island inside a loop street) is not part of its polygon. */
+function groundArea(polygons: Array<{ polygon: number[][][] }>, over: Array<{ polygon: number[][][] }> = []): number {
+  const shapes = (list: Array<{ polygon: number[][][] }>) => list.map(q => [ringOf(q), ...holesOfPolygon(q)]).filter(s => s[0]!.length >= 3);
+  const net = (s: P[][]) => s.reduce((t, r, i) => t + (i ? -1 : 1) * area(r), 0);
+  const drawn = shapes(polygons), cover = shapes(over);
+  if (!drawn.length) return 0;
+  try {
+    const merged = polygonClipping.union(drawn[0]!, ...drawn.slice(1));
+    return (cover.length ? polygonClipping.difference(merged, ...cover) : merged).reduce((t, s) => t + net(s), 0);
+  } catch {
+    // an outline the clipper cannot resolve: each polygon's own area, so the plan still gets a takeoff
+    return drawn.reduce((t, s) => t + net(s), 0);
+  }
+}
 
 export type SiteTakeoff = {
   pave_sf: number; curb_lf: number; sidewalk_sf: number;
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
   storm_pipe_lf: number; inlets: number; light_poles: number;
-  /** building footprints, SF, and the property line's length, ft: for the planting takeoff (not priced themselves) */
+  /** the ground under the buildings and parking structures, SF, and the property line's length, ft: for the planting
+   *  takeoff (not priced themselves) */
   footprint_sf?: number; perimeter_ft?: number;
   /** the Grading view's disturbed area, SF, when the earthwork is known: the grading permit fee is priced on it */
   disturbed_sf?: number;
@@ -52,9 +70,11 @@ export function bioretentionTakeoff(site: SiteTakeoff, footprintSf: number, pond
   return Math.round(((site.pave_sf + site.sidewalk_sf + footprintSf) * BIORETENTION_SHARE * POND_MEDIA_DEPTH_FT) / 27);
 }
 
-/** The homes the utilities serve: every house and every lot pad, provisional ones included. */
+/** The homes the utilities serve: every house, every lot pad and every townhome, provisional ones included. A townhome
+ *  with no design chosen is drawn as a pad like a house lot's, and was left out: a 32-townhome plan read "0 homes"
+ *  (site audit 12-10, LIVE-5, TH-2). */
 export function utilityHomes(data: MassingData, grade: Grade, label: (id: string) => string, unitsOf: (id: string) => number | null = () => null) {
-  return data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || /-pad-\d+$/.test(String(q.id))))
+  return data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || q.townhome || /-pad-\d+$/.test(String(q.id))))
     .map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null, units: unitsOf(String(q.id)) }))
     .filter(h => h.ring.length >= 3);
 }
@@ -65,26 +85,59 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
   /** an apartment building's dwellings, by building id: its services are sized on them (null for a house or townhome) */
   unitsOf: (id: string) => number | null = () => null): UtilitiesPlan | null {
   if (!data.terrain) return null;
+  const profiles = grade.profiles ?? [];
+  const existingStreets = [...(data.roads ?? []).map(r => r.path.map(p => [p[0] ?? 0, p[1] ?? 0] as P)), ...frontage].filter(l => l.length >= 2);
+  // A plan with no designed street (a townhome plan: its alleys and streets are drawn as pavement, with no centreline)
+  // still has somewhere for its mains: down the middle of that pavement, at the grading plan's heights, tied to the
+  // public street. A street or alley taken from the map is there already and gets no new main.
+  const corridors = profiles.length ? [] : serviceCorridors({
+    paving: data.polygons.filter(q => !q.building && !q.mappedRoad && q.id && (q.mappedAlley || ['street', 'alley', 'road'].includes(q.kind ?? '')))
+      .map(q => ({ id: String(q.id), shape: [ringOf(q), ...holesOfPolygon(q)], court: PARKING_KINDS.includes(q.kind ?? '') })).filter(q => q.shape[0]!.length >= 3),
+    existing: existingStreets,
+    buildings: data.polygons.filter(q => q.building).map(ringOf).filter(r => r.length >= 3),
+    heightAt: (x, y) => grade.terrain.heightAt(x, y),
+  });
   return utilitiesPlan({
-    profiles: grade.profiles ?? [],
+    profiles,
     streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
     homes: utilityHomes(data, grade, label, unitsOf),
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
-    existingStreets: [...(data.roads ?? []).map(r => r.path.map(p => [p[0] ?? 0, p[1] ?? 0] as P)), ...frontage].filter(l => l.length >= 2),
+    existingStreets,
     parking: data.polygons.filter(q => !q.building && PARKING_KINDS.includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
+    ...(corridors.length ? { corridors } : {}),
   });
 }
 
-/** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking), curb along both sides of each
- *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
+/** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking, a townhome's garage apron), curb and
+ *  gutter along the plan's curb lines, every walk drawn, and the utilities takeoff. Null only where the plan draws
+ *  nothing for the utilities to follow or serve (no designed street, no alley or street to run a main in, no home that
+ *  reaches a main): the pro forma then uses its per-lot allowance and says so. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
-  if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
-  const footprintM2 = data.polygons.filter(q => q.building).reduce((t, q) => t + area(ringOf(q)), 0);
+  if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length && !plan.sewer.mains.length)) return null;
+  // What stands over the ground: the buildings, and a parking structure's plate (the paved polygon the model lists in a
+  // structure with the buildings on it). A garage's floor is the structure's own slab, and paving drawn under a building
+  // is not laid on the site. Site audit 12-10 (owner: "They should all tie out together"), 1023 21st Ave N: the 74,798
+  // sq ft podium garage plate, 61,211 sq ft of it under the apartments and the rest under the deck courtyard, was taken
+  // off as site asphalt, and the bioretention counted that ground once as roof and again as paving.
+  const inStructure = new Set((data.structures ?? []).flat());
+  const paved = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? ''));
+  const covered = data.polygons.filter(q => q.building || (inStructure.has(q.id ?? '') && paved.includes(q)));
+  const footprintM2 = groundArea(covered);
   const perimeterM = data.parcelRing && data.parcelRing.length >= 3 ? data.parcelRing.reduce((t, p, i, r) => { const q = r[(i + 1) % r.length]!; return t + Math.hypot((q[0] ?? 0) - (p[0] ?? 0), (q[1] ?? 0) - (p[1] ?? 0)); }, 0) : 0;
+  // A townhome's garage apron and the walk to its door are drawn with the home, not as plan polygons (site audit 12-10,
+  // NUM-6: "the alley, guest stalls, walks and utilities are not taken off"). The apron is the home's driveway, so it is
+  // paving, as a house lot's driveway is; the walk is a walk. Each is counted once where it laps the alley or another walk.
+  const townhomes = new Set(data.polygons.filter(q => q.building && q.townhome && q.id).map(q => String(q.id)));
+  const approach = (kind: 'apron' | 'walk') => townhomes.size
+    ? (data.slabs ?? []).filter(s => s.approach?.kind === kind && townhomes.has(s.id)).map(s => ({ polygon: s.polygon })) : [];
+  const aprons = approach('apron');
   // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
-  const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)) - holesOfPolygon(q).reduce((h, r) => h + area(r), 0), 0);
-  const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
+  const open = paved.filter(q => !covered.includes(q));
+  const paveM2 = groundArea([...open, ...aprons], covered);
+  // the curb the 3D draws, foot for foot (owner, 12-10: "The streets need to have curbs/gutters"): it was two per public
+  // street centre line, so an apartment plan's drives and parking courts were priced with 0 ft of curb
+  const curbM = curbLength(data.curbs);
   const finished = grade.finishedWalks ?? [];
   const finishedIds = new Set(finished.map(w => w.id));
   const managedEntries = new Set(grade.entries?.map(e => e.id) ?? []);
@@ -93,7 +146,8 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
   // so the tie-in is not bought twice. Legacy ribbons that remain rendered still carry area.
   const union = exact[0] ? polygonClipping.union(exact[0], ...exact.slice(1)) : [];
   const gradedWalkM2 = union.reduce((total, poly) => total + poly.reduce((s, r, i) => s + (i ? -1 : 1) * area(r), 0), 0);
-  const walkM2 = gradedWalkM2 + (data.walks ?? [])
+  const doorWalkM2 = groundArea(approach('walk'), [...covered, ...open, ...aprons, ...exact.map(rings => ({ polygon: rings }))]);
+  const walkM2 = gradedWalkM2 + doorWalkM2 + (data.walks ?? [])
     .filter(w => !w.strip && !finishedIds.has(w.id ?? '') && !(finished.length && managedEntries.has(String(w.id).replace(/:\d+$/, ''))))
     .reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
   const q = plan.quantities;

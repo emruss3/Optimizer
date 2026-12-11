@@ -18,6 +18,11 @@ describe('HousingDesignPicker (stock plans lot by lot)', () => {
     expect(screen.getByTestId('housing-fit-summary').textContent).toBe('Not screened on this plan');
     expect(screen.queryByTestId('housing-lot-counts')).toBeNull();
     expect(screen.getByTestId('homes-schedule').textContent).toContain('Homes on this plan');
+    // the totals in whole sq ft and plain words: it read "77,561.16 heated sf stated (5 engine homes without a stated heated area)"
+    expect(screen.getByTestId('homes-totals').textContent).toMatch(/^5 lots · [\d,]+ sq ft of footprint \(5 lots with no home yet, so no heated area\)\./);
+    expect(screen.getByTestId('homes-totals').textContent).not.toMatch(/engine home|\d\.\d/);
+    // one name for the one panel
+    expect(screen.getByTestId('housing-change-home').textContent).toBe('Open Homes…');
     fireEvent.click(screen.getByTestId('housing-change-home'));
     expect(onOpen).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId('housing-screen-stock'));

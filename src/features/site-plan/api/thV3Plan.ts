@@ -25,6 +25,7 @@ import type { Element } from '../../../engine/types';
 import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { supabase } from '../../../lib/supabase';
+import { engineRpc } from './engineGate';
 
 export const THV3_ID_PREFIX = 'thv3-';
 
@@ -429,8 +430,8 @@ export function fetchThV3Plan(ogcFid: number, budgetMs = 12000, params: Record<s
       let last: ThV3Response | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         const { data, error } = withSettings
-          ? await supabase.rpc('fn_generate_th_site_plan_v3_app_opt', { p_ogc_fid: ogcFid, p_budget_ms: budgetMs, p_params: params })
-          : await supabase.rpc('fn_generate_th_site_plan_v3_app', { p_ogc_fid: ogcFid, p_budget_ms: budgetMs });
+          ? await engineRpc<ThV3Response>('fn_generate_th_site_plan_v3_app_opt', { p_ogc_fid: ogcFid, p_budget_ms: budgetMs, p_params: params })
+          : await engineRpc<ThV3Response>('fn_generate_th_site_plan_v3_app', { p_ogc_fid: ogcFid, p_budget_ms: budgetMs });
         if (error) return { data: null, error: String((error as { message?: string }).message ?? error) };
         if (!data || typeof data !== 'object') return { data: null, error: 'the townhome engine returned nothing' };
         last = data as ThV3Response;

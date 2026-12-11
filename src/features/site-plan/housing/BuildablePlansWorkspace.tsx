@@ -41,7 +41,7 @@ import { catalogEvidenceFor } from './catalogEvidence';
 import { housingDesignById } from './catalogue';
 import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
 import { LANES_CATALOGUE_BY_TYPE, LANES_G2_MISSING, lanesDesignForType } from './lanesParcels';
-import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
+import { HOME_STATES, HOME_STATE_LABEL, homeStateText } from './planStates';
 import './homeStudio.css';
 
 interface Props {
@@ -52,6 +52,8 @@ interface Props {
   onClose?: () => void;
   siteBoundary?: Element['geometry'] | null;
   maxHeightFt?: number | null | undefined;
+  /** The height limit in stories, where the district states one: the same screen the starter applies. */
+  maxStories?: number | null | undefined;
   governingRulesLoaded?: boolean;
   onPreviewHomes?: (() => void) | undefined;
   onCommitMixedHomes?: MixedHomeCommit;
@@ -82,6 +84,7 @@ export default function BuildablePlansWorkspace({
   onClose,
   siteBoundary,
   maxHeightFt,
+  maxStories,
   governingRulesLoaded,
   onCommitMixedHomes,
   onPreviewHomes,
@@ -136,7 +139,7 @@ export default function BuildablePlansWorkspace({
   const visibleLots = useMemo(() => {
     const query = lotQuery.trim().toLowerCase();
     return (counts?.rows ?? []).filter(row =>
-      (placementFilter === 'all' || row.placement === placementFilter) &&
+      (placementFilter === 'all' || row.state === placementFilter) &&
       (!query || [row.lotLabel, row.lotKey, row.selectedDesignName, row.matchPlan].some(v => v?.toLowerCase().includes(query))));
   }, [counts, lotQuery, placementFilter]);
   const selectedLots = (counts?.rows ?? []).filter(r => pickedHouses.includes(r.houseId));
@@ -458,10 +461,9 @@ export default function BuildablePlansWorkspace({
                     <>
                       <div className="home-options" role="group" aria-label="Neighborhood lot filters">
                         <label>Find lots or designs <input type="search" value={lotQuery} onChange={e => setLotQuery(e.target.value)} /></label>
-                        <label>Placement <select value={placementFilter} onChange={e => setPlacementFilter(e.target.value)}>
-                          <option value="all">All placements</option>
-                          {Object.entries(PLACEMENT_LABEL).filter(([id]) => id !== 'preview').map(([id, label]) =>
-                            <option key={id} value={id}>{label}</option>)}
+                        <label>Home <select value={placementFilter} onChange={e => setPlacementFilter(e.target.value)}>
+                          <option value="all">All lots</option>
+                          {HOME_STATES.map(id => <option key={id} value={id}>{HOME_STATE_LABEL[id]}</option>)}
                         </select></label>
                         <button type="button" disabled={!visibleLots.length} onClick={() => setPickedHouses(old =>
                           [...new Set([...old, ...visibleLots.map(r => r.houseId)])])}>Select all {visibleLots.length} shown</button>
@@ -473,10 +475,10 @@ export default function BuildablePlansWorkspace({
                       </div>
                       <p role="status">{visibleLots.length} of {counts.rows.length} lots shown · {selectedLots.length} selected{selectedLots.length !== editableLots.length ? ` · ${selectedLots.length - editableLots.length} locked and excluded from edits` : ''}</p>
                       {onCommitMixedHomes && <NeighborhoodMixEditor key={parcelId ?? 'none'} rows={counts.rows} elements={elements}
-                        selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt}
+                        selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt} maxStories={maxStories}
                         governingRulesLoaded={governingRulesLoaded} onCommit={onCommitMixedHomes} />}
                       <table data-testid="plans-lot-list" style={{ width: '100%', fontSize: 14, textAlign: 'left' }}>
-                        <thead><tr><th scope="col">Select</th><th scope="col">Lot</th><th scope="col">Placement</th><th scope="col">Design or match</th></tr></thead>
+                        <thead><tr><th scope="col">Select</th><th scope="col">Lot</th><th scope="col">Home</th><th scope="col">Design or match</th></tr></thead>
                         <tbody>
                           {visibleLots.map(r => (
                             <tr key={r.houseId}>
@@ -484,7 +486,7 @@ export default function BuildablePlansWorkspace({
                                 onChange={e => setPickedHouses(old => e.target.checked ? [...old, r.houseId] : old.filter(id => id !== r.houseId))} /></td>
                               <th scope="row"><button type="button" className="home-link"
                                 onClick={() => onOpenLotDesigner?.({ lotKey: r.houseId, designId: r.selectedDesignId })}>{r.lotLabel}</button></th>
-                              <td>{PLACEMENT_LABEL[r.placement]}</td>
+                              <td>{r.stateText}</td>
                               <td>{r.selectedDesignName ?? (r.matchPlan ? `Reference match ${r.matchPlan}` : '—')}</td>
                             </tr>
                           ))}
@@ -506,7 +508,7 @@ export default function BuildablePlansWorkspace({
               {onPreviewHomes && (
                 <p>
                   <button type="button" className="home-primary" onClick={onPreviewHomes}>Preview compatible homes in 3D</button>
-                  {' '}Shows models that fit drawn geometry on unassigned lots. Nothing is assigned or saved.
+                  {' '}Shows a home that fits on each empty lot. Nothing is chosen or saved.
                 </p>
               )}
               {!proposals.length ? (
@@ -555,7 +557,7 @@ export default function BuildablePlansWorkspace({
                 const id = typeof house.properties?.housingDesignId === 'string' ? house.properties.housingDesignId : null;
                 return (
                   <p className="home-exterior-note" style={{ marginTop: 12 }} data-testid="plans-review-sample">
-                    Sample lot placement: {PLACEMENT_LABEL[placementStateFromHouse(house.properties)]}
+                    Sample lot: {homeStateText(house.properties)}
                     {id ? ` · ${authoredMaturityLabel(id)}` : ''}
                   </p>
                 );

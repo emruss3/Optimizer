@@ -33,7 +33,7 @@ describe('builtSummary — what is being built, in one sentence', () => {
   it('reads the plan: units, building, stories, GSF, stalls per unit, composition, parking, mix', () => {
     const s = builtSummary(metrics, [building, parking]);
     expect(s).not.toBeNull();
-    expect(s!.headline).toBe('76 apartments in one 5-story building · 133,595 GSF · 118 stalls (1.6 per unit)');
+    expect(s!.headline).toBe('76 apartments in one 5-story building · 133,595 GSF · 118 stalls (1.55 per home)');
     expect(s!.detail).toBe('One connected S-form bar with a parking field behind it · 8 studios, 30 one-beds, 26 two-beds, 12 three-beds');
     expect(s!.stories).toBe(5);
     expect(s!.mix.map(m => m.count)).toEqual([8, 30, 26, 12]);
@@ -51,7 +51,7 @@ describe('builtSummary — what is being built, in one sentence', () => {
       ...building, id, geometry: { type: 'Polygon', coordinates: [square.coordinates[0]!.map(([x, y]) => [x! + dx, y!])] }, properties: { ...building.properties, floors: 3, stories: 3, compositionNote: undefined, unitMix: [{ type: 'townhome', count: 6, avgSqft: 1500 }] },
     }) as Element;
     const s = builtSummary({ ...metrics, totalUnits: 12, parkingStrategy: undefined, parkingRegime: 'tuck_under' } as SiteMetrics, [th('a'), th('b', 30)]);
-    expect(s!.headline).toBe('12 townhomes in two 3-story buildings · 133,595 GSF · 118 stalls (9.8 per unit)');
+    expect(s!.headline).toBe('12 townhomes in two 3-story buildings · 133,595 GSF · 118 stalls (9.83 per home)');
     expect(s!.detail).toBe('Two buildings with parking tucked under it · 12 townhomes');
   });
 

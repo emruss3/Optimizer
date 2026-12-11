@@ -1,7 +1,6 @@
 import { findAuthoredHome } from '../scene/homeRenderIdentity';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { findHome } from './originalDesigns';
 
 interface Primitive { attributes: { POSITION: number } }
 interface HouseMesh {
@@ -29,7 +28,7 @@ describe('Green Hills exterior depth is authored into the placed meshes', () => 
     expect(glazing.min[2]).toBeGreaterThan(1.6);
     expect(glazing.max[2]).toBeGreaterThan(10.15);
     expect(bounds(m,'Tudor charcoal standing seam depth assembly').max[2]).toBeGreaterThan(10.8);
-    expect(findHome('tn-middle-gh01-v1')?.exteriorAsset?.garage).toEqual([
+    expect(findAuthoredHome('tn-middle-gh01-v1','7')?.exteriorAsset?.garage).toEqual([
       {at:[54.6,.4],width:18,face:'left'},
     ]);
   });

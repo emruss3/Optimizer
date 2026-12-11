@@ -12,6 +12,7 @@
     "build-storybook": "storybook build",
     "chromatic": "npx chromatic --project-token=YOUR_PROJECT_TOKEN",
     "typecheck": "tsc --noEmit",
+    "typecheck:gate": "node scripts/typecheck-gate.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest --coverage",

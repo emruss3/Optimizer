@@ -116,6 +116,8 @@ Object.assign(window, {
     const parcelGeometry = block?.site ?? lot;
     const data = buildMassingData(elements, {
       parcelRing: (parcelGeometry.coordinates as number[][][])[0]!,
+      reviewHomeIds: new Set([home.id, ...elements.flatMap(el =>
+        typeof el.properties.housingDesignId === 'string' ? [el.properties.housingDesignId] : [])]),
       ...(block ? {} : { treePoints: displayTrees }),
     });
     if (!block) data.polygons = catalogSurfaces(data.polygons);

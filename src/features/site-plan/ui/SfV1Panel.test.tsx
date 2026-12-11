@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { SfV1Panel, testDetails } from './SfV1Panel';
 import type { SfV1Summary } from '../api/sfV1Plan';
 
@@ -62,6 +62,14 @@ describe('SfV1Panel (the by-right subdivision and its own grade)', () => {
     expect(screen.getByTestId('sfv1-flood-hold').textContent).toContain('sfha');
     expect(screen.getByTestId('sfv1-pattern').textContent).toContain('loop');
     expect(screen.getByTestId('sfv1-density').textContent).toBe('3.1 du/ac gross');
+    // with land held out of the layout, the engine's figure is the net one and is named with its acres, beside the
+    // gross on the mapped site (2400 W Heiman St: "3.91 du/ac gross" on 10.99 of 13.18 ac; site audit 12-10)
+    cleanup();
+    render(<SfV1Panel summary={{ ...SUMMARY, lots: 43, densityDuAc: 3.91, siteAcres: 10.99, heldAcres: 2.15 }} override={{}} onOverride={() => undefined}
+      site={{ heldAcres: 2.15, siteAcres: 10.99, parcelAcres: 13.18 }} />);
+    expect(screen.getByTestId('sfv1-density').textContent).toBe('3.26 du/ac on 13.18 ac gross; 3.91 on 10.99 ac net');
+    cleanup();
+    render(<SfV1Panel summary={SUMMARY} override={{}} onOverride={() => undefined} />);
     // tests: every id on the list, the failed ones marked, each with its own figures and rule
     expect(screen.getByTestId('sfv1-tests').children).toHaveLength(4);
     expect(screen.getByTestId('sfv1-test-access.second_connection').getAttribute('data-pass')).toBe('false');
@@ -363,9 +371,11 @@ describe('SfV1Panel — explainable status (the scope\'s P0.2, 2026-11-09)', () 
 
 describe('SfV1Panel — the engine\'s house plans (2026-11-09)', () => {
   // audit eb378b1: "5 of 5 lots carry a catalogue plan" sat beside a schedule of five provisional pads;
-  // the line now counts from the schedule's own basis, and says why a lot kept its pad
-  it('counts home plans from the schedule, calls engine footprints provisional pads, and gives the reasons', () => {
-    const row = (lot: string, kind: 'engine' | 'concept') => ({ houseId: lot, lot, design: kind === 'engine' ? 'Provisional building pad' : 'Lockeland Cottage (starter concept)', kind, beds: null, footprintSf: 900, heatedSf: null });
+  // the line counts from the schedule's own basis, in the four words every screen uses for a lot's home (owner, 12-10:
+  // "The single family UI/UX needs to be clean and clear"), and says why a lot is empty
+  it('counts the homes from the schedule by state, and gives the reasons a lot is empty', () => {
+    const row = (lot: string, kind: 'engine' | 'concept') => ({ houseId: lot, lot, design: kind === 'engine' ? 'Empty · building pad only' : 'Lockeland Cottage · Suggested', kind,
+      state: kind === 'engine' ? 'empty' as const : 'suggested' as const, beds: null, footprintSf: 900, heatedSf: null });
     render(<SfV1Panel summary={{ ...SUMMARY, lots: 3, housesPlaced: 3 }} override={{}} onOverride={() => undefined}
       housing={{ parcelId: '675423', rows: [], onOpen: null,
         schedule: { rows: [row('Lot 1', 'concept'), row('Lot 2', 'engine'), row('Lot 3', 'engine')], totals: [] },
@@ -375,12 +385,15 @@ describe('SfV1Panel — the engine\'s house plans (2026-11-09)', () => {
           { houseId: 'Lot 3', lot: 'Lot 3', placed: null, reason: 'the lot carries no recorded setbacks to screen against' },
         ] } }} />);
     const text = screen.getByTestId('sfv1-houses').textContent ?? '';
-    expect(text).toContain('1 of 3 lots carries a home plan · 2 provisional pads (engine footprint, no home plan)');
-    expect(text).not.toContain('catalogue plan');
+    expect(text).toContain('3 lots: 1 suggested, 2 empty');
+    expect(text).toContain('2 lots have no home yet: choose one in Homes');
+    // it read "1 of 3 lots carries a home plan · 2 provisional pads (engine footprint, no home plan)" and
+    // "3 catalogue matches (size/bedrooms) · 1 selected placement"
+    expect(text).not.toMatch(/catalogue|provisional pad|selected placement/);
     expect(screen.getByTestId('sfv1-starters-reasons').textContent).toContain('Lot 2: no suggested home fits');
   });
   it('says why no home was suggested at all', () => {
-    const row = { houseId: 'h', lot: 'Lot 1', design: 'Provisional building pad', kind: 'engine' as const, beds: null, footprintSf: 900, heatedSf: null };
+    const row = { houseId: 'h', lot: 'Lot 1', design: 'Empty · building pad only', kind: 'engine' as const, state: 'empty' as const, beds: null, footprintSf: 900, heatedSf: null };
     render(<SfV1Panel summary={{ ...SUMMARY, lots: 1 }} override={{}} onOverride={() => undefined}
       housing={{ parcelId: '1', rows: [], onOpen: null, schedule: { rows: [row], totals: [] }, starters: { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically', report: [] } }} />);
     expect(screen.getByTestId('sfv1-starters-skipped').textContent).toContain('no height limit is recorded');

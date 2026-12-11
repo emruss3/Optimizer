@@ -7,7 +7,6 @@
  */
 import { supabase } from '../../../lib/supabase';
 import type { PublishedUnitProgram } from '../../../components/site-planner/interiorRules';
-import { withRpcRetry } from '../../../lib/rpcRetry';
 import { normalizeSetbacksOrdinance, normalizeHeightPlane, type DesignContext } from './designContext';
 
 // ── Shared value shapes ──────────────────────────────────────────────────────
@@ -365,11 +364,13 @@ async function compileOnce(
   try {
     if (!supabase) return null;
     const client = supabase;
-    const { data, error } = await withRpcRetry(() => client.rpc('fn_compile_planner_context', {
+    // No blind second try (CAP-4 step 5). The caller above already makes one more
+    // attempt when this returns empty, which is the one retry for a cold read.
+    const { data, error } = await client.rpc('fn_compile_planner_context', {
       p_ogc_fid: ogcFid,
       p_use: selectedUse,
       p_user_intent: userIntent,
-    }), { label: 'plannerContext' });
+    });
     if (error) {
       console.warn('[plannerContext] compile failed:', error.message ?? error);
       return null;

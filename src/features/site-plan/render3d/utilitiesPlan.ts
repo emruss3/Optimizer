@@ -10,6 +10,7 @@
  * lateral, a water service and an electric service from the nearest main. Manholes at every end, every bend and at
  * most every manhole spacing; hydrants at the hydrant spacing (both from the cost set's takeoff rules).
  */
+import type { ServiceCorridor } from './serviceCorridor';
 import type { StreetProfile } from './streetDesign';
 import { STREET_STANDARDS } from './streetDesign';
 
@@ -80,6 +81,10 @@ export interface UtilitiesInput {
   ponds?: P[][];
   /** existing public streets' centrelines: a home that faces one ties into the mains already in it */
   existingStreets?: P[][];
+  /** where the mains run on a plan with no designed street (a townhome plan's alleys and private streets): the
+   *  pavement's own centrelines, with the grading plan's height at each station (render3d/serviceCorridor). Read only
+   *  when `profiles` is empty. */
+  corridors?: ServiceCorridor[];
 }
 export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
 export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null; existing?: boolean }
@@ -168,10 +173,23 @@ function bends(l: P[], deg = 10): P[] {
 export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   const rules = input.rules ?? DEFAULT_RULES;
   const toFt = (m: number) => input.zeroFt + m / FT;
-  const streets = input.profiles.filter(p => p.pts.length >= 2);
+  const designed = input.profiles.filter(p => p.pts.length >= 2);
+  // With no designed street the mains follow the plan's own alleys and streets, at the grading plan's heights (site
+  // audit 12-10, NUM-6: a townhome mews had 0 ft of mains and 0 homes served, so its site work was a per-lot allowance).
+  const runs = designed.length ? [] : (input.corridors ?? []).filter(c => c.pts.length >= 2 && c.z.length === c.pts.length);
+  const streets: StreetProfile[] = designed.length ? designed : runs.map(c => {
+    const s = c.pts.map(() => 0);
+    for (let i = 1; i < s.length; i++) s[i] = s[i - 1]! + len(c.pts[i - 1]!, c.pts[i]!);
+    return { id: c.id, pts: c.pts, s, ground: c.z, design: c.z, maxGrade: 0, minK: null, flatM: 0, junctions: [] };
+  });
+  // a designed street, or a street drawn without a profile, is kerbed: drained by curb inlets and lit along its length.
+  // An alley is paved as a court and is drained and lit with the parking courts; the run out to the public street
+  // carries the mains only.
+  const kerbed = (i: number) => !runs[i] || (!runs[i]!.court && !runs[i]!.tie);
   const centre = streets.map(p => p.pts.map(q => [q[0], q[1]] as P));
   // each street's half width, read at its middle station from the pavement it runs in
-  const half = centre.map(l => {
+  const half = centre.map((l, i) => {
+    if (runs[i]) return runs[i]!.halfM;
     const mid = l[Math.floor(l.length / 2)]!;
     const ring = input.streets.find(r => insideRing(mid, r));
     const w = ring ? edgeDistance(mid, ring) : NaN;
@@ -179,15 +197,17 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   });
   const sewerMains = centre;
   const waterMains = centre.map((l, i) => offset(l, half[i]! * 0.5));
-  const conduit = centre.map((l, i) => offset(l, -(half[i]! + STREET_STANDARDS.verge.widthM * 0.5)));
+  // an alley has no planting strip: its conduit runs under the pavement on the side away from the water
+  const conduit = centre.map((l, i) => offset(l, kerbed(i) ? -(half[i]! + STREET_STANDARDS.verge.widthM * 0.5) : -half[i]! * 0.5));
 
   // storm: the trunk under the gutter on the conduit side; curb inlets in pairs at every low point of the street profile
   // and at most every inlet spacing; a crossing from each far-side inlet; the outfall from the lowest inlet to the pond
-  const trunks = centre.map((l, i) => offset(l, -half[i]! * 0.8));
+  const trunks = centre.flatMap((l, i) => (kerbed(i) ? [offset(l, -half[i]! * 0.8)] : []));
   const inlets: P[] = [], crossings: P[][] = [];
   let lowest: { at: P; z: number } | null = null;
   const inStep = rules.inletSpacingFt * FT;
   streets.forEach((pr, si) => {
+    if (!kerbed(si)) return;
     const l = centre[si]!, L = lineLength(l), stations: number[] = [];
     for (let i = 1; i < pr.design.length - 1; i++) if (pr.design[i]! < pr.design[i - 1]! && pr.design[i]! <= pr.design[i + 1]!) stations.push(pr.s[i]! - pr.s[0]!);
     const ends = pr.design[0]! < pr.design[pr.design.length - 1]! ? [0] : [L];
@@ -210,6 +230,7 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   const lights: P[] = [];
   const liStep = rules.lightSpacingFt * FT;
   streets.forEach((_, si) => {
+    if (!kerbed(si)) return;
     const l = centre[si]!, L = lineLength(l), n = Math.max(1, Math.ceil(L / liStep));
     for (let k = 0; k <= n; k++) {
       const at = every(l, Math.max(L, 1), Math.min(L, (L / n) * k))[0];
@@ -247,7 +268,19 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   }
   const hydrants: P[] = [];
   // as many hydrants as the hydrant spacing calls for (the cost set counts ceil(length / spacing)), spread evenly
-  for (const l of waterMains) { const L = lineLength(l), n = Math.max(1, Math.ceil(L / hyStep)); every(l, L / n, L / n / 2).slice(0, n).forEach(p => hydrants.push(p)); }
+  if (!runs.length) for (const l of waterMains) { const L = lineLength(l), n = Math.max(1, Math.ceil(L / hyStep)); every(l, L / n, L / n / 2).slice(0, n).forEach(p => hydrants.push(p)); }
+  else {
+    // an alley network is many short runs: the spacing is kept over the network as a whole, its runs laid end to end
+    // (one hydrant a run put 10 on 960 ft of alley)
+    const net = waterMains.filter((_, i) => !runs[i]!.tie), total = net.reduce((t, l) => t + lineLength(l), 0);
+    const n = Math.max(1, Math.ceil(total / hyStep)), gap = total / n;
+    let next = gap / 2, before = 0;
+    for (const l of net) {
+      const L = lineLength(l);
+      for (; next <= before + L + 1e-9 && hydrants.length < n; next += gap) { const at = every(l, Math.max(L, 1), Math.max(0, next - before))[0]; if (at) hydrants.push(at); }
+      before += L;
+    }
+  }
 
   // services and laterals: from the home's nearest corner to the nearest main
   const service = (home: UtilityHome, mains: P[][]): Lateral | null => {
@@ -426,7 +459,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
 
   // a dip in a street's profile inside the site: the gravity main would run uphill out of it
   const sags: UtilitiesPlan['sags'] = [];
-  streets.forEach(pr => {
+  streets.forEach((pr, si) => {
+    if (runs[si]?.tie) return;
     for (let i = 1; i < pr.design.length - 1; i++) {
       const z = pr.design[i]!;
       if (z < pr.design[i - 1]! && z <= pr.design[i + 1]!) {
@@ -461,6 +495,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     lights: lights.length,
   };
   const pumped = laterals.filter(s => s.gravity === false);
+  // the runs that join the plan's own mains to the public street
+  const ties = centre.filter((_, i) => runs[i]?.tie);
   // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
   const servedNew = input.homes.filter(h => !onExisting.has(h.id));
   const farthest = servedNew.reduce((m, h) => {
@@ -473,21 +509,26 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
       limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: deepestMainFt <= SEWER_MAX_DEPTH_FT,
       ...(sags.length ? { detail: deepestMainFt <= SEWER_MAX_DEPTH_FT ? `the main runs deeper through the dip, down to ${deepestMainFt} ft under the street` : `the main would run ${deepestMainFt} ft deep: a pump station or another route` } : {}) },
-    { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : streets.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !streets.length,
-      ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
+    { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : trunks.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !trunks.length,
+      ...(!outfall && trunks.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !servedNew.length || farthest / FT <= rules.hydrantSpacingFt },
     ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
     ...(parkingBasins ? [{ id: 'storm.parking', label: 'Parking lot drainage', value: `${parkingBasins} catch basins${parkingOutlet ? `, ${ft(parkingRuns.reduce((t, l) => t + lineLength(l), 0))} ft of pipe to ${parkingOutlet}` : ', no outlet on the plan'}`,
       limit: `about one basin per ${(rules.parkingSfPerInlet ?? DEFAULT_RULES.parkingSfPerInlet!).toLocaleString()} SF of parking`, pass: !!parkingOutlet,
       detail: parkingOutlet ? 'detention is not sized: an engineer sets it from the site\'s runoff' : 'the lot has nowhere to drain: a pond or a public storm sewer' }] : []),
+    // mains with no designed street under them: where they meet the public mains, and that their heights are the graded surface's
+    ...(runs.length ? [{ id: 'mains.connection', label: 'Connection to the public mains',
+      value: !existing.length ? 'no public street on record to connect to' : ties.length ? `${ft(ties.reduce((t, l) => t + lineLength(l), 0))} ft of sewer, water and electric from the plan's mains to the public street` : 'the plan\'s mains meet the public street',
+      limit: 'confirm the main size, depth and capacity with Metro Water Services', pass: existing.length > 0,
+      detail: `the mains follow the plan's ${[runs.some(c => !c.tie && !c.court) ? 'streets' : '', runs.some(c => !c.tie && c.court) ? 'alleys' : ''].filter(Boolean).join(' and ')}, at the grading plan's heights; no street profile is designed for them` }] : []),
     ...(privateRuns.length ? [{ id: 'site.private', label: 'On-site private lines', value: `${ft(privateRuns.reduce((t, l) => t + lineLength(l), 0))} ft each of sewer, water and electric`, limit: 'one tap at the public street, a run to each building', pass: true,
       detail: `${onSite.length} buildings share one line per utility from a single tap at the street: sewer ${Math.max(6, ...onSite.map(h => sizeOf(h.id).sewerIn))} in, water ${onSite.some(h => sizeOf(h.id).fireIn != null) ? `${Math.max(6, ...onSite.map(h => sizeOf(h.id).waterIn))} in, a fire service main (NFPA 24, 6 in minimum)` : `${Math.max(...onSite.map(h => sizeOf(h.id).waterIn))} in`}` }] : []),
   ];
   return { sewer: { mains: [...sewerMains, ...privateSewer], manholes, laterals }, water: { mains: [...waterMains, ...privateWater], hydrants, services: waterServices }, electric: { conduit: [...conduit, ...privateConduit], services: electricServices, lights },
     storm: { trunks: [...trunks, ...parkingRuns], inlets, crossings, outfall }, quantities, checks, sags,
     sizing: input.homes.map(h => ({ home: h.id, label: h.label, ...sizeOf(h.id) })),
-    existingMains: onExisting.size ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)
-      || (tapAt != null && nearestOn([existing[li]!], tapAt)!.d < 0.05)) : [] };
+    existingMains: onExisting.size || ties.length ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)
+      || (tapAt != null && nearestOn([existing[li]!], tapAt)!.d < 0.05) || ties.some(l => nearestOn([existing[li]!], l[l.length - 1]!)!.d < 0.05)) : [] };
 }
 
 /** The cost set's site rates by key, as fn_site_rates_app returns them. */

@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 from statistics import median
 import subprocess
+from interior import compile_interior, draw_layer
+from facade_math import sash_layout, segmental_arch
 
 HERE = Path(__file__).resolve().parent
 
@@ -25,7 +27,10 @@ def compile_trace(profile, hashes):
         raise ValueError('Supply every original photo and floor-plan sheet, unchanged.')
     d = dict(profile)
     d.update(levels=[], elevations=[], openings=[], partitions=[], labels=[], panePatterns={})
-    d.update(wallFt=.56, slabFt=.5, requiredRoofNames=[r['name'] for r in d['roofs']] + ['Porch roof'])
+    d.update(wallFt=.56, slabFt=.5, requiredRoofNames=[r['name'] for r in d['roofs']] +
+             ([] if d['porch'].get('roofless') else ['Porch roof']))
+    joinery=profile.get('sourceJoinery',{})
+    unseen=set(joinery)
     for story, floor in enumerate(profile['levels']):
         x0, y0 = floor['origin']
         X, Y = floor.get('originFt', [0, 0])
@@ -48,7 +53,7 @@ def compile_trace(profile, hashes):
                 raise ValueError(f'Invalid plan wall {story}/{wall}')
             px = floor['outline'][wall][axis]
             w = dict(story=story, wall=wall, a=a, b=b, lengthFt=length,
-                     bottomFt=floor['baseFt'], topFt=floor['wallTopFt'], openings=[])
+                     bottomFt=floor['baseFt'], topFt=floor.get('wallTopOverridesFt',{}).get(str(wall),floor['wallTopFt']), openings=[])
             for idx, (host, lo, hi, kind, label, sill, height, cols, rows, style) in enumerate(floor['openings']):
                 if host != wall:
                     continue
@@ -63,6 +68,20 @@ def compile_trace(profile, hashes):
                 opening = dict(id=oid, offsetFt=offset, widthFt=end-offset, heightFt=height, sillFt=sill,
                                wall=wall, story=story, kind=kind, label=label, style=style,
                                cols=cols, rows=rows)
+                if label in joinery:
+                    unseen.remove(label)
+                    spec=joinery[label]
+                    if 'sashes' in spec:
+                        if kind!='window':
+                            raise ValueError(f'Sashes assigned to a non-window: {label}')
+                        opening['sashes']=spec['sashes']
+                        opening['liteLayout']=sash_layout(end-offset,height,spec['sashes'])
+                    if 'archRiseFt' in spec:
+                        if kind!='door':
+                            raise ValueError(f'Door arch assigned to a non-door: {label}')
+                        rise=spec['archRiseFt']
+                        opening['archProfile']=segmental_arch((end+offset)/2,end-offset,height-rise,height,pieces=24)
+                    opening['joinery']=spec
                 d['openings'].append(opening)
                 w['openings'].append(opening)
                 if kind == 'window':
@@ -75,6 +94,10 @@ def compile_trace(profile, hashes):
             d['elevations'].append(w)
         if remaining:
             raise ValueError(f'Unknown wall host on {floor["id"]}')
+    if 'interior' in profile:
+        d['interior']=compile_interior(d,profile)
+    if unseen:
+        raise ValueError(f'Missing source joinery hosts: {sorted(unseen)}')
     return d
 
 
@@ -114,7 +137,10 @@ def draw(model, out):
     for story, level in enumerate(model['levels']):
         outline=level['outlineFt']
         xs, ys=zip(*outline)
-        view=f'{min(xs)-5} {-max(ys)-8} {max(xs)-min(xs)+10} {max(ys)-min(ys)+18}'
+        detail=model.get('interior')
+        exterior=[p for e in detail['floors'][story]['outdoors'] for p in e['ring']] if detail else []
+        xx,yy=zip(*outline,*exterior)
+        view=f'{min(xx)-5} {-max(yy)-8} {max(xx)-min(xx)+10} {max(yy)-min(yy)+18}'
         parts=[f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" font-family="sans-serif">',
                f'<polygon points="{points(outline)}" fill="#eeebe4" stroke="#2c3031" stroke-width=".46"/>']
         for axis in (0,1):
@@ -130,21 +156,26 @@ def draw(model, out):
             for x,y in (a,b):
                 parts.append(line((x-.12,y-.12),(x+.12,y+.12),'stroke="#777e82" stroke-width=".075"'))
             parts.append(f'<text x="{label[0]:.4f}" y="{label[1]:.4f}" font-size=".74" text-anchor="middle">{delta:.2f} ft est.</text>')
-        parts.extend(line(a,b,'stroke="#525656" stroke-width=".23"') for a,b in model['partitions'][story])
+        if detail:
+            parts.extend(draw_layer(detail,story,line))
+        else:
+            parts.extend(line(a,b,'stroke="#525656" stroke-width=".23"') for a,b in model['partitions'][story])
         for w in model['elevations']:
             if w['story'] != story:
                 continue
             for o in w['openings']:
                 a,b=(point_on(w,t) for t in (o['offsetFt'],o['offsetFt']+o['widthFt']))
-                parts.append(line(a,b,f'data-opening="{o["id"]}" data-kind="{o["kind"]}" stroke="#438daa" stroke-width=".46"'))
-        s=model['stair']; x,y=s['x'],s['y']
-        for i in range(15):
-            t=s['runFt']*i/14
-            a,b=((x+t,y),(x+t,y+s['widthFt'])) if s.get('axis')=='x' else ((x,y+t),(x+s['widthFt'],y+t))
-            parts.append(line(a,b,'data-stair="shared" stroke="#866955" stroke-width=".11"'))
-        parts.extend(f'<text x="{x:.5f}" y="{-y:.5f}" text-anchor="middle" font-size=".9">{escape(n)}</text>'
-                     for n,(x,y) in model['labels'][story])
-        parts.append(f'<text x="{min(xs):.5f}" y="{-max(ys)-3:.5f}" font-size="1.6">{escape(model["project"])} / {level["id"].title()} level</text>')
+                color='#906849' if o['kind']=='door' and detail else '#438daa'
+                parts.append(line(a,b,f'data-opening="{o["id"]}" data-kind="{o["kind"]}" stroke="{color}" stroke-width=".46"'))
+        if not detail:
+            s=model['stair']; x,y=s['x'],s['y']
+            for i in range(15):
+                t=s['runFt']*i/14
+                a,b=((x+t,y),(x+t,y+s['widthFt'])) if s.get('axis')=='x' else ((x,y+t),(x+s['widthFt'],y+t))
+                parts.append(line(a,b,'data-stair="shared" stroke="#866955" stroke-width=".11"'))
+            parts.extend(f'<text x="{x:.5f}" y="{-y:.5f}" text-anchor="middle" font-size=".9">{escape(n)}</text>'
+                         for n,(x,y) in model['labels'][story])
+        parts.append(f'<text x="{min(xs):.5f}" y="{-max(yy)-3:.5f}" font-size="1.5">{escape(model["project"])} / {level["id"].title()} level</text>')
         parts.append('<text x="0" y="6" font-size="1.2">STREET / Original listing trace</text></svg>')
         (out / f'{level["id"]}-plan.svg').write_text(''.join(parts))
 
@@ -176,6 +207,8 @@ def main():
     p.add_argument('--inputs', type=Path, nargs='+', required=True)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--render', action='store_true')
+    p.add_argument('--render-interiors', action='store_true')
+    p.add_argument('--render-interior-details', action='store_true')
     p.add_argument('--width', type=int, default=1360)
     p.add_argument('--samples', type=int, default=52)
     a=p.parse_args()
@@ -186,18 +219,30 @@ def main():
     a.out.mkdir(parents=True, exist_ok=False)
     (a.out/'geometry.json').write_text(json.dumps(j,indent=2)+'\n')
     draw(j,a.out)
-    for script, args in [('model.py',[a.width,a.samples,int(a.render)]), ('roundtrip.py',[])]:
-        with (a.out/f'{script}.log').open('w') as log:
+    scripts=[('model.py',[a.width,a.samples,int(a.render)],'model.py'), ('roundtrip.py',[],'roundtrip.py')]
+    for on,mode in ((a.render_interiors,'floors'),(a.render_interior_details,'detail')):
+        if on:
+            if not j.get('interior'):
+                raise ValueError('Interior views require a reviewed interior trace')
+            scripts.append(('interior_views.py',[a.width,a.samples,mode],
+                            'interior_views.py' if mode=='floors' else 'interior_detail_views'))
+    for script, args, trace in scripts:
+        with (a.out/f'{trace}.log').open('w') as log:
             subprocess.run(['blender','-b','-t','4','--python-exit-code','1','--python',str(HERE/script),'--',
                             str(a.out.resolve()),*map(str,args)],check=True,stdout=log,stderr=subprocess.STDOUT)
-    if a.render:
+    if a.render or a.render_interior_details or a.render_interiors:
         from PIL import Image
-        expected={'facade.jpg':a.width}
-        if j.get('woodlandPresentation'):
+        expected={'facade.jpg':a.width} if a.render else {}
+        if a.render and j.get('woodlandPresentation') and j.get('secondaryEyeHeightRender',True):
             expected['facade-eye-height.jpg']=min(a.width,1000)
+        if a.render_interiors:
+            expected.update((f'{name}-interior.jpg',None) for name in ('main','upper'))
+        if a.render_interior_details:
+            expected.update((f'detail-{view["name"]}.jpg',None) for f in j['interior']['floors'] for view in f['reviewViews'])
         for name,width in expected.items():
             with Image.open(a.out/name) as view:
-                if view.width!=width or view.height<16 or view.getbbox() is None:
+                full=(view.width if width is not None else max(view.size))
+                if full!=(width or a.width) or min(view.size)<16 or view.getbbox() is None:
                     raise ValueError(f'Invalid rendered size/content: {name}: {view.size}')
 
 

@@ -29,6 +29,10 @@ export interface CatalogEvidence {
   detail: string;
 }
 
+/** Whether any plan is source-verified at all. While none is, the verified list is empty on every lot, so the home
+ *  panel and the mixed-batch editor open on the homes that fit and do not offer the verified list. */
+export const hasVerifiedPlans = (): boolean => EXACT_PLAN_RECEIPTS.size > 0;
+
 export function exactReceiptMatchesModel(model: HomeDesign, receipt: ExactPlanReceipt): boolean {
   const sha256 = /^[a-f\d]{64}$/i;
   return Boolean(receipt.sourceRevision.trim() && sha256.test(receipt.sourceDigest) &&

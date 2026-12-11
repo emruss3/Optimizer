@@ -4,6 +4,7 @@
  * attached home (B.1), density for multifamily (B), FAR for mixed nonresidential (C). Open to every visitor.
  */
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 
 export interface ZoningUnitCaps {
   district?: string | null;
@@ -18,9 +19,11 @@ export interface ZoningUnitCaps {
   mixed_far?: number | null;
 }
 
-export async function fetchZoningUnitCaps(ogcFid: number): Promise<ZoningUnitCaps | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.rpc('fn_zoning_unit_caps_app', { p_ogc_fid: ogcFid });
-  if (error || !data) return null;
-  return data as ZoningUnitCaps;
+export function fetchZoningUnitCaps(ogcFid: number): Promise<ZoningUnitCaps | null> {
+  if (!supabase) return Promise.resolve(null);
+  return shareCall(`fn_zoning_unit_caps_app:${ogcFid}`, async () => {
+    const { data, error } = await supabase!.rpc('fn_zoning_unit_caps_app', { p_ogc_fid: ogcFid });
+    if (error || !data) return null;
+    return data as ZoningUnitCaps;
+  });
 }

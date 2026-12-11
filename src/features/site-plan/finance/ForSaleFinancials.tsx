@@ -5,14 +5,14 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Download } from 'lucide-react';
-import type { FinancialsResult } from '../api/planFinancials';
+import { salePricesByPlan, salePriceSearch, type FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
 import { supabase } from '../../../lib/supabase';
 import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
-import { saleBudget, saleDesignRows, modeledSaleBasis, salePublicationBlock, saleStressCases } from './forSalePresentation';
+import { saleBudget, saleDesignRows, modeledSaleBasis, salePlanBasis, salePlanTotals, salePriceSourceFlag, salePublicationBlock, saleStressCases, tooFewProductSales } from './forSalePresentation';
 import type { LandTerms } from './supportedLand';
-import { forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { forSaleLand, runForSale, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, activeSaleEvidence, type AppliedSaleEvidence, type SaleCompSet } from './SaleComps';
 import { exportForSaleWorkbook } from './exportWorkbook';
@@ -21,7 +21,7 @@ import { SalePhaseEditor, SaleFacilityEditor } from './AdvancedSaleInputs';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
 
 type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
-interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'Cost' | 'Cadence' | 'Loan' | 'Waterfall'; unit: Unit; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
+interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'Cost' | 'Cadence' | 'Loan' | 'Waterfall'; unit: Unit; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean; warning?: string }
 
 const mult = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)}×` : '—');
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
@@ -58,18 +58,19 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
   const gross = Number((fin.revenue as Record<string, number> | undefined)?.gross_sales ?? 0);
   const price = units ? gross / units : 0;
   const hp = kind === 'th' ? 'th' : 'sfd';
+  const thinProduct = tooFewProductSales(flags);
   const r = (key: ForSaleKey, label: string, group: Spec['group'], unit: Unit, product: string, k: string, fb: number): Spec =>
     ({ key, label, group, unit, value: val(product, k, fb), source: note(product, k), ref: `cost.assumption · ${product}.${k}`, chosen: chosen(product, k) });
   const starts = val('fin_res', 'starts_per_month', 4);
   return [
     { key: 'homes', label: kind === 'th' ? 'Townhomes' : 'Homes (one per lot)', group: 'Program and price', unit: 'homes', value: homes, source: 'The plan on the sheet', ref: 'plan', locked: true },
     { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: fin.house_pricing ? (fin.house_pricing.unassignedHomes > 0 ? 'Weighted from the homes drawn on the plan and the engine allowance for lots without one' : 'Weighted from the homes drawn on the plan') : flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
-    { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: flag(/^price_from|resale/)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/) },
+    { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: salePriceSourceFlag(flags)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/), ...(thinProduct ? { warning: thinProduct } : {}) },
     { key: 'price_growth', label: 'Sale price growth', group: 'Program and price', unit: 'pct', value: 0, source: 'Untrended, as the engine prices recorded sales', ref: 'none loaded', chosen: true },
     { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: 0, source: 'Seller ask or design-supported estimate unless manually locked', ref: 'Rolling monthly model' },
     { key: 'target_margin_on_cost', label: 'Target profit on cost', group: 'Cost', unit: 'pct', value: val('fin_res', 'target_margin_on_cost', 0.10), source: A('fin_res', 'target_margin_on_cost') ? note('fin_res', 'target_margin_on_cost') : 'Editable starting hurdle of 10%', ref: 'Profit divided by total cost before selling costs' },
     r('closing_pct', 'Closing costs (recordation)', 'Cost', 'pct', 'fin_mf', 'closing_pct', 0.0037),
-    { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? 'Priced per lot, not from a takeoff' : 'The plan\'s site takeoff, priced from the cost library', ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
+    { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? SITEWORK_ALLOWANCE : SITEWORK_TAKEOFF, ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
     { key: 'city_fees', label: 'Permits, capacity and taps', group: 'Cost', unit: 'usd', value: fin.uses?.city_fees ?? 0, source: 'Metro fee schedule priced on the plan', ref: 'cost.fee_schedule · fn_dev_fees' },
     r('vertical_psf', 'Vertical cost', 'Cost', 'psf', hp, 'vertical_psf', 176),
     ...(homes === 1 ? [
@@ -309,6 +310,12 @@ export const ForSaleFinancials: React.FC<{
   const show = (view: SaleSection) => single || section === view;
   const blocked = salePublicationBlock(values, r);
   const design = saleDesignRows(fin.house_pricing);
+  // by product and size (LIVE-3): present only when the engine priced each house plan from sales of its own product
+  const byPlan = salePricesByPlan(fin);
+  const search = salePriceSearch(fin);
+  // the sizes the comps are asked to price: the homes on the drawing, unless the home size has been edited
+  const compMix = over.home_sf === undefined && design.length > 0 && design.every(g => g.heatedSf != null)
+    ? design.map(g => ({ heatedSf: g.heatedSf!, homes: g.homes })) : undefined;
   const applied = values.phases?.length ? undefined : activeSaleEvidence(over.appliedSaleEvidence, values.price_per_home, values.home_sf);
   const resaleSpec = specs.find(s => s.key === 'price_per_home');
   const edited = Object.keys(over).length;
@@ -379,6 +386,19 @@ export const ForSaleFinancials: React.FC<{
               g.heatedSf == null ? '—' : n0(g.heatedSf), g.heatedSf == null ? '—' : n0(g.heatedSf * g.homes), g.source])} />
         </Card>
       )}
+      {show('Home Mix & Sales') && byPlan && (() => {
+        const sold = salePlanTotals(byPlan);
+        return (
+          <Card title="Sale price by house plan" testid="fs-price-by-plan"
+            subtitle={`${search?.n != null && search.search ? `${n0(search.n)} recorded sales: ${search.search}` : `Recorded sales of new ${(search?.product ?? (kind === 'th' ? 'th' : 'sfd')) === 'th' ? 'attached' : 'detached'} homes`}. Each house plan is priced from the sales nearest its own size.${over.price_per_home !== undefined || values.phases?.length ? ' These are the engine\'s prices; this case uses the edited price.' : ''}`}>
+            <Table cols={['House plan', 'Homes', 'Heated sq ft', 'Price a home', 'Per sq ft', 'Sales used', 'Basis']} sum={[byPlan.length]} rows={[
+              ...byPlan.map(p => [p.design, n0(p.homes), n0(p.heatedSf), usd(p.price), usd(p.pricePsf ?? p.price / p.heatedSf),
+                p.salesUsed == null ? '—' : n0(p.salesUsed), salePlanBasis(p, search)]),
+              ['All homes on the plan', n0(sold.homes), n0(sold.heatedSf / sold.homes), usd(sold.gross / sold.homes), usd(sold.gross / sold.heatedSf), '—', `Gross sales ${usd(sold.gross)}`],
+            ]} />
+          </Card>
+        );
+      })()}
       {show('Summary') && !blocked && <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fs-kpis">
         {([
           ['Net sales', amount(t.netSales), `${usd(t.pricePerHome)} a home before selling costs`],
@@ -419,6 +439,8 @@ export const ForSaleFinancials: React.FC<{
           ? 'The current resale is an edited assumption. The recorded sales below are evidence, not the active price.'
           : resaleSpec?.source ?? 'No closed-sale pricing evidence attached.'}>
         <SaleComps ogcFid={ogcFid} homeSf={values.home_sf} pricePerHome={values.price_per_home} {...(initialComps ? { initial: initialComps } : {})}
+          product={kind === 'th' ? 'th' : 'sfd'} mix={compMix}
+          sizeRule={search?.bandPct != null && search.sizeElasticity != null ? { bandPct: search.bandPct, elasticity: search.sizeElasticity } : undefined}
           onUsePrice={(price, appliedSaleEvidence) => setOver(o => ({ ...o, price_per_home: price, appliedSaleEvidence }))} />
       </Card></div>}
       {show('Financing & Cadence') && !blocked && <Card title="Capital over time"
@@ -451,7 +473,7 @@ export const ForSaleFinancials: React.FC<{
             if (s.key === 'price_per_home' || s.key === 'home_sf') delete next.appliedSaleEvidence;
             return next;
           })} onReset={() => setOver(o => { const n = { ...o }; delete n[s.key]; if (s.key === 'price_per_home' || s.key === 'home_sf') delete n.appliedSaleEvidence; if (s.key === 'gc_fee_rate') delete n.gc_fee_per_home; return n; })} />,
-          <span key="s" className="block text-left text-[12.5px] text-gray-700">{over[s.key] !== undefined && <span className="mr-1.5 rounded bg-blue-50 px-1 text-xs font-semibold text-blue-700">Edited</span>}{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
+          <span key="s" className="block text-left text-[12.5px] text-gray-700">{over[s.key] !== undefined && <span className="mr-1.5 rounded bg-blue-50 px-1 text-xs font-semibold text-blue-700">Edited</span>}{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}{s.warning && <span role="status" data-testid={`fs-warning-${s.key}`} className="mt-1 block rounded bg-amber-50 px-1.5 py-0.5 text-amber-900">{s.warning}</span>}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
         ])} />
       </Card>}
       {show('Development Budget') && !blocked && <Card title="Budget"

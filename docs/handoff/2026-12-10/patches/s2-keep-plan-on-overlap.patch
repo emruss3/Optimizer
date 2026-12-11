@@ -1,0 +1,724 @@
+From b3e55253c73bdba42d9193193282030dbf3d8467 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 15:02:05 +0000
+Subject: [PATCH 1/2] Subdivisions: one home over another no longer throws the
+ plan away
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Owner, 12-10: "The goal is to max out units on the site." On the live site
+0 Delk Ave (fid 675423) drew nothing: two house pads in the engine's answer
+overlapped and the geometry gate refused the whole by-right plan, twice.
+
+When homes over homes are the only failure, the plan is kept. One home of
+the pair is moved inside its own lot, the shortest distance that clears,
+keeping the lot's recorded setbacks: the smaller home first, unless only one
+of the two stands off its own lot. If neither can move, that home is left
+off and its lot stays on the plan, tagged Empty. One line above the sheet,
+also first in the plan's notes, says what was done: "1 home left off lot 3:
+it overlapped its neighbour by 846 sq ft". Any other failure rejects the
+plan as before.
+
+The gate's message now gives the overlap in sq ft on the ground. The
+"105 m²" it printed for Delk was in the sheet's projected metres, which is
+736 sq ft.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/engine/validatePlan.test.ts               |  12 +
+ src/engine/validatePlan.ts                    |   9 +-
+ src/features/site-plan/SiteWorkspace.test.tsx |  39 +++
+ src/features/site-plan/SiteWorkspace.tsx      |  10 +-
+ src/features/site-plan/api/sfV1Plan.ts        |   3 +
+ .../site-plan/housing/homeOverlap.test.ts     | 155 ++++++++++++
+ src/features/site-plan/housing/homeOverlap.ts | 236 ++++++++++++++++++
+ src/features/site-plan/housing/lotFit.ts      |  26 +-
+ 8 files changed, 481 insertions(+), 9 deletions(-)
+ create mode 100644 src/features/site-plan/housing/homeOverlap.test.ts
+ create mode 100644 src/features/site-plan/housing/homeOverlap.ts
+
+diff --git a/src/engine/validatePlan.test.ts b/src/engine/validatePlan.test.ts
+index 4468e07..789d637 100644
+--- a/src/engine/validatePlan.test.ts
++++ b/src/engine/validatePlan.test.ts
+@@ -46,6 +46,18 @@ describe('validatePlanElements (zero-overlap invariant)', () => {
+     expect(v.ok).toBe(false);
+   });
+ 
++  it('reports the overlap in square feet on the ground, not the sheet\'s projected square metres (0 Delk Ave, 12-10)', () => {
++    // At Nashville a projected metre is about 0.81 m on the ground: the 105 m² the live sheet printed was 736 sq ft.
++    const x = -9664700, y = 4325100;
++    const v = validatePlanElements([
++      rect('h1', 'building', x, y, 15, 10),
++      rect('h2', 'building', x + 4.5, y, 15, 10), // 10.5 × 10 m of the sheet over the first
++    ]);
++    expect(v.overlaps[0]!.areaM2).toBe(105);
++    expect(v.overlaps[0]!.areaSqFt).toBe(736);
++    expect(v.reason).toBe('building overlaps building (736 sq ft)');
++  });
++
+   it('tolerates sub-threshold slivers (float noise, shared corners)', () => {
+     const v = validatePlanElements([
+       rect('b1', 'building', 0, 0, 30, 15),
+diff --git a/src/engine/validatePlan.ts b/src/engine/validatePlan.ts
+index 360266d..eada185 100644
+--- a/src/engine/validatePlan.ts
++++ b/src/engine/validatePlan.ts
+@@ -13,6 +13,8 @@
+  */
+ import polyclip from 'polygon-clipping';
+ import type { Element } from './types';
++import { mercatorCorrectionFactor } from './geometry';
++import { METERS_PER_FOOT } from './units';
+ 
+ /** Element types that participate in the overlap invariant. Greenspace is
+  *  excluded by design: courts sitting under decorative rings are benign. */
+@@ -32,7 +34,10 @@ export interface PlanOverlap {
+   aType: string;
+   bId: string;
+   bType: string;
++  /** In the sheet's own square metres (EPSG:3857), which the tolerance is measured in: not ground metres. */
+   areaM2: number;
++  /** The same overlap on the ground, in square feet: the figure people read. */
++  areaSqFt: number;
+ }
+ 
+ export interface PlanValidation {
+@@ -172,6 +177,7 @@ export function validatePlanElements(elements: Element[]): PlanValidation {
+           bId: b.el.id,
+           bType: b.el.type,
+           areaM2: Math.round(areaM2 * 10) / 10,
++          areaSqFt: Math.round((areaM2 * mercatorCorrectionFactor(a!.el.geometry)) / (METERS_PER_FOOT * METERS_PER_FOOT)),
+         });
+       }
+     }
+@@ -182,7 +188,8 @@ export function validatePlanElements(elements: Element[]): PlanValidation {
+     ok: overlaps.length === 0,
+     overlaps,
+     reason: overlaps.length
+-      ? `${typeLabel(overlaps[0].aType)} overlaps ${typeLabel(overlaps[0].bType)} (${Math.round(overlaps[0].areaM2)} m²)`
++      // 0 Delk Ave, 12-10: the sheet read "(105 m²)". Those were the sheet's projected metres: 736 sq ft on the ground.
++      ? `${typeLabel(overlaps[0].aType)} overlaps ${typeLabel(overlaps[0].bType)} (${overlaps[0].areaSqFt.toLocaleString('en-US')} sq ft)`
+       : null,
+   };
+ }
+diff --git a/src/features/site-plan/SiteWorkspace.test.tsx b/src/features/site-plan/SiteWorkspace.test.tsx
+index c937caf..df3abf1 100644
+--- a/src/features/site-plan/SiteWorkspace.test.tsx
++++ b/src/features/site-plan/SiteWorkspace.test.tsx
+@@ -631,6 +631,45 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
+   });
+ });
+ 
++describe('SiteWorkspace: a subdivision is not thrown away because one home overlaps another (0 Delk Ave, 2026-12-10)', () => {
++  // the captured five-lot Delk answer with pad `n` redrawn as pad `from`'s outline moved (dx, dy) ft in the engine's frame
++  const withPad = (n: number, from: number, dx: number, dy: number): Record<string, unknown> => {
++    const members = delk.deep.pads_wkt.slice('GEOMETRYCOLLECTION('.length, -1).split(/,(?=MULTIPOLYGON)/);
++    members[n - 1] = members[from - 1]!.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => `${Number(x) + dx} ${Number(y) + dy}`);
++    return { ...delk.deep, ogc_fid: 669046, pads_wkt: `GEOMETRYCOLLECTION(${members.join(',')})` };
++  };
++  const open = (answer: Record<string, unknown>) => {
++    permittedUsesMock.mockResolvedValue(['single_family']);
++    const sf = ctxResp('single_family', 'ctx-sf');
++    (sf as unknown as { context: Record<string, unknown> }).context = {
++      ...(sf as unknown as { context: Record<string, unknown> }).context,
++      legal: { permitted_as_of_right: true, zoning_base: 'RS5', confidence: 'high' },
++    };
++    compileMock.mockImplementation(async () => sf);
++    sfV1PlanMock.mockResolvedValue(answer);
++    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS5' } as never} />);
++  };
++
++  it('draws the plan with every home and says what was done, by lot, in sq ft', async () => {
++    // the home of lot 3 arrives on lot 2, over that lot's own home
++    open(withPad(3, 2, -8, 3));
++    // the first plan of a cold run takes over a second to reach the sheet
++    const note = await screen.findByTestId('home-overlap-status', undefined, { timeout: 8000 });
++    expect(note.textContent).toBe('1 home moved 46 ft on lot 3: it overlapped its neighbour by 580 sq ft.');
++    expect(screen.getByTestId('sfv1-lots').textContent).toBe('5 lots');
++    expect(screen.queryByText(/By-right subdivision rejected/)).toBeNull();
++    expect(screen.queryByText(/Plan rejected/)).toBeNull();
++  }, 15000);
++
++  it('still rejects a plan that fails for anything else, with the area in sq ft', async () => {
++    // the home of lot 2 drawn out over the shared drive
++    open(withPad(2, 2, 0, -40));
++    await waitFor(() => expect(screen.getAllByText(/Plan rejected: drive overlaps building \(407 sq ft\)/).length).toBeGreaterThan(0), { timeout: 8000 });
++    expect(screen.queryByTestId('home-overlap-status')).toBeNull();
++    expect(screen.queryByTestId('sfv1-lots')).toBeNull();
++  }, 15000);
++});
++
+ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-11-04)', () => {
+   // the competition on RM40 land: house-lot patterns and the townhome engine's candidate
+   const cand = (thHomes: number) => ({
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index bf734de..703cb5a 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -95,6 +95,7 @@ import { fetchHeightLimitStories } from './api/heightLimit';
+ import type { SfV1CompetitionState } from './ui/SfV1Competition';
+ import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
+ import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
++import { keepPlanOnHomeOverlap } from './housing/homeOverlap';
+ import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
+ import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
+ import { homesSchedule, homesScheduleRows } from './housing/schedule';
+@@ -2248,12 +2249,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     if (!live()) return REJECTED;
+     setSfV1Site(site);
+     setBfeContour(bfeFt != null && bfeLines ? { bfeFt, lines: bfeLines.map(l => l.coordinates as number[][]) } : null);
+-    const { elements: drawn, summary: answer } = sfV1ToElements(resp, {
++    const { elements: asAnswered, summary: answer } = sfV1ToElements(resp, {
+       nobuildWkt: site?.nobuildWkt ?? null,
+       holdWkt: site?.holdWkt ?? null,
+       overrideRequested: isOverride(opt),
+       padFillFt: padFill,
+     });
++    // Owner, 12-10: "The goal is to max out units on the site." 0 Delk Ave drew nothing on live because two of the
++    // engine's house pads overlapped: that one home is moved inside its lot, or left off it, and the rest of the plan
++    // is drawn. Anything else the gate finds still rejects the plan below.
++    const settled = keepPlanOnHomeOverlap(asAnswered);
++    const drawn = settled?.elements ?? asAnswered;
++    if (settled) { answer.homeOverlapNote = settled.note; answer.notes = [settled.note, ...answer.notes]; }
+     if (shown !== 'loop') answer.basisLine = `${answer.basisLine} · from the pattern competition`;
+     // Lots on land that is not this parcel: its holes (other owners' lots inside it).
+     try {
+@@ -6646,6 +6653,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+           }}>Return to the previous plan</button>
+           <button type="button" className="underline" data-testid="home-lock-accept" onClick={() => setHomeLockConflict(null)}>Keep the new plan</button>
+         </span></div>}
++      {sfV1OnSheet && sfV1Summary?.homeOverlapNote && <div role="status" data-testid="home-overlap-status" className="border-y border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-950">{sfV1Summary.homeOverlapNote}.</div>}
+       {homeCarry && !homeHistory && !activeHome && (homeCarry.kept > 0 || homeCarry.lost.length > 0) && <div role="status" data-testid="home-carry-status" className={`border-y px-4 py-1 text-xs ${homeCarry.lost.length ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950'}`}>
+         {homeCarry.kept > 0 && <span>Kept {homeCarry.kept} home choice{homeCarry.kept === 1 ? '' : 's'} on the new plan. </span>}
+         {homeCarry.lost.map(l => <span key={l.lotLabel + l.designId} className="block">Not kept on this plan: {l.designId.replace(/^abhp:/, '')} on {l.lotLabel} — {l.reason}. It comes back on a plan where it fits.</span>)}
+diff --git a/src/features/site-plan/api/sfV1Plan.ts b/src/features/site-plan/api/sfV1Plan.ts
+index 378d958..1c05876 100644
+--- a/src/features/site-plan/api/sfV1Plan.ts
++++ b/src/features/site-plan/api/sfV1Plan.ts
+@@ -465,6 +465,9 @@ export interface SfV1Summary {
+   tests: SfV1Test[];
+   fails: string[];
+   notes: string[];
++  /** what the app did so the plan could be drawn when two of the engine's homes overlapped (housing/homeOverlap):
++   *  "1 home left off lot 4: it overlapped its neighbour by 1,130 sq ft". Also the first of `notes`. */
++  homeOverlapNote?: string | null;
+   earthwork: SfV1Earthwork | null;
+   /** the engine's access reading (g21); absent on answers from before it */
+   access?: SfV1Access | null;
+diff --git a/src/features/site-plan/housing/homeOverlap.test.ts b/src/features/site-plan/housing/homeOverlap.test.ts
+new file mode 100644
+index 0000000..39adaab
+--- /dev/null
++++ b/src/features/site-plan/housing/homeOverlap.test.ts
+@@ -0,0 +1,155 @@
++/**
++ * A subdivision is not thrown away because one home overlaps another (owner, 12-10: "The goal is to max out units
++ * on the site."). 0 Delk Ave drew nothing on the live site for two house pads over each other. The engine's
++ * captured five-lot Delk answer passes the gate, so each case redraws one of its pads in the answer itself (the
++ * engine's EPSG:2274 feet) and reads the plan the app makes of it.
++ */
++import { describe, expect, it } from 'vitest';
++import type { Element } from '../../../engine/types';
++import { validatePlanElements } from '../../../engine/validatePlan';
++import fixture from '../api/__fixtures__/delk-675423.json';
++import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
++import { createGroundFrame } from '../scene/frame';
++import { homeOverlapNote, keepPlanOnHomeOverlap } from './homeOverlap';
++
++type XY = (x: number, y: number) => [number, number];
++const deep = fixture.deep as unknown as SfV1Response & { pads_wkt: string };
++
++/** The answer with pad `n` redrawn as pad `from`'s outline put through `f` (feet east and north in the engine's frame). */
++function withPad(resp: typeof deep, n: number, from: number, f: XY): typeof deep {
++  const members = resp.pads_wkt.slice('GEOMETRYCOLLECTION('.length, -1).split(/,(?=MULTIPOLYGON)/);
++  members[n - 1] = members[from - 1]!.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => f(Number(x), Number(y)).join(' '));
++  return { ...resp, pads_wkt: `GEOMETRYCOLLECTION(${members.join(',')})` };
++}
++const shift = (dx: number, dy: number): XY => (x, y) => [x + dx, y + dy];
++/** Scaled about the middle of pad 2 (its outline's bounding box in the fixture), then shifted. */
++const grown = (k: number, dx: number, dy: number): XY => (x, y) => [1726644.09 + (x - 1726644.09) * k + dx, 672396.88 + (y - 672396.88) * k + dy];
++
++const plan = (resp: typeof deep) => sfV1ToElements(resp).elements;
++const byId = (els: Element[], id: string) => els.find(e => e.id === id);
++const homes = (els: Element[]) => els.filter(e => e.type === 'building').map(e => e.id);
++
++/** Whether every corner of the home is on the lot, and the least distance in ground feet from its corners to each
++ *  line of the lot, in the order of the lot's ring. */
++function yardsFt(home: Element, lot: Element): { inside: boolean; byEdge: number[] } {
++  const ring = lot.geometry.coordinates[0]!;
++  const frame = createGroundFrame(ring[0]![0]!, ring[0]![1]!);
++  const L = ring.slice(0, -1).map(p => frame.toFeet(p));
++  const H = home.geometry.coordinates[0]!.slice(0, -1).map(p => frame.toFeet(p));
++  const inside = (p: number[]) => {
++    let c = false;
++    for (let i = 0, j = L.length - 1; i < L.length; j = i++) {
++      const a = L[i]!, b = L[j]!;
++      if ((a[1] > p[1]!) !== (b[1] > p[1]!) && p[0]! < ((b[0] - a[0]) * (p[1]! - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
++    }
++    return c;
++  };
++  const dist = (p: number[], a: number[], b: number[]) => {
++    const vx = b[0]! - a[0]!, vy = b[1]! - a[1]!;
++    const t = Math.max(0, Math.min(1, ((p[0]! - a[0]!) * vx + (p[1]! - a[1]!) * vy) / (vx * vx + vy * vy)));
++    return Math.hypot(p[0]! - a[0]! - vx * t, p[1]! - a[1]! - vy * t);
++  };
++  return { inside: H.every(inside), byEdge: L.map((a, i) => Math.min(...H.map(p => dist(p, a, L[(i + 1) % L.length]!)))) };
++}
++
++describe('homes that overlap homes (0 Delk Ave, 12-10)', () => {
++  it('leaves a plan with nothing to settle alone', () => {
++    const els = plan(deep);
++    expect(validatePlanElements(els).ok).toBe(true);
++    expect(keepPlanOnHomeOverlap(els)).toBeNull();
++  });
++
++  it('moves the one home back inside its own lot and keeps every other home', () => {
++    // the home of lot 3 arrives on lot 2, nearly on top of that lot's own home
++    const els = plan(withPad(deep, 3, 2, shift(-8, 3)));
++    const before = validatePlanElements(els);
++    expect(before.ok).toBe(false);
++    expect(before.overlaps.map(o => [o.aId, o.bId].sort().join('+'))).toEqual(['sfv1-pad-2+sfv1-pad-3']);
++    expect(before.reason).toMatch(/^building overlaps building \(\d{3} sq ft\)$/);
++
++    const kept = keepPlanOnHomeOverlap(els)!;
++    expect(kept).not.toBeNull();
++    expect(validatePlanElements(kept.elements).ok).toBe(true);
++    expect(homes(kept.elements)).toEqual(['sfv1-pad-1', 'sfv1-pad-2', 'sfv1-pad-3', 'sfv1-pad-4', 'sfv1-pad-5']);
++    // nothing else on the plan is touched
++    for (const e of els) if (e.id !== 'sfv1-pad-3') expect(byId(kept.elements, e.id)).toBe(e);
++
++    // the home is on its own lot now and off lot 2. Lot 3's lines run west side, rear, east side, front (on the
++    // drive): the home keeps the 5 ft side yards and the 20 ft front and rear yards the lot records
++    const home = byId(kept.elements, 'sfv1-pad-3')!;
++    const own = yardsFt(home, byId(els, 'sfv1-lot-3')!);
++    expect(own.inside).toBe(true);
++    expect(own.byEdge).toHaveLength(4);
++    [5, 20, 5, 20].forEach((yard, i) => expect(own.byEdge[i]!).toBeGreaterThanOrEqual(yard - 0.1));
++    expect(yardsFt(home, byId(els, 'sfv1-lot-2')!).inside).toBe(false);
++    expect(home.properties).toBe(byId(els, 'sfv1-pad-3')!.properties);
++
++    // one line, the lot by number, the overlap in sq ft (the gate's own figure)
++    expect(kept.changes).toEqual([{ homeId: 'sfv1-pad-3', lot: 'lot 3', action: 'moved', movedFt: expect.any(Number), overlapSqFt: before.overlaps[0]!.areaSqFt }]);
++    expect(kept.note).toBe(`1 home moved ${Math.round(kept.changes[0]!.movedFt!)} ft on lot 3: it overlapped its neighbour by ${before.overlaps[0]!.areaSqFt.toLocaleString('en-US')} sq ft`);
++    expect(kept.note).not.toMatch(/m²|\n/);
++    // the shortest move that clears (46 ft, just inside lot 3's side yard), not the 57 ft back to the unbroken answer's spot
++    expect(kept.changes[0]!.movedFt!).toBeGreaterThan(40);
++    expect(kept.changes[0]!.movedFt!).toBeLessThan(60);
++  });
++
++  it('leaves the one home off its lot when neither home can move, and tags the lot Empty', () => {
++    // a footprint too deep for lot 3's 40 ft between its front and rear setbacks, drawn over the home of lot 2
++    const els = plan(withPad(deep, 3, 2, grown(1.4, 0, 10)));
++    const before = validatePlanElements(els);
++    expect(before.overlaps.map(o => `${o.aType}+${o.bType}`)).toEqual(['building+building']);
++
++    const kept = keepPlanOnHomeOverlap(els)!;
++    expect(validatePlanElements(kept.elements).ok).toBe(true);
++    expect(homes(kept.elements)).toEqual(['sfv1-pad-1', 'sfv1-pad-2', 'sfv1-pad-4', 'sfv1-pad-5']);
++    // every lot is still there; lot 3 says it is empty
++    expect(kept.elements.filter(e => e.id.startsWith('sfv1-lot-'))).toHaveLength(5);
++    const lot = byId(kept.elements, 'sfv1-lot-3')!;
++    expect(lot.name).toBe('Lot 3');
++    expect(lot.geometry).toBe(byId(els, 'sfv1-lot-3')!.geometry);
++    expect(lot.properties.houseLabel).toBe('Empty');
++    expect(lot.properties.houseBeds).toBeUndefined();
++    for (const e of els) if (e.id !== 'sfv1-pad-3' && e.id !== 'sfv1-lot-3') expect(byId(kept.elements, e.id)).toBe(e);
++
++    const sqFt = before.overlaps[0]!.areaSqFt;
++    expect(sqFt).toBeGreaterThan(700);
++    expect(sqFt).toBeLessThan(1100);
++    expect(kept.changes).toEqual([{ homeId: 'sfv1-pad-3', lot: 'lot 3', action: 'left off', overlapSqFt: sqFt }]);
++    expect(kept.note).toBe(`1 home left off lot 3: it overlapped its neighbour by ${sqFt.toLocaleString('en-US')} sq ft`);
++  });
++
++  it('moves the smaller home first when both stand across their lot lines', () => {
++    const smaller: XY = (x, y) => [1726578.59 + (x - 1726578.59) * 0.9 + 25, 672393.8 + (y - 672393.8) * 0.9];
++    const els = plan(withPad(withPad(deep, 2, 2, shift(-20, 0)), 3, 3, smaller));
++    expect(validatePlanElements(els).overlaps.map(o => [o.aId, o.bId].sort().join('+'))).toEqual(['sfv1-pad-2+sfv1-pad-3']);
++    const kept = keepPlanOnHomeOverlap(els)!;
++    expect(validatePlanElements(kept.elements).ok).toBe(true);
++    expect(kept.changes.map(c => [c.homeId, c.action])).toEqual([['sfv1-pad-3', 'moved']]);
++    expect(byId(kept.elements, 'sfv1-pad-2')).toBe(byId(els, 'sfv1-pad-2'));
++    expect(homes(kept.elements)).toHaveLength(5);
++  });
++
++  it('does not touch a plan that fails for anything else: the gate still rejects it', () => {
++    // the home of lot 2 drawn out over the shared drive
++    const onDrive = plan(withPad(deep, 2, 2, shift(0, -40)));
++    expect(validatePlanElements(onDrive).reason).toMatch(/^(building overlaps drive|drive overlaps building) \([\d,]+ sq ft\)$/);
++    expect(keepPlanOnHomeOverlap(onDrive)).toBeNull();
++    // and a home over a home on the same plan does not rescue it
++    const both = plan(withPad(withPad(deep, 2, 2, shift(0, -40)), 4, 5, shift(-3, 2)));
++    const types = validatePlanElements(both).overlaps.map(o => [o.aType, o.bType].sort().join('+'));
++    expect(types).toContain('building+building');
++    expect(types).toContain('building+circulation');
++    expect(keepPlanOnHomeOverlap(both)).toBeNull();
++  });
++
++  it('says several changes in one line', () => {
++    expect(homeOverlapNote([
++      { homeId: 'a', lot: 'lot 4', action: 'left off', overlapSqFt: 1130 },
++    ])).toBe('1 home left off lot 4: it overlapped its neighbour by 1,130 sq ft');
++    expect(homeOverlapNote([
++      { homeId: 'a', lot: 'lot 4', action: 'left off', overlapSqFt: 1130.4 },
++      { homeId: 'b', lot: 'lot 7', action: 'left off', overlapSqFt: 540 },
++      { homeId: 'c', lot: 'lot 2', action: 'moved', movedFt: 6.2, overlapSqFt: 88 },
++    ])).toBe('2 homes left off lots 4 and 7: they overlapped their neighbours by 1,130 and 540 sq ft · 1 home moved 6 ft on lot 2: it overlapped its neighbour by 88 sq ft');
++  });
++});
+diff --git a/src/features/site-plan/housing/homeOverlap.ts b/src/features/site-plan/housing/homeOverlap.ts
+new file mode 100644
+index 0000000..8c487de
+--- /dev/null
++++ b/src/features/site-plan/housing/homeOverlap.ts
+@@ -0,0 +1,236 @@
++/**
++ * A subdivision is not thrown away because one home overlaps another.
++ *
++ * Owner, 12-10: "The goal is to max out units on the site." 0 Delk Ave (fid 675423) drew nothing on the live site
++ * that day: two house pads in the engine's answer lay over each other, and the geometry gate refused the whole plan,
++ * its lots and its drive included. When homes over homes are the only thing the gate finds, the plan is kept:
++ *
++ *   1. One home of the pair is moved inside its own lot, the shortest distance that clears: the smaller one first,
++ *      unless only one of the two stands off its own lot (that one belongs back on it). If the first has no room the
++ *      other is tried, so a home is given up only when neither can move.
++ *   2. If neither clears, that first home is left off. Its lot stays on the plan, tagged Empty.
++ *   3. One line says what was done, by lot, with the overlap in sq ft.
++ *
++ * A moved home keeps the lot's recorded setbacks, edge by edge, as a chosen home does (lotFit). Where the lot's
++ * front edge cannot be told, a home already on its lot keeps the yard it had from each line (so a home the engine
++ * set between the setbacks stays between them), and a home off its lot must keep the largest setback from every
++ * line. Any other failure (a home over a drive, a street over a home) is not touched: the gate rejects that plan
++ * as before.
++ */
++import type { Element } from '../../../engine/types';
++import { OVERLAP_TYPES, validatePlanElements } from '../../../engine/validatePlan';
++import { METERS_PER_FOOT } from '../../../engine/units';
++import { DEFAULT_HOME_SETBACKS, parentLotOf } from './eligibility';
++import { isMappedHomeExclusion, lotEdgeSetbacks, lotGeometry, pointInPolygon, type Pt } from './lotFit';
++
++export interface HomeOverlapChange {
++  homeId: string;
++  /** "lot 4", or the home's own name when no lot is drawn for it */
++  lot: string;
++  action: 'moved' | 'left off';
++  /** how far the home was moved, ground feet */
++  movedFt?: number;
++  /** what it overlapped its neighbour by, ground square feet (the gate's own figure) */
++  overlapSqFt: number;
++}
++
++export interface HomeOverlapResult {
++  elements: Element[];
++  changes: HomeOverlapChange[];
++  /** the one line for the sheet */
++  note: string;
++}
++
++// Positions are tried 2 ft apart, nearest first (a provisional pad is not placed to the inch). On a very large lot
++// the spacing grows, and the search stops after MAX_TRIES positions that keep the yards but do not clear: about
++// 45 ft in every direction, more than a home's own width.
++const STEP_FT = 2;
++const MAX_STEPS = 160;
++const MAX_TRIES = 1500;
++// a home the engine set exactly on a setback line reads a hair inside it after the projection
++const YARD_SLACK_FT = 0.05;
++
++const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
++const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
++const cross = (a: Pt, b: Pt) => a[0] * b[1] - a[1] * b[0];
++
++function pointSegDist(p: Pt, a: Pt, b: Pt): number {
++  const ab = sub(b, a);
++  const L2 = dot(ab, ab);
++  const t = L2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / L2)) : 0;
++  return Math.hypot(p[0] - (a[0] + ab[0] * t), p[1] - (a[1] + ab[1] * t));
++}
++function segsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
++  const d1 = cross(sub(b, a), sub(c, a)), d2 = cross(sub(b, a), sub(d, a));
++  const d3 = cross(sub(d, c), sub(a, c)), d4 = cross(sub(d, c), sub(b, c));
++  return d1 * d2 < 0 && d3 * d4 < 0;
++}
++/** Distance from a ring to one segment: 0 when they cross. */
++function ringSegDist(ring: Pt[], c: Pt, d: Pt): number {
++  let m = Infinity;
++  for (let i = 0; i < ring.length; i++) {
++    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
++    if (segsCross(a, b, c, d)) return 0;
++    m = Math.min(m, pointSegDist(a, c, d), pointSegDist(c, a, b), pointSegDist(d, a, b));
++  }
++  return m;
++}
++/** The yard a ring keeps from each edge of its lot, or null when the ring is not wholly inside the lot. */
++function yards(ring: Pt[], lot: Pt[]): number[] | null {
++  if (!ring.every(p => pointInPolygon(p, lot))) return null;
++  const out = lot.map((c, i) => ringSegDist(ring, c, lot[(i + 1) % lot.length]!));
++  return out.every(d => d > 0) ? out : null;
++}
++
++const outerRing = (el: Element): Pt[] | null => {
++  const r = (el.geometry as { coordinates?: number[][][] } | undefined)?.coordinates?.[0];
++  return Array.isArray(r) && r.length >= 4 ? (r as Pt[]) : null;
++};
++const boxOf = (ring: Pt[]): [number, number, number, number] => {
++  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
++  for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
++  return [x0, y0, x1, y1];
++};
++const ringArea = (ring: Pt[]): number => {
++  let a = 0;
++  for (let i = 0; i < ring.length - 1; i++) a += cross(ring[i]!, ring[i + 1]!);
++  return Math.abs(a) / 2;
++};
++const isGateSubject = (e: Element) => OVERLAP_TYPES.includes(e.type) && e.properties?.structured !== true;
++/** The gate's own measure of one pair. Held-out land is not a gate subject, so it is measured as a building would be. */
++const overlapsHome = (home: Element, other: Element): boolean =>
++  !validatePlanElements([home, isGateSubject(other) ? other : { ...other, type: 'building', properties: {} }]).ok;
++/** Whether the home stands wholly on its own lot. */
++function onOwnLot(home: Element, plan: Element[]): boolean {
++  const lot = parentLotOf(home, plan);
++  const lotRing = lot && outerRing(lot);
++  return !!lotRing && (outerRing(home) ?? []).every(p => pointInPolygon(p, lotRing));
++}
++
++/** The home moved inside its own lot by the shortest distance that clears everything, or null when it has no room. */
++function moveInsideLot(home: Element, plan: Element[]): { home: Element; movedFt: number } | null {
++  const lot = parentLotOf(home, plan);
++  const g = lot && lotGeometry(lot, plan, DEFAULT_HOME_SETBACKS);
++  const homeRing = outerRing(home);
++  const lotRing = lot && outerRing(lot);
++  if (!lot || !g || !homeRing || !lotRing) return null;
++  const lotFt = g.ringFt;
++  const homeFt = homeRing.slice(0, -1).map(p => g.frame.toFeet(p));
++
++  const byEdge = lotEdgeSetbacks(g);
++  const least = Math.min(g.setbacks.front, g.setbacks.side, g.setbacks.rear);
++  const most = Math.max(g.setbacks.front, g.setbacks.side, g.setbacks.rear);
++  const had = yards(homeFt, lotFt);
++  const need = lotFt.map((_, i) => (byEdge ? byEdge[i]! : Math.max(least, Math.min(had?.[i] ?? most, most))) - YARD_SLACK_FT);
++
++  // everything the home could meet inside its lot: the gate's subjects and the land held out of building
++  const lb = boxOf(lotRing);
++  const near = plan.filter(e => {
++    if (e.id === home.id || e.id === lot.id || !(isGateSubject(e) || isMappedHomeExclusion(e))) return false;
++    const r = outerRing(e);
++    if (!r) return false;
++    const b = boxOf(r);
++    return !(b[2] < lb[0] || lb[2] < b[0] || b[3] < lb[1] || lb[3] < b[1]);
++  });
++
++  // positions on a grid laid along the lot's longest line, so a home on a setback line slides along it, not into the yard
++  let u: Pt = [1, 0], longest = 0;
++  lotFt.forEach((p, i) => {
++    const e = sub(lotFt[(i + 1) % lotFt.length]!, p), L = Math.hypot(e[0], e[1]);
++    if (L > longest) { longest = L; u = [e[0] / L, e[1] / L]; }
++  });
++  const w: Pt = [-u[1], u[0]];
++  const span = (axis: Pt): { lo: number; hi: number; step: number } | null => {
++    const l = lotFt.map(p => dot(p, axis)), h = homeFt.map(p => dot(p, axis));
++    const lo = Math.min(...l) - Math.min(...h), hi = Math.max(...l) - Math.max(...h);
++    return hi > lo ? { lo, hi, step: Math.max(STEP_FT, (hi - lo) / MAX_STEPS) } : null;
++  };
++  const along = span(u), across = span(w);
++  if (!along || !across) return null;
++  const offsets: Array<{ d: Pt; r: number }> = [];
++  for (let i = Math.ceil(along.lo / along.step); i * along.step <= along.hi; i++) {
++    for (let j = Math.ceil(across.lo / across.step); j * across.step <= across.hi; j++) {
++      const a = i * along.step, b = j * across.step;
++      if (i !== 0 || j !== 0) offsets.push({ d: [u[0] * a + w[0] * b, u[1] * a + w[1] * b], r: Math.hypot(a, b) });
++    }
++  }
++  offsets.sort((p, q) => p.r - q.r);
++  let tries = 0;
++  for (const { d, r } of offsets) {
++    const got = yards(homeFt.map(p => [p[0] + d[0], p[1] + d[1]] as Pt), lotFt);
++    if (!got || got.some((y, i) => y < need[i]!)) continue;
++    if (++tries > MAX_TRIES) break;
++    const dx = (d[0] * METERS_PER_FOOT) / g.frame.kx, dy = (d[1] * METERS_PER_FOOT) / g.frame.ky;
++    const moved: Element = {
++      ...home,
++      geometry: { ...home.geometry, coordinates: home.geometry.coordinates.map(ring => ring.map(p => [p[0]! + dx, p[1]! + dy])) },
++    };
++    if (near.every(n => !overlapsHome(moved, n))) return { home: moved, movedFt: r };
++  }
++  return null;
++}
++
++const list = (items: string[]): string =>
++  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
++
++/** "1 home left off lot 4: it overlapped its neighbour by 1,130 sq ft" */
++export function homeOverlapNote(changes: HomeOverlapChange[]): string {
++  const say = (action: HomeOverlapChange['action']): string | null => {
++    const c = changes.filter(x => x.action === action);
++    if (!c.length) return null;
++    const one = c.length === 1;
++    // "lot 4", "lots 4 and 7"; a home with no lot drawn for it keeps its own name
++    const numbered = c.every(x => /^lot \d+$/.test(x.lot));
++    const where = numbered ? `lot${one ? '' : 's'} ${list(c.map(x => x.lot.slice(4)))}` : list(c.map(x => x.lot));
++    const did = action === 'moved'
++      ? `moved ${list(c.map(x => String(Math.max(1, Math.round(x.movedFt ?? 0)))))} ft on ${where}`
++      : `left off ${where}`;
++    const by = list(c.map(x => Math.round(x.overlapSqFt).toLocaleString('en-US')));
++    return `${c.length} home${one ? '' : 's'} ${did}: ${one ? 'it' : 'they'} overlapped ${one ? 'its neighbour' : 'their neighbours'} by ${by} sq ft`;
++  };
++  return [say('left off'), say('moved')].filter(Boolean).join(' · ');
++}
++
++/**
++ * The plan with its overlapping homes settled, or null when there is nothing to settle here: the plan already
++ * passes the gate, or it fails for something other than a home over a home (the gate then rejects it as before).
++ */
++export function keepPlanOnHomeOverlap(elements: Element[]): HomeOverlapResult | null {
++  let plan = elements;
++  const changes: HomeOverlapChange[] = [];
++  // each pass settles one home for good (a moved home clears everything; a home left off is gone)
++  for (let pass = elements.length; pass >= 0; pass--) {
++    const v = validatePlanElements(plan);
++    if (v.ok) return changes.length ? { elements: plan, changes, note: homeOverlapNote(changes) } : null;
++    if (pass === 0 || !v.overlaps.length || v.overlaps.some(o => o.aType !== 'building' || o.bType !== 'building')) return null;
++    const worst = v.overlaps[0]!;
++    const pair = [worst.aId, worst.bId].map(id => plan.find(e => e.id === id));
++    if (!pair.every((h): h is Element => !!h && h.properties?.house === true && !!outerRing(h))) return null;
++    // the smaller home first; a home standing off its own lot goes ahead of one that is on its lot
++    const order = [...pair]
++      .sort((a, b) => ringArea(outerRing(a)!) - ringArea(outerRing(b)!))
++      .sort((a, b) => Number(onOwnLot(a, plan)) - Number(onOwnLot(b, plan)));
++    // "lot 3"; a home with no lot drawn for it goes by its own name ("House 3")
++    const lotLabel = (h: Element) => (parentLotOf(h, plan)?.name ?? (h.name ?? h.id).split(' · ')[0]!).replace(/^Lot (\d+)$/, 'lot $1');
++    let moved: { from: Element; home: Element; movedFt: number } | null = null;
++    for (const from of order) {
++      const to = moveInsideLot(from, plan);
++      if (to) { moved = { from, ...to }; break; }
++    }
++    if (moved) {
++      const { from, home, movedFt } = moved;
++      plan = plan.map(e => (e.id === from.id ? home : e));
++      changes.push({ homeId: from.id, lot: lotLabel(from), action: 'moved', movedFt, overlapSqFt: worst.areaSqFt });
++      continue;
++    }
++    const out = order[0]!;
++    const lot = parentLotOf(out, plan);
++    changes.push({ homeId: out.id, lot: lotLabel(out), action: 'left off', overlapSqFt: worst.areaSqFt });
++    plan = plan.filter(e => e.id !== out.id).map(e => (e.id !== lot?.id ? e : {
++      ...e,
++      // the lot's tag on the sheet reads "Empty" where the home's "3 bed · 917 sf" was
++      properties: { ...e.properties, houseLabel: 'Empty', houseBeds: undefined, houseBaths: undefined, houseFootprintSf: undefined },
++    }));
++  }
++  return null;
++}
+diff --git a/src/features/site-plan/housing/lotFit.ts b/src/features/site-plan/housing/lotFit.ts
+index bbb7059..81e9c07 100644
+--- a/src/features/site-plan/housing/lotFit.ts
++++ b/src/features/site-plan/housing/lotFit.ts
+@@ -298,6 +298,24 @@ export function lotGeometry(lot: Element, elements: Element[], fallback: Setback
+   };
+ }
+ 
++/** The setback each edge of the lot requires, classed front, rear or side by its direction relative to the front
++ *  edge. Null when the front edge is unresolved. */
++export function lotEdgeSetbacks(lot: LotGeometry): number[] | null {
++  if (lot.frontEdge == null) return null;
++  const ring = lot.ringFt;
++  const fa = ring[lot.frontEdge]!, fb = ring[(lot.frontEdge + 1) % ring.length]!;
++  const u = mul(sub(fb, fa), 1 / len(sub(fb, fa)));
++  // counter-clockwise ring: the interior is to the left of each edge
++  const n: Pt = [-u[1], u[0]];
++  return ring.map((a, i) => {
++    const b = ring[(i + 1) % ring.length]!;
++    const e = sub(b, a);
++    const out: Pt = mul([e[1], -e[0]], 1 / len(e)); // outward normal
++    const c = dot(out, n);
++    return c < -0.7 ? lot.setbacks.front : c > 0.7 ? lot.setbacks.rear : lot.setbacks.side;
++  });
++}
++
+ /** Fit one stock design inside one lot. Never invents a front, a garage or a smaller house. */
+ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometry, lotIndex: number): LotFitResult {
+   const W = design.footprint.widthFt, D = design.footprint.depthFt;
+@@ -324,13 +342,7 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
+   const u = mul(sub(fb, fa), 1 / len(sub(fb, fa)));
+   // counter-clockwise ring: the interior is to the left of each edge
+   const n: Pt = [-u[1], u[0]];
+-  const edgeSetback = ring.map((a, i) => {
+-    const b = ring[(i + 1) % ring.length]!;
+-    const e = sub(b, a);
+-    const out: Pt = mul([e[1], -e[0]], 1 / len(e)); // outward normal
+-    const c = dot(out, n);
+-    return c < -0.7 ? lot.setbacks.front : c > 0.7 ? lot.setbacks.rear : lot.setbacks.side;
+-  });
++  const edgeSetback = lotEdgeSetbacks(lot)!;
+   const sMin = Math.min(...ring.map(p => dot(sub(p, fa), u)));
+   const sMax = Math.max(...ring.map(p => dot(sub(p, fa), u)));
+   const tMax = Math.max(...ring.map(p => dot(sub(p, fa), n)));
+-- 
+2.43.0
+
+
+From a2fdaa9b980badc84a90027276d5aa20c2c0001c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:51:08 +0000
+Subject: [PATCH 2/2] Subdivisions: the overlap line stays one line when many
+ homes are settled
+
+Review of the home-overlap repair. With 21 overlapping pairs on the 43-lot
+Heiman answer the line above the sheet listed 60 numbers. Past three homes
+it now names the lots in order and gives the largest overlap only:
+"4 homes moved on lots 4, 7, 12 and 30: they overlapped their neighbours by
+up to 1,400 sq ft".
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/housing/homeOverlap.test.ts | 4 ++++
+ src/features/site-plan/housing/homeOverlap.ts      | 9 +++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/src/features/site-plan/housing/homeOverlap.test.ts b/src/features/site-plan/housing/homeOverlap.test.ts
+index 39adaab..bf36e80 100644
+--- a/src/features/site-plan/housing/homeOverlap.test.ts
++++ b/src/features/site-plan/housing/homeOverlap.test.ts
+@@ -151,5 +151,9 @@ describe('homes that overlap homes (0 Delk Ave, 12-10)', () => {
+       { homeId: 'b', lot: 'lot 7', action: 'left off', overlapSqFt: 540 },
+       { homeId: 'c', lot: 'lot 2', action: 'moved', movedFt: 6.2, overlapSqFt: 88 },
+     ])).toBe('2 homes left off lots 4 and 7: they overlapped their neighbours by 1,130 and 540 sq ft · 1 home moved 6 ft on lot 2: it overlapped its neighbour by 88 sq ft');
++    // past three homes the line names the lots in order and gives the largest overlap only, so it stays one line
++    expect(homeOverlapNote([12, 4, 30, 7].map((n, i) => (
++      { homeId: `h${n}`, lot: `lot ${n}`, action: 'moved' as const, movedFt: 40 + i, overlapSqFt: 500 + 300 * i }
++    )))).toBe('4 homes moved on lots 4, 7, 12 and 30: they overlapped their neighbours by up to 1,400 sq ft');
+   });
+ });
+diff --git a/src/features/site-plan/housing/homeOverlap.ts b/src/features/site-plan/housing/homeOverlap.ts
+index 8c487de..a78b23e 100644
+--- a/src/features/site-plan/housing/homeOverlap.ts
++++ b/src/features/site-plan/housing/homeOverlap.ts
+@@ -49,6 +49,8 @@ const MAX_STEPS = 160;
+ const MAX_TRIES = 1500;
+ // a home the engine set exactly on a setback line reads a hair inside it after the projection
+ const YARD_SLACK_FT = 0.05;
++// how many homes the sheet's line gives a distance and an area for, one by one
++const MAX_ITEMISED = 3;
+ 
+ const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
+ const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
+@@ -181,6 +183,13 @@ export function homeOverlapNote(changes: HomeOverlapChange[]): string {
+     const one = c.length === 1;
+     // "lot 4", "lots 4 and 7"; a home with no lot drawn for it keeps its own name
+     const numbered = c.every(x => /^lot \d+$/.test(x.lot));
++    // The line stays one line. Past MAX_ITEMISED homes a figure for each no longer reads (a 43-lot plan with 21
++    // pairs gave a line of 60 numbers): the lots are named in order, with the largest overlap only.
++    if (c.length > MAX_ITEMISED) {
++      const lots = numbered ? `lots ${list(c.map(x => Number(x.lot.slice(4))).sort((a, b) => a - b).map(String))}` : list(c.map(x => x.lot));
++      const most = Math.round(Math.max(...c.map(x => x.overlapSqFt))).toLocaleString('en-US');
++      return `${c.length} homes ${action === 'moved' ? 'moved on' : 'left off'} ${lots}: they overlapped their neighbours by up to ${most} sq ft`;
++    }
+     const where = numbered ? `lot${one ? '' : 's'} ${list(c.map(x => x.lot.slice(4)))}` : list(c.map(x => x.lot));
+     const did = action === 'moved'
+       ? `moved ${list(c.map(x => String(Math.max(1, Math.round(x.movedFt ?? 0)))))} ft on ${where}`
+-- 
+2.43.0
+

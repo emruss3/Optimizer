@@ -9,6 +9,10 @@
 // said in words so it survives a grey print. Townhome guest parking is a
 // target of the engine, kept distinct from a required multifamily test.
 import type { CaptureBasis } from './maxBuildout';
+import { garageLevelsText } from '../scene/garageLevels';
+import type { SiteMetrics } from '../../../engine/types';
+import { garageLevelsLine, type GarageLevelStalls } from './parkingRecord';
+import { requiredByCode } from './parkingRequired';
 
 export interface ScheduleRow { label: string; value: string }
 
@@ -16,6 +20,10 @@ export interface ExhibitScheduleInput {
   units?: number | null;
   /** stalls the plan draws, bay by bay */
   stallsDrawn?: number | null;
+  /** separately counted stalls in an engine garage */
+  stallsStructured?: number | null;
+  /** a mixed plan whose surface or garage component has no independent count */
+  parkingInventoryIncomplete?: boolean;
   /** stalls the engine's summary reports */
   stallsReported?: number | null;
   /**
@@ -28,6 +36,10 @@ export interface ExhibitScheduleInput {
   feasibilityNote?: string | null;
   /** stalls the placed program requires */
   stallsRequired?: number | null;
+  /** the code basis of the requirement; with it a requirement of 0 prints as one ("0 required by code (…)", NUM-9) */
+  stallsRequiredBasis?: string | null;
+  /** stalls laid out on each level of a garage the app draws (api/parkingRecord) */
+  garageLevelStalls?: ReadonlyArray<GarageLevelStalls> | null;
   /**
    * Townhome guest stalls drawn on the plan. Distinct from multifamily
    * required parking: a target of the engine, not one of its graded tests
@@ -42,6 +54,8 @@ export interface ExhibitScheduleInput {
   capture?: CaptureBasis | null;
   /** parking levels of a garage on the plan, and the residential levels over it */
   garageLevels?: number | null;
+  /** parking levels below grade, counted with the ones above so the line reads the level list Building stack shows */
+  garageLevelsBelow?: number | null;
   residentialLevels?: number | null;
   /** true when no drive on the plan reaches the street */
   routeUnresolved?: boolean;
@@ -51,14 +65,65 @@ export interface ExhibitScheduleInput {
 
 const n = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 
+/** The parking figures of an apartment schedule, from the plan's one parking record (NUM-9). */
+export function apartmentParkingInput(m: SiteMetrics | null | undefined): Pick<ExhibitScheduleInput,
+  'units' | 'stallsDrawn' | 'stallsStructured' | 'stallsReported' | 'stallsRequired' | 'stallsRequiredBasis' | 'garageLevelStalls'> {
+  const required = requiredByCode(m);
+  return {
+    units: m?.totalUnits ?? null,
+    stallsDrawn: m?.stallsDrawn ?? null,
+    stallsStructured: m?.stallsStructured ?? null,
+    stallsReported: m?.stallsReported ?? m?.stallsProvided ?? null,
+    stallsRequired: m?.stallsRequired ?? null,
+    stallsRequiredBasis: required != null ? (m?.parkingRequiredBasis ?? null) : null,
+    garageLevelStalls: m?.garageLevelStalls?.length ? m.garageLevelStalls : null,
+  };
+}
+
+/** "92 required", "0 required by code (Urban Zoning Overlay: no minimum (Metro 2022))"; null when there is nothing to say. */
+function requiredPart(required: number | null, basis: string | null | undefined): string | null {
+  if (required == null || required < 0) return null;
+  if (required === 0 && !basis) return null;
+  return `${n(required)} required${basis ? ` by code (${basis})` : ''}`;
+}
+
 /** Multifamily (or any counted) parking: drawn / reported / usable / required. */
 function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   const drawn = i.stallsDrawn ?? null, reported = i.stallsReported ?? null, required = i.stallsRequired ?? null;
   const reachable = i.stallsUsable ?? null;
   const eligible = i.stallsEligible ?? null;
+  const structured = i.stallsStructured ?? null;
+  if (i.parkingInventoryIncomplete) {
+    const parts = [
+      drawn == null ? null : `${n(drawn)} surface`,
+      structured == null ? null : `${n(structured)} in garage`,
+      reported == null ? null : `${n(reported)} reported`,
+      required == null || required <= 0 ? null : `${n(required)} required`,
+      'total not verified',
+    ].filter(Boolean);
+    return { label: 'Parking', value: parts.join(' · ') };
+  }
+  const levels = i.garageLevelStalls?.length ? i.garageLevelStalls : null;
+  if (structured != null && (drawn != null || levels)) {
+    const surface = drawn ?? 0;
+    const total = structured + surface;
+    const disagreement = reported != null && reported !== total;
+    const parts = levels
+      // a garage the app lays out: the stalls on each level, then the surface bays when there are any
+      ? [surface ? `${n(total)} total` : null, `${n(structured)} drawn in the garage (${garageLevelsLine(levels)})`, surface ? `${n(surface)} surface` : null]
+        .filter((v): v is string => v != null)
+      : [`${n(total)} total`, `${n(surface)} surface`, `${n(structured)} in garage`];
+    if (disagreement) parts.push(`${n(reported!)} reported`);
+    if (reachable != null && !(levels && reachable === total)) parts.push(`${n(reachable)} reachable`);
+    const req = requiredPart(required, i.stallsRequiredBasis);
+    if (req) parts.push(req);
+    if (required != null && required > 0 && total < required) parts.push(`${n(required - total)} short of required`);
+    if (i.units && !disagreement && (reachable == null || reachable === total)) parts.push(`${n(total / i.units, 2)} per home`);
+    return { label: 'Parking', value: parts.join(' · ') };
+  }
   const hasDrawn = i.stallsDrawn != null;
   const hasReported = i.stallsReported != null;
-  const hasRequired = required != null && required > 0;
+  const hasRequired = required != null && (required > 0 || (required === 0 && !!i.stallsRequiredBasis));
   // nothing named about supply or need → no parking row
   if (!hasDrawn && !hasReported && !hasRequired) return null;
 
@@ -82,7 +147,7 @@ function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   if (!accessCuts && reachable != null) parts.push(`${n(reachable)} reachable`);
   if (i.stallsFitted != null) parts.push(`${n(i.stallsFitted)} pass the stall/aisle screen on traced bays`);
   if (eligible != null) parts.push(`${n(eligible)} eligible under the surface screen`);
-  if (hasRequired) parts.push(`${n(required!)} required`);
+  if (hasRequired) parts.push(requiredPart(required, i.stallsRequiredBasis)!);
 
   const disagree = hasDrawn && hasReported && drawn !== reported;
   // a per-home ratio needs one count to stand on: it is left off when the two disagree or supply is unknown
@@ -120,7 +185,7 @@ export function exhibitSchedule(i: ExhibitScheduleInput): ScheduleRow[] {
     rows.push({ label: 'Floor area', value: `${n(i.builtGsf)} of ${n(i.capture.denominatorGsf)} GSF ${i.capture.label} (${n(i.capture.pct, 1)}%)` });
   }
   if (i.garageLevels && i.garageLevels > 0) {
-    rows.push({ label: 'Program', value: `${n(i.garageLevels)} parking level${i.garageLevels === 1 ? '' : 's'}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
+    rows.push({ label: 'Program', value: `${garageLevelsText({ aboveGrade: i.garageLevels, belowGrade: Math.max(0, i.garageLevelsBelow ?? 0) })}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
   }
   if (i.routeUnresolved) {
     rows.push({

@@ -88,9 +88,10 @@ export function sameStreet(addressStreet: string, street: string): boolean {
 async function parcelById(id: number, signal?: AbortSignal): Promise<ParcelHit | null> {
   if (!publicPlannerDb || !Number.isFinite(id)) return null;
   const client = publicPlannerDb;
-  const { data, error } = await withRpcDeadline(requestSignal =>
-    client.parcels().eq('ogc_fid', id).limit(1).abortSignal(requestSignal),
-  SEARCH_TIMEOUT_MS, `no ID answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
+  const { data, error } = await withRpcDeadline(async requestSignal => {
+    const response = await client.parcels().eq('ogc_fid', id).limit(1).abortSignal(requestSignal);
+    return { data: response.data as ParcelSearchRow[] | null, error: response.error };
+  }, SEARCH_TIMEOUT_MS, `no ID answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
   if (error) throw new Error(error.message ?? 'The parcel ID lookup failed');
   if (!data?.length) return null;
   const p = data[0] as ParcelSearchRow;
@@ -108,7 +109,7 @@ async function searchTerm(term: string, limit: number, signal?: AbortSignal): Pr
       const result = await withRpcRetry(async () => {
         const response = await client.rpc('find_planner_parcels', { p_query: term, p_limit: limit })
           .abortSignal(requestSignal);
-        return { data: response.data, error: response.error && { ...response.error, status: response.status } };
+        return { data: response.data as ParcelSearchRow[] | null, error: response.error && { ...response.error, status: response.status } };
       }, { signal: requestSignal, waitMs: 250 });
       if (result.error?.code !== 'PGRST202') return result;
 
@@ -119,8 +120,9 @@ async function searchTerm(term: string, limit: number, signal?: AbortSignal): Pr
       const apn = legacyTerm.replace(/[^0-9a-z]/gi, '');
       const filters = [`address.ilike.%${legacyTerm}%`, `parcelnumb.ilike.%${legacyTerm}%`];
       if (apn.length >= 3) filters.push(`parcelnumb_no_formatting.ilike.%${apn}%`);
-      return client.parcels()
+      const legacy = await client.parcels()
         .or(filters.join(',')).limit(limit).abortSignal(requestSignal);
+      return { data: legacy.data as ParcelSearchRow[] | null, error: legacy.error };
   }, SEARCH_TIMEOUT_MS, `no answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
   if (error) { mark('search-failed', { error: error.message ?? String(error) }); throw new Error(error.message ?? String(error)); }
   mark('search-results', { rows: (data ?? []).length, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - started) });

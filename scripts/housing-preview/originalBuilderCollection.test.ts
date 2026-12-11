@@ -50,7 +50,7 @@ describe.each(ORIGINAL_BUILDER_COLLECTION.map((h, i) => [h.name, h.id, cases[i]!
     const reopened = JSON.parse(JSON.stringify(elements)) as typeof elements;
     const placed = reopened.find(el => el.id === targetId)!;
     expect(resolveHomeRender(placed.properties)).toMatchObject({status:'plan-model', design:{id}});
-    expect(buildMassingData(reopened,{parcelRing:site.coordinates[0] as number[][]}).authoredHomes).toContain(targetId);
+    expect(buildMassingData(reopened,{parcelRing:site.coordinates[0] as number[][],reviewHomeIds:new Set([id])}).authoredHomes).toContain(targetId);
     if (load === 'rear') expect(commitConcept(id,targetId,base.filter(e => e.id !== 'back' && e.id !== 'link'),site))
       .toMatchObject({ok:false,reason:expect.stringMatching(/alley/i)});
     if (load === 'pad') expect(elements.some(e => e.name?.startsWith('Parking pad'))).toBe(true);

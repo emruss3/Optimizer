@@ -180,7 +180,7 @@ export function wallsFor(h: HomeDesign, index: number, exposedEnds: Face[] = [])
 }
 export function doorAnchors(h: HomeDesign) {
   if (h.exteriorAsset) return [
-    { kind: 'entry' as const, width: 3.5, face: 'front' as const, point: h.exteriorAsset.entry, room: 'Entry' },
+    { kind: 'entry' as const, width: 3.5, face: h.exteriorAsset.entryFace ?? 'front' as const, point: h.exteriorAsset.entry, room: 'Entry' },
     ...h.exteriorAsset.garage.map(g => ({ kind: 'garage' as const, width: g.width, face: g.face ?? 'front' as const, point: g.at, room: 'Garage' })),
   ];
   return wallsFor(h, 0).flatMap((w) =>

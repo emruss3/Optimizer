@@ -5,8 +5,9 @@
 import type { Element } from '../../../engine/types';
 import { detachedHouses, parentLotOf } from './eligibility';
 import { residentialHomes } from './placement';
-import { placementStateFromHouse, type PlacementState } from './planStates';
+import { homeStateOf, homeStateSummary, homeStateText, placementStateFromHouse, type HomeState, type PlacementState } from './planStates';
 import { HOME_DESIGNS } from './originalDesigns';
+import { placedHome } from '../scene/homeRenderIdentity';
 import { housingDesignById } from './catalogue';
 
 export interface LotPlanStatus {
@@ -18,6 +19,10 @@ export interface LotPlanStatus {
   catalogueMatch: boolean;
   matchPlan: string | null;
   placement: PlacementState;
+  /** Empty, Suggested, Chosen or Locked: the one word every screen uses for the lot's home. */
+  state: HomeState;
+  /** The state as printed, with its note where it has one ("Chosen · on the recorded plan"). */
+  stateText: string;
   selectedDesignId: string | null;
   selectedDesignName: string | null;
 }
@@ -58,7 +63,8 @@ export function schemePlanStatus(elements: Element[]): SchemePlanCounts {
     const placement = placementStateFromHouse(p);
     const selected = isSelectedPlacement(p);
     const designId = typeof p.housingDesignId === 'string' ? p.housingDesignId : null;
-    const concept = designId ? HOME_DESIGNS.find((d) => d.id === designId) : undefined;
+    // the release on the lot, by id and revision: its name is the one the schedule, 3D and pricing use (placedHome)
+    const concept = placedHome(p);
     const stock = designId && !concept ? housingDesignById(designId) : undefined;
     const matchPlan =
       typeof p.housePlan === 'string'
@@ -74,6 +80,8 @@ export function schemePlanStatus(elements: Element[]): SchemePlanCounts {
       catalogueMatch,
       matchPlan: selected ? (concept?.name ?? stock?.planNumber ?? matchPlan) : matchPlan,
       placement,
+      state: homeStateOf(p),
+      stateText: homeStateText(p),
       selectedDesignId: selected ? designId : null,
       selectedDesignName: selected
         ? (concept?.name ?? stock?.planNumber ?? (typeof p.housePlan === 'string' ? p.housePlan : null))
@@ -158,15 +166,10 @@ export function proposeBatchFromMatches(
   return out;
 }
 
+/** The plan's homes by state, in the four words every screen uses. It read "42 of 43 lots have a catalogue match · 38
+ *  selected placements · 5 provisional pads" (owner, 12-10: "it feels very clunky"). */
 export function matchPlacementSummary(counts: SchemePlanCounts): string {
-  return (
-    `${counts.catalogueMatches} of ${counts.lots} lot${counts.lots === 1 ? '' : 's'} ` +
-    `ha${counts.catalogueMatches === 1 ? 's' : 've'} a catalogue match · ` +
-    `${counts.selectedPlacements} selected placement${counts.selectedPlacements === 1 ? '' : 's'}` +
-    (counts.provisionalPads
-      ? ` · ${counts.provisionalPads} provisional pad${counts.provisionalPads === 1 ? '' : 's'}`
-      : '')
-  );
+  return homeStateSummary(counts.rows.map(r => r.state));
 }
 
 export function detachedLotKeys(elements: Element[]): string[] {

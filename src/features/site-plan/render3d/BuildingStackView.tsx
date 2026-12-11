@@ -221,7 +221,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const selectedStall=stalls.find(s=>s.id===stall);
   const parkingCountLine=parkingLevel&&!facility?.schematic ? [
     parkingLevel.slab&&(stalls.length>0||parkingLevel.candidateStalls!=null)?`${stalls.length} stalls drawn`:'Stall geometry not modeled',
-    parkingLevel.candidateStalls!=null?` / ${parkingLevel.candidateStalls} reported for this level`:'',
+    parkingLevel.candidateStalls!=null?` (the engine planned ${parkingLevel.candidateStalls} on this level)`:'',
     ' · Concept layout',
   ] as const : null;
   const xy=(p:{x:number;y:number})=>scene.frame.toFeet([p.x,p.y]);
@@ -513,7 +513,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
             </div>)}
           </div>
           <details className="bs-facts"><summary>Scheme evidence</summary>
-            <dl><dt>Surface stalls · plan</dt><dd>{count(supply.drawnSurface)}</dd><dt>Structured · engine</dt><dd>{count(supply.structuredAuthoritative)}</dd><dt>Parking required</dt><dd>{count(supply.codeRequired)}</dd>
+            <dl><dt>Surface stalls · plan</dt><dd>{count(supply.drawnSurface)}</dd>{(supply.structuredAuthoritative!=null||!garages.length)&&<><dt>Structured · engine</dt><dd>{count(supply.structuredAuthoritative)}</dd></>}<dt>Parking required</dt><dd>{count(supply.codeRequired)}</dd>
               {reviewModel&&<><dt>Mapped frontage</dt><dd>{reviewModel.frontageSource==='mapped'?'Mapped':'Unavailable'}</dd></>}
               {facility&&!facility.schematic&&facility.counts.candidate!=null&&<><dt>Garage · reported</dt><dd>{count(facility.counts.candidate)}</dd><dt>Garage · drawn</dt><dd>{count(facility.counts.placed)}</dd></>}
             </dl>

@@ -1,0 +1,227 @@
+// The single ground mesh (render3d/groundMesh.ts) built from a captured plan and measured against the grading plan
+// itself, before anything in the scene uses it. Kept as .txt so lint and the test suite leave it alone; run_mesh.sh
+// copies it into the repository to run it.
+//   PLAN       which capture (plans/<PLAN>.json)
+//   GRADE_DIR  where plans/ is; GRADE_OUT where runs/<TAG>/mesh_<PLAN>.json is written
+import { it } from 'vitest';
+import fs from 'fs';
+import { buildMassingData } from '../../ui/massingData';
+import { gradeMassingSite, COURT_PAVEMENT } from '../../render3d/terrain';
+import { buildGroundMesh, type GroundRegion, type GroundLine, type GroundMesh, type GroundOptions } from '../../render3d/groundMesh';
+import { openTopEdges } from '../../render3d/groundMeshEdges';
+
+const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
+const OUT_DIR = process.env.GRADE_OUT ?? DIR;
+const TAG = process.env.TAG ?? 'mesh';
+const plan = process.env.PLAN ?? 'sf550510';
+const IN = 39.3700787;
+const q = (arr: number[], p: number) => { if (!arr.length) return NaN; const s = Float64Array.from(arr).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.round(p * (s.length - 1))))]!; };
+const dist = (a: number[]) => a.length ? ({ n: a.length, med: +q(a, .5).toFixed(2), p90: +q(a, .9).toFixed(2), p99: +q(a, .99).toFixed(2), max: +q(a, 1).toFixed(1), over1in: +(a.filter(v => v > 1).length / a.length * 100).toFixed(1), over6in: +(a.filter(v => v > 6).length / a.length * 100).toFixed(1), over16th: +(a.filter(v => v > 1 / 16).length / a.length * 100).toFixed(1) }) : null;
+const PAVED = new Set(['walk', 'driveway', 'drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'street', 'alley', 'road']);
+const pip = (x: number, y: number, r: number[][]): boolean => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const xi = r[i]![0]!, yi = r[i]![1]!, xj = r[j]![0]!, yj = r[j]![1]!; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+
+/** The drawn tops, indexed on a 6.6 ft grid, read from the mesh's own arrays (not from its heightAt). */
+function drawnTops(mesh: GroundMesh) {
+  const [x0, x1, y0, y1] = mesh.window, cell = 2, gx = Math.ceil((x1 - x0) / cell), gy = Math.ceil((y1 - y0) / cell);
+  const index: Array<number[] | undefined> = new Array(gx * gy);
+  const T: number[] = [], TG: number[] = [];
+  mesh.groups.forEach((g, gi) => {
+    if (g.face) return;
+    for (let t = 0; t < g.index.length; t += 3) {
+      const k = T.length / 9;
+      for (let c = 0; c < 3; c++) { const i = g.index[t + c]!; T.push(g.position[i * 3]!, g.position[i * 3 + 1]!, g.position[i * 3 + 2]!); }
+      TG.push(gi);
+      const xa = T[k * 9]!, ya = T[k * 9 + 1]!, xb = T[k * 9 + 3]!, yb = T[k * 9 + 4]!, xc = T[k * 9 + 6]!, yc = T[k * 9 + 7]!;
+      const i0 = Math.max(0, Math.floor((Math.min(xa, xb, xc) - x0) / cell)), i1 = Math.min(gx - 1, Math.floor((Math.max(xa, xb, xc) - x0) / cell));
+      const j0 = Math.max(0, Math.floor((Math.min(ya, yb, yc) - y0) / cell)), j1 = Math.min(gy - 1, Math.floor((Math.max(ya, yb, yc) - y0) / cell));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) (index[j * gx + i] ??= []).push(k);
+    }
+  });
+  const hit = { group: -1 };
+  const at = (x: number, y: number): number => {
+    const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell);
+    if (i < 0 || j < 0 || i >= gx || j >= gy) return NaN;
+    for (const t of index[j * gx + i] ?? []) {
+      const k = t * 9, ax = T[k]!, ay = T[k + 1]!, bx = T[k + 3]!, by = T[k + 4]!, cx = T[k + 6]!, cy = T[k + 7]!;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d, r = 1 - u - w;
+      if (u < -1e-6 || w < -1e-6 || r < -1e-6) continue;
+      hit.group = TG[t]!;
+      return u * T[k + 2]! + w * T[k + 5]! + r * T[k + 8]!;
+    }
+    return NaN;
+  };
+  let area = 0;
+  for (let k = 0; k < T.length; k += 9) area += Math.abs((T[k + 3]! - T[k]!) * (T[k + 7]! - T[k + 1]!) - (T[k + 6]! - T[k]!) * (T[k + 4]! - T[k + 1]!)) / 2;
+  return { at, hit, area, triangles: T.length / 9 };
+}
+
+it('ground mesh ' + plan, () => {
+  const cap = JSON.parse(fs.readFileSync(`${DIR}/plans/${plan}.json`, 'utf8'));
+  const data = buildMassingData(cap.elements, cap.opts);
+  const t0 = performance.now();
+  const grade = gradeMassingSite(data)!;
+  const gradeMs = performance.now() - t0;
+  const G = (x: number, y: number) => grade.terrain.heightAt(x, y);
+  // one cold plan reading, away from every point the grading has already read
+  const te = performance.now(); let acc = 0;
+  for (let k = 0; k < 4000; k++) acc += G((k % 63) * 1.37 + 0.123 + k * 0.0007, Math.floor(k / 63) * 1.41 + 0.217);
+  const usPerRead = (performance.now() - te) / 4000 * 1000; void acc;
+
+  // ---- regions, as the scene will give them in step 4: lawns, lots, paving, graded walks, and the pads on the rings
+  // the plan levelled them on, earlier buildings over later ones as the plan holds them
+  const GRASS = [96, 132, 72, 255], ASPHALT = [70, 70, 72, 255], CONCRETE = [190, 188, 180, 255], PLAIN = [200, 200, 200, 255];
+  const build = (shortcuts: boolean): GroundRegion[] => {
+    const regions: GroundRegion[] = [];
+    let cls = 1;
+    for (const l of data.lawn) regions.push({ owner: 'site', slot: 'grass|flat', color: GRASS, heightClass: 0, priority: 10, rings: l.polygon });
+    data.lots.forEach((lot, i) => regions.push({ owner: `lot:${i + 1}`, slot: 'grass|flat', color: GRASS, heightClass: 0, priority: 20, rings: [lot] }));
+    const court = !!grade.pavementHeightAt && data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay'));
+    const PR: Record<string, number> = { greenspace: 25, pond: 26, walk: 40, driveway: 50, drive: 60, 'parking-aisle': 60, circulation: 60, parking: 60, 'parking-bay': 60, street: 70 };
+    for (const p of data.polygons) {
+      if (p.building) continue;
+      const pr = PR[p.kind ?? ''];
+      if (pr == null) { if (p.hazard || p.stormwaterRole) regions.push({ owner: `open:${p.id}`, slot: 'grass|flat', color: GRASS, heightClass: 0, priority: 24, rings: p.polygon }); continue; }
+      const onCourt = court && COURT_PAVEMENT.has(p.kind ?? '') && !p.ramp && !p.mappedAlley;
+      const green = p.kind === 'greenspace';
+      regions.push({ owner: `${p.kind === 'driveway' ? 'driveway' : green ? 'greenspace' : onCourt ? 'court-pavement' : 'pavement'}:${p.id}`, slot: green ? 'grass|flat' : p.kind === 'driveway' || p.kind === 'walk' ? 'concrete|flat' : 'asphalt|flat',
+        color: green ? GRASS : p.kind === 'driveway' || p.kind === 'walk' ? CONCRETE : ASPHALT, heightClass: green ? 0 : onCourt ? 900000 : cls++, priority: pr, rings: p.polygon, paved: !green,
+        ...(shortcuts && onCourt ? { exact: (x: number, y: number) => grade.pavementHeightAt!(x, y) } : {}) });
+    }
+    for (const w of grade.finishedWalks ?? []) {
+      const ring = [...w.sections.map(s => [s[0][0], s[0][1]]), ...w.sections.map(s => [s[1][0], s[1][1]]).reverse()];
+      regions.push({ owner: `graded-walk:${w.id}`, slot: 'concrete|flat', color: CONCRETE, heightClass: cls++, priority: 80, rings: [ring], paved: true, ...(shortcuts ? { exact: (x: number, y: number) => w.heightAt(x, y) } : {}) });
+    }
+    const pads = [...(grade.padRings ?? [])];
+    pads.forEach(([id, ring], i) => {
+      const level = grade.pads.get(id);
+      regions.push({ owner: `building:${id}`, slot: 'plain|flat', color: PLAIN, heightClass: cls++, priority: 90 + (pads.length - i) / (pads.length + 1), rings: [ring],
+        // level, or one plane where paving or a walk lies over the ring: its cells are not tested against the plan
+        flat: true, face: { owner: `plinth:${id}`, slot: 'concrete|flat', color: CONCRETE }, ...(shortcuts && level != null ? { exact: () => level } : {}) });
+    });
+    return regions;
+  };
+  let [X0, X1, Y0, Y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of [...data.polygons, ...data.lawn]) for (const r of p.polygon) for (const v of r) { X0 = Math.min(X0, v[0]!); X1 = Math.max(X1, v[0]!); Y0 = Math.min(Y0, v[1]!); Y1 = Math.max(Y1, v[1]!); }
+  X0 -= 20; X1 += 20; Y0 -= 20; Y1 += 20;
+  const parcel = data.lawn[0]?.polygon[0] ?? [];
+  const inP = (x: number, y: number) => pip(x, y, parcel);
+  // the whole ground: the site, the neighbours' parcels as lawn, and open ground to about 490 ft past the site
+  const far: [number, number, number, number] = [X0 - 130, X1 + 130, Y0 - 130, Y1 + 130];
+  const ctx = data.contextPolygons.filter(c => c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3);
+  const neighbours: GroundRegion[] = ctx.map((c, i) => ({ owner: `context-parcels:${i}`, slot: 'grass|flat', color: GRASS, heightClass: 0, priority: 5, rings: [c.polygon[0]!.map(p => [p[0] ?? 0, p[1] ?? 0])] }));
+  const wallLines: GroundLine[] = (grade.walls ?? []).map((w, i) => ({ kind: 'wall' as const, path: w.path.map(p => [p[0], p[1]]), owner: `retaining:${i}`, slot: 'concrete|flat', color: CONCRETE }));
+  const wallSegs = (grade.walls ?? []).flatMap(w => w.path.slice(1).map((b, i) => [w.path[i]![0], w.path[i]![1], b[0], b[1]] as const));
+  const nearWall = (x: number, y: number) => wallSegs.some(s => { if (Math.min(s[0], s[2]) - 1.5 > x || Math.max(s[0], s[2]) + 1.5 < x || Math.min(s[1], s[3]) - 1.5 > y || Math.max(s[1], s[3]) + 1.5 < y) return false; const dx = s[2] - s[0], dy = s[3] - s[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / l2)); return Math.hypot(x - s[0] - dx * t, y - s[1] - dy * t) < 1.5; });
+
+  // where a pad's level is not what the plan holds inside the pad's own ring, and what lies there instead
+  const padOff: Record<string, number> = { points: 0, off: 0, 'under an earlier pad': 0, 'under a graded walk': 0, 'under paving': 0, 'other': 0 };
+  let padWorst = 0;
+  {
+    const pads = [...(grade.padRings ?? [])];
+    const pavedRings = data.polygons.filter(p => !p.building && (PAVED.has(p.kind ?? ''))).map(p => p.polygon[0] ?? []);
+    pads.forEach(([id, ring], i) => {
+      const level = grade.pads.get(id); if (level == null) return;
+      const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      for (let y = Math.min(...ys) + 0.31; y < Math.max(...ys); y += 0.73) for (let x = Math.min(...xs) + 0.27; x < Math.max(...xs); x += 0.73) {
+        if (!pip(x, y, ring)) continue;
+        padOff.points!++;
+        const off = Math.abs(G(x, y) - level) * IN;
+        if (off <= 1 / 16) continue;
+        padOff.off!++; padWorst = Math.max(padWorst, off);
+        const why = pads.slice(0, i).some(([, r]) => pip(x, y, r)) ? 'under an earlier pad' : (grade.finishedWalks ?? []).some(w => w.heightAt(x, y) != null) ? 'under a graded walk' : pavedRings.some(r => pip(x, y, r)) ? 'under paving' : 'other';
+        padOff[why]!++;
+      }
+    });
+  }
+  const base: GroundOptions = { breakCells: 2, tolM: 0.0127, fine: inP, minOutCells: 8, tolOutM: 0.15 };
+  const out: any = { plan, gradeMs: Math.round(gradeMs), usPerColdRead: +usPerRead.toFixed(1), contextParcels: ctx.length, walls: grade.walls?.length ?? 0, pads: grade.padRings?.size ?? 0, padLevelAgainstPlan: { ...padOff, worstIn: +padWorst.toFixed(1) }, runs: [] };
+  const runs: Array<{ name: string; shortcuts: boolean; lines: GroundLine[]; opts: GroundOptions }> = [
+    { name: 'whole ground, every height read from the plan', shortcuts: false, lines: [], opts: base },
+    { name: 'whole ground, shortcuts checked against the plan', shortcuts: true, lines: [], opts: { ...base, checkShortcuts: true } },
+    { name: 'whole ground, shortcuts trusted', shortcuts: true, lines: [], opts: base },
+    { name: 'whole ground, every height read, walls as lines', shortcuts: false, lines: wallLines, opts: base },
+  ];
+  for (const run of runs) {
+    const regions = [...build(run.shortcuts), ...neighbours];
+    const mesh = buildGroundMesh(G, regions, run.lines, far, run.opts);
+    const firstMs = mesh.stats.ms.total!;
+    let bestMs = firstMs;
+    for (let k = 0; k < 2; k++) bestMs = Math.min(bestMs, buildGroundMesh(G, regions, run.lines, far, run.opts).stats.ms.total!);
+    const tops = drawnTops(mesh);
+    // every top edge in 3D against the tops and faces round it (render3d/groundMeshEdges): a slit the count of open
+    // edges cannot see. And every face against the plan's own step at the same place, read 3/4 in to each side.
+    const edges3d = openTopEdges(mesh);
+    const faceOff: number[] = [];
+    for (const g of mesh.groups) if (g.face) for (let t = 0; t < g.index.length; t += 3) {
+      const P = [0, 1, 2].map(c => { const i = g.index[t + c]!; return [g.position[i * 3]!, g.position[i * 3 + 1]!] as const; });
+      const A = P[0]!, B = Math.hypot(A[0] - P[1]![0], A[1] - P[1]![1]) < 1e-6 ? P[2]! : P[1]!;
+      const len = Math.hypot(A[0] - B[0], A[1] - B[1]);
+      if (len < 0.05) continue;
+      const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, nx = -(B[1] - A[1]) / len, ny = (B[0] - A[0]) / len;
+      const drawn = Math.abs(mesh.heightAt(mx + nx * 0.002, my + ny * 0.002) - mesh.heightAt(mx - nx * 0.002, my - ny * 0.002));
+      faceOff.push(Math.abs(drawn - Math.abs(G(mx + nx * 0.02, my + ny * 0.02) - G(mx - nx * 0.02, my - ny * 0.02))) * IN);
+    }
+    const all: number[] = [], wall: number[] = [], stood: number[] = [];
+    const byClass = new Map<string, number[]>();
+    let holes = 0, n = 0, inParcelTris = 0;
+    for (let y = Y0 + 20.11; y < Y1 - 20; y += 0.73) for (let x = X0 + 20.07; x < X1 - 20; x += 0.73) {
+      if (!inP(x, y)) continue;
+      n++;
+      const z = tops.at(x, y);
+      if (z !== z) { holes++; continue; }
+      const g = G(x, y), e = Math.abs(z - g) * IN;
+      stood.push(Math.abs(mesh.heightAt(x, y) - z) * IN);
+      if (nearWall(x, y)) { wall.push(e); continue; }
+      all.push(e);
+      const c = mesh.groups[tops.hit.group]!.owner.split(':')[0]!;
+      let l = byClass.get(c); if (!l) byClass.set(c, l = []); l.push(e);
+    }
+    for (const g of mesh.groups) if (!g.face) for (let t = 0; t < g.index.length; t += 3) {
+      const a = g.index[t]!, b = g.index[t + 1]!, c = g.index[t + 2]!;
+      if (inP((g.position[a * 3]! + g.position[b * 3]! + g.position[c * 3]!) / 3, (g.position[a * 3 + 1]! + g.position[b * 3 + 1]! + g.position[c * 3 + 1]!) / 3)) inParcelTris++;
+    }
+    // faces by how high they are: a face under 1 in is as likely the plan read at two places on a slope as a step
+    const faceBy = { under1in: 0, to6in: 0, over6in: 0 };
+    for (const g of mesh.groups) if (g.face) for (let t = 0; t < g.index.length; t += 3) {
+      const z = [g.position[g.index[t]! * 3 + 2]!, g.position[g.index[t + 1]! * 3 + 2]!, g.position[g.index[t + 2]! * 3 + 2]!];
+      const h = (Math.max(...z) - Math.min(...z)) * IN;
+      if (h < 1) faceBy.under1in++; else if (h <= 6) faceBy.to6in++; else faceBy.over6in++;
+    }
+    const W = mesh.window, windowM2 = (W[1] - W[0]) * (W[3] - W[2]);
+    const steps = mesh.stats.steps;
+    const roll = new Map<string, { lengthFt: number; maxIn: number }>();
+    for (const s of steps) { const k = s.between.map(o => o.split(':')[0]).sort().join(' / '); const r = roll.get(k) ?? { lengthFt: 0, maxIn: 0 }; r.lengthFt += s.lengthFt; r.maxIn = Math.max(r.maxIn, s.maxIn); roll.set(k, r); }
+    out.runs.push({
+      name: run.name, regions: regions.length, lines: run.lines.length,
+      triangles: mesh.stats.triangles, faceTriangles: mesh.stats.faceTriangles, faceBy, inParcelTriangles: inParcelTris, cells: mesh.stats.cells, cellsAtFloor: mesh.stats.cellsAtFloor, cutCells: mesh.stats.cutCells, pieces: mesh.stats.pieces,
+      planReads: mesh.stats.planReads, firstMs: Math.round(firstMs), bestMs: Math.round(bestMs), ms: Object.fromEntries(Object.entries(mesh.stats.ms).map(([k, v]) => [k, Math.round(v)])),
+      openEdges: mesh.stats.openEdges, sewn: mesh.stats.sewn, unexplainedSteps: mesh.stats.unexplainedSteps,
+      edges3d: { ...edges3d, examples: edges3d.examples.slice(0, 4) }, faceStepAgainstPlanIn: dist(faceOff),
+      shortcuts: { checks: mesh.stats.shortcutChecks, misses: mesh.stats.shortcutMisses, worstIn: mesh.stats.shortcutWorstIn, by: mesh.stats.shortcutMissesBy },
+      drawnM2: +tops.area.toFixed(3), windowM2, samples: n, holes,
+      meshVsPlanIn: dist(all), byClass: Object.fromEntries([...byClass].map(([c, l]) => [c, dist(l)])),
+      nearWallShare: +(wall.length / Math.max(1, all.length + wall.length) * 100).toFixed(1), meshVsPlanNearWallIn: dist(wall),
+      heightAtVsDrawnIn: { max: +q(stood, 1).toFixed(3) },
+      steps: { pairs: steps.length, lengthFt: Math.round(steps.reduce((a, s) => a + s.lengthFt, 0)), under1in: steps.filter(s => s.maxIn < 1).length,
+        byKind: [...roll].sort((a, b) => b[1].lengthFt - a[1].lengthFt).slice(0, 14).map(([k, v]) => ({ between: k, lengthFt: Math.round(v.lengthFt), maxIn: v.maxIn })) },
+    });
+  }
+  fs.mkdirSync(`${OUT_DIR}/runs/${TAG}`, { recursive: true });
+  fs.writeFileSync(`${OUT_DIR}/runs/${TAG}/mesh_${plan}.json`, JSON.stringify(out, null, 1));
+  const lines = [`${plan}: grading ${out.gradeMs} ms, one cold plan reading ${out.usPerColdRead} microseconds, ${out.pads} pads, ${out.walls} wall pieces, ${out.contextParcels} neighbours' parcels`];
+  lines.push(`  pad level against the plan inside each pad's ring: ${padOff.off} of ${padOff.points} points more than 1/16 in off, worst ${padWorst.toFixed(1)} in (${['under an earlier pad', 'under a graded walk', 'under paving', 'other'].map(k => `${padOff[k]} ${k}`).join(', ')})`);
+  for (const r of out.runs) {
+    const m = r.meshVsPlanIn;
+    lines.push(`  ${r.name}`);
+    lines.push(`    ${r.triangles} triangles (${r.inParcelTriangles} on the parcel, ${r.faceTriangles} in faces: ${r.faceBy.under1in} under 1 in high, ${r.faceBy.to6in} from 1 to 6 in, ${r.faceBy.over6in} over 6 in), ${r.cells} cells, ${r.planReads} plan readings, ${r.firstMs} ms first build, ${r.bestMs} ms best of three ${JSON.stringify(r.ms)}`);
+    lines.push(`    against the plan on the parcel: median ${m?.med} in, p90 ${m?.p90} in, p99 ${m?.p99} in, worst ${m?.max} in, ${m?.over1in}% over 1 in, ${m?.over6in}% over 6 in (${r.samples} points, ${r.holes} holes); heightAt against the drawn top: worst ${r.heightAtVsDrawnIn.max} in`);
+    lines.push(`    drawn ${r.drawnM2} of ${r.windowM2} m2; open edges ${r.openEdges} (${r.sewn} hairline gaps sewn); steps on no line ${r.unexplainedSteps}; shortcuts checked ${r.shortcuts.checks}, off by more than 1/16 in ${r.shortcuts.misses} ${JSON.stringify(r.shortcuts.by)}, worst ${r.shortcuts.worstIn} in`);
+    lines.push(`    every top edge in 3D: ${r.edges3d.edges} edges, ${r.edges3d.noTwin} with no top or face on the same two points, ${r.edges3d.open} open (${r.edges3d.openFt} ft, worst ${r.edges3d.worstIn} in); faces against the plan's own step there: median ${r.faceStepAgainstPlanIn?.med} in, p90 ${r.faceStepAgainstPlanIn?.p90} in, worst ${r.faceStepAgainstPlanIn?.max} in`);
+    lines.push(`    by finish: ${Object.entries(r.byClass).map(([c, d]: [string, any]) => `${c} p90 ${d.p90} p99 ${d.p99} worst ${d.max} in, ${d.over16th}% over 1/16 in`).join('; ')}`);
+    if (r.meshVsPlanNearWallIn) lines.push(`    within 5 ft of a wall (${r.nearWallShare}% of the parcel): p90 ${r.meshVsPlanNearWallIn.p90} in, worst ${r.meshVsPlanNearWallIn.max} in`);
+    lines.push(`    steps drawn: ${r.steps.lengthFt} ft in ${r.steps.pairs} pairs of finishes (${r.steps.under1in} pairs under 1 in): ${r.steps.byKind.map((s: any) => `${s.between} ${s.lengthFt} ft up to ${s.maxIn} in`).join('; ')}`);
+  }
+  fs.writeFileSync(`${OUT_DIR}/runs/${TAG}/mesh_${plan}.txt`, lines.join('\n') + '\n');
+  console.log(lines.join('\n'));
+}, 600000);

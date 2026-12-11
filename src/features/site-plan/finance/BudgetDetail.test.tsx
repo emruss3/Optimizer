@@ -49,4 +49,29 @@ describe('development budget line items (owner, 12-02: dig into soft and hard co
     expect(within(screen.getByTestId('fin5-bd-soft')).getByText('Chosen')).toBeTruthy();
     expect(screen.getByTestId('fin5-bd-total').textContent).toContain('$2,480,000');
   });
+
+  // site audit 12-10, NUM-7: "Site work, 8 lines, $8,351,598" inside the vertical split, and the same kinds of work
+  // again under Separate site construction
+  it('lists no site work inside the vertical split when site work is priced from the plan; the totals do not move', () => {
+    const props = { hardTotal: 2_000_000, softTotal: 300_000, contingency: 100_000, devFee: 80_000, gsf: 10_000, units: 20, edits: {}, onEdit: vi.fn(), initial: TPL };
+    const { unmount } = render(<BudgetDetail {...props} />);
+    expect(within(screen.getByTestId('fin5-bd-site')).getByText('$200,000')).toBeTruthy();
+    const totalBefore = screen.getByTestId('fin5-bd-total').textContent;
+    unmount();
+    const priced = render(<BudgetDetail {...props} sitePriced />);
+    expect(screen.queryByTestId('fin5-bd-site')).toBeNull();
+    expect(screen.queryByText('Earthwork')).toBeNull();
+    // the same $2,000,000 over framing 0.6, plumbing 0.2 and the contractor's fee 0.1
+    const usd = (testid: string) => Number(/\$([\d,]+)/.exec(screen.getByTestId(testid).textContent ?? '')![1]!.replace(/,/g, ''));
+    expect(usd('fin5-bd-building') + usd('fin5-bd-gc')).toBeGreaterThanOrEqual(1_999_999);
+    expect(usd('fin5-bd-building') + usd('fin5-bd-gc')).toBeLessThanOrEqual(2_000_001);
+    expect(screen.getByTestId('fin5-bd-total').textContent).toBe(totalBefore);
+    fireEvent.click(screen.getByTestId('fin5-bd-building-toggle'));
+    expect((screen.getByLabelText('Plumbing') as HTMLInputElement).value).toBe('444,444');
+    // an edit made to a site work line before this change no longer holds money out of the building trades
+    priced.rerender(<BudgetDetail {...props} sitePriced edits={{ [hIds[0]!]: 900_000 }} />);
+    expect(screen.queryByTestId('fin5-bd-site')).toBeNull();
+    expect(Math.abs(usd('fin5-bd-building') + usd('fin5-bd-gc') - 2_000_000)).toBeLessThanOrEqual(1);
+    expect((screen.getByLabelText('Plumbing') as HTMLInputElement).value).toBe('444,444');
+  });
 });

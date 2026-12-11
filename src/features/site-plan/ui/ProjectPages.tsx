@@ -17,6 +17,8 @@ import { WorkbookFailureNotice } from '../finance/WorkbookFailureNotice';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
+import { returnsLandBasis } from '../finance/supportedLand';
+import { BY_RIGHT_LABEL, FILL_SCENARIO_LABEL, FILL_SCENARIO_TITLE, type CountLimitAction, type CountLimitLine } from '../api/countLimits';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
 import {
   OM_AUDIENCES,
@@ -130,6 +132,8 @@ export const ProjectContextRow: React.FC<{
   address: string;
   zoning: string | null;
   acres: number | null;
+  /** which acreage that is: 'mapped' (the parcel polygon) or 'deeded' (the assessor's record) */
+  acresBasis?: string | null;
   optionLabel: string;
   options: ProjectOption[];
   activeOptionId: string | null;
@@ -143,14 +147,19 @@ export const ProjectContextRow: React.FC<{
   /** drawn: the plan on the sheet was compiled under the district; pending: it is being redrawn; lotsOnly: the district
    *  allows only lots, which the lot engine still draws under the current zoning */
   rezone?: { district: string; maxHomes: number; summary: string; status?: 'drawn' | 'pending' | 'lotsOnly' } | null;
-}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, pendingOptionId, onOption, revision, facts = [], rezone = null }) => {
+  /** runs the action the count's limit line offers: the fill scenario (an override), or back to by right */
+  onLimitAction?: ((action: CountLimitAction) => void) | undefined;
+  /** a plan run is out: the action waits */
+  limitBusy?: boolean;
+}> = ({ address, zoning, acres, acresBasis, optionLabel, options, activeOptionId, pendingOptionId, onOption, revision, facts = [], rezone = null, onLimitAction, limitBusy = false }) => {
   const listedActive = options.some(o => o.id === activeOptionId) ? activeOptionId : null;
   const choosable = !!onOption && (options.length > 1 || (options.length === 1 && !listedActive));
+  const limit = facts.find(f => f.limit)?.limit ?? null;
   return (
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
-      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres · planner basis` : null].filter(Boolean).join(' · ')}</span>
+      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres · ${acresBasis ?? 'planner basis'}` : null].filter(Boolean).join(' · ')}</span>
       {rezone && (
         <span className="rounded-md border border-violet-300 bg-violet-50 px-2 py-0.5 text-[13px] font-semibold text-violet-900" title={rezone.summary} data-testid="project-rezone">
           Rezoning scenario · {rezone.district}: up to {Math.round(rezone.maxHomes).toLocaleString('en-US')} homes
@@ -190,6 +199,19 @@ export const ProjectContextRow: React.FC<{
           </span>
         )}
       </div>
+      {limit && (
+        // its own row under the count, on every tab: the reason is read without hovering or scrolling (audit 12-10, 13a)
+        <p className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-gray-800" data-testid="project-count-limit" data-binding={limit.binding}>
+          <span>{limit.text}</span>
+          {limit.action && onLimitAction && (
+            <button type="button" disabled={limitBusy} onClick={() => onLimitAction(limit.action!)} data-testid="project-count-limit-action" data-action={limit.action}
+              title={limit.action === 'fill-scenario' ? FILL_SCENARIO_TITLE : 'Draw the by-right plan again'}
+              className={`rounded-md border px-2.5 py-0.5 text-[13px] font-medium disabled:opacity-60 ${limit.action === 'fill-scenario' ? 'border-amber-500 bg-white text-amber-800 hover:bg-amber-50' : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-50'}`}>
+              {limit.action === 'fill-scenario' ? FILL_SCENARIO_LABEL : BY_RIGHT_LABEL}
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 };
@@ -272,6 +294,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
     return (
       <>
         <span className="mb-1 inline-block rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-[13px] font-semibold text-emerald-800" data-testid="overview-fin-source">Detailed model · {detailed.caseName} · the same figures as Financials</span>
+        {returnsLandBasis(detailed.land) && <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(detailed.land)}</span>}
         <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
         <ul className="divide-y divide-gray-100">
           {headlineRows(detailed).map(r => (
@@ -301,6 +324,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
   return (
     <>
       <span className="mb-1 inline-block rounded-md border border-amber-200 bg-amber-50 px-3 py-1 text-[13px] font-semibold text-amber-900" data-testid="overview-fin-source">{detailedPending ? 'Preliminary estimate · the detailed model is running' : 'Preliminary estimate (annual screen)'}</span>
+      {returnsLandBasis(impact.result.uses?.land) && <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(impact.result.uses?.land)}</span>}
       <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[14px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
       <ul className="divide-y divide-gray-100">
         {rows.map(r => (
@@ -321,7 +345,11 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
 export const OVERVIEW_PLAN_ASPECT = 1.6;
 
 /** One figure of the plan against its limit; max null when the zoning sets none (the detail says so). */
-export interface OverviewFact { label: string; value: string; max: string | null; maxLabel?: string; pct: number | null; detail: string | null }
+export interface OverviewFact {
+  label: string; value: string; max: string | null; maxLabel?: string; pct: number | null; detail: string | null;
+  /** the home count only: what limits it and what that costs, said under the count on the project header (owner, 12-10) */
+  limit?: CountLimitLine | null;
+}
 
 /** The four figures across the top of the Site Planner card (owner, 12-01), each against its limit: one slim strip,
  *  the reason for each limit on hover. */
@@ -733,6 +761,7 @@ export const FinancialsPage: React.FC<{
         <>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
             <Card title="Scenario comparison" testid="financials-scenario-table">
+              {returnsLandBasis(f.uses?.land) && <p className="mb-2 text-[14px] font-semibold text-gray-900" data-testid="financials-page-land-basis">Returns {returnsLandBasis(f.uses?.land)}</p>}
               <T head={['Metric', base ? `${cap(base.case)} case` : 'Base case', ...others.map(s => `${cap(s.case)} case`)]}
                 rows={[
                   ['Total development cost', money(f.uses?.total_uses), ...others.map(() => '—')],
