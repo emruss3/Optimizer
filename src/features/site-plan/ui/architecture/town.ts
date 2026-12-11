@@ -5,10 +5,13 @@
 import type { SceneHeight } from '../../scene/heights';
 import { BLACK, Frame, Kit, as, frontOf, mat, pick, tone, wallsOf, type Mat, type V2, type Wall, type WindowSpec } from './kit';
 import { CEDAR, MEMBRANE, housePalette, type ArchStyle, type HousePalette } from './styles';
-import { FLAT_ROOF, PORCH, WALK, levelsM, reachOf, spec, wallWindows } from './house';
+import { FLAT_ROOF, PORCH, WALK, levelsM, spec, wallWindows } from './house';
+import { clearReachOf } from './townCourtWalk';
 
 const SLAB = 0.25;
 const BRICKS: Mat[] = [mat(150, 86, 68, 'brick'), mat(124, 84, 70, 'brick'), mat(172, 110, 86, 'brick'), mat(190, 174, 154, 'brick'), mat(106, 80, 72, 'brick')];
+/** Garage apron finish: alley / driveway asphalt, not sidewalk concrete (3D-5). */
+export const DRIVE_APRON = mat(72, 74, 78, 'asphalt');
 
 interface Row {
   k: Kit;
@@ -43,22 +46,11 @@ function entry(r: Row, o: { leaf: Mat; frame: Mat; win: WindowSpec; sidelight?: 
   if (W >= 5) k.windows(f.w, (doorS + 1.0 + W - 0.55) / 2, W >= 5.6 ? 2 : 1, 0.85, SLAB + 0.8, SLAB + 2.15, o.win, d);
   k.box(f.w, doorS - 0.8, doorS + 0.8, 0, 1.0, 0, SLAB, PORCH);
   k.box(f.w, doorS - 0.8, doorS + 0.8, 1.0, 1.32, 0, SLAB * 0.5, PORCH);
-  // the walk runs from the stoop all the way to the pavement ahead, up to about 100 ft: a short stub and a path along the
-  // row stopped in the lawn short of the street's sidewalk (owner, 12-09, 451 Ponder Pl: "the steps from the house to the
-  // sidewalk don't touch")
+  // The walk runs from the stoop to the pavement ahead (drive, sidewalk or court walk) up to about 100 ft.
+  // A court walk in the plan's walks is the target for a green or mews front (GRD-6): do not lay a floating
+  // stub and a per-home path that stops in the lawn when that court walk is already there.
   if (toPavement != null && toPavement > 1.55 && toPavement <= TOWN_WALK_MAX_M) {
     k.approach(f.w, doorS, 1.32, toPavement, 1.14, SLAB * 0.5, 'walk', WALK, 0.31);
-  }
-  else if (toPavement == null || toPavement > TOWN_WALK_MAX_M) {
-    // No pavement lies ahead of the door: the home fronts a green or a mews. A walk runs out from the
-    // stoop to a path along the front of the row. Each home lays its own stretch of that path, so a
-    // row's stretches join, and an end home carries it on past its open side toward the lane there.
-    const out = 3.3, wide = 1.3;
-    k.approach(f.w, doorS, 1.32, out + 0.05, 1.14, SLAB * 0.5, 'walk', WALK, 0.22);
-    // past an open side the path runs on only as far as the lane there, and not at all where none is near:
-    // a path that stops in a lawn is worse than one that stops at the last door
-    const side = (s0: number): number => { const d = r.sideReach(s0); return d != null && d <= 7 ? d + 0.3 : 0; };
-    k.box(f.w, r.party[0] ? -0.05 : -side(-1), r.party[1] ? W + 0.05 : W + side(1), out, out + wide, 0, 0.2, WALK);
   }
   if (W >= 5) k.bed(f.w, doorS + 1.0, W - 0.2, 0.12, 0.95);
   return doorS;
@@ -70,8 +62,9 @@ function rear(r: Row, back: Wall, o: { frame: Mat; trim: Mat; leaf: Mat; lites: 
   if (drive) {
     const gw = W >= 6 ? 4.9 : Math.min(2.75, W - 1.1);
     k.garage(back, W / 2 - gw / 2, W / 2 + gw / 2, 0.04, 2.15, { frame: o.trim, leaf: o.leaf, lites: o.lites });
-    // the apron: a car has to get from the lane to the door
-    if (r.driveGap != null && r.driveGap > 0.25) k.approach(back, W / 2, 0, r.driveGap, gw + 0.4, 0.04, 'apron', WALK, 0.305);
+    // the apron: a car has to get from the lane to the door — asphalt at the door width so a row reads as
+    // separate aprons, not a continuous sidewalk strip in the alley (3D-5)
+    if (r.driveGap != null && r.driveGap > 0.25) k.approach(back, W / 2, 0, r.driveGap, gw, 0.04, 'apron', DRIVE_APRON, 0.305);
   } else {
     k.window(back, W / 2, Math.min(1.8, W - 1.4), SLAB + 0.05, SLAB + 2.15, { frame: o.frame, grid: [2, 1] });
     k.box(back, 0.3, W - 0.3, 0.02, 2.4, 0, 0.2, PORCH);
@@ -250,7 +243,11 @@ function brick(r: Row): void {
  * One home of a row. `attached` says whether a neighbour stands against a wall.
  * False when the footprint is not a rectangle a home can be built on.
  */
-export function rowHome(k: Kit, rings: number[][][], height: SceneHeight, pavement: V2[], style: ArchStyle, attached: (w: Wall) => boolean): boolean {
+export function rowHome(
+  k: Kit, rings: number[][][], height: SceneHeight, pavement: V2[], style: ArchStyle, attached: (w: Wall) => boolean,
+  /** Other homes' footprints: a stoop path may not cross one (GRD-6). */
+  blockers: number[][][] = [],
+): boolean {
   const walls = wallsOf(rings);
   if (rings.length !== 1 || walls.length !== 4) return false;
   const [w0, w1, w2, w3] = walls as [Wall, Wall, Wall, Wall];
@@ -270,7 +267,7 @@ export function rowHome(k: Kit, rings: number[][][], height: SceneHeight, paveme
     drive: near.dist != null && near.dist < 16,
     driveGap: near.dist != null && near.dist < 16 ? near.dist : null,
     party: [attached(faces.left), attached(faces.right)],
-    reach: s => reachOf(front, pavement, s),
+    reach: s => clearReachOf(front, pavement, s, blockers),
     sideReach: side => {
       // along the front wall's own direction, out past the home's corner, at the path's distance from the wall
       let best = Infinity;

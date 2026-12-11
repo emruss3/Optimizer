@@ -4763,8 +4763,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           const revision = scene.identity.planRevision ?? null;
           const toPlan = data.fromLocal;
           const states = new Map(grade?.entries?.map(e => [e.id, e]));
-          setPedestrianPlan(grade && toPlan ? { revision, frontageGaps: grade.frontageWalkGaps ?? 0,
-            walks: (grade.finishedWalks ?? []).map(w => ({ id: w.id, kind: w.kind, rings: finishedWalkRings(w).map(r => r.map(toPlan)) })),
+          const { walkPathRings, COURT_WALK_ID_PREFIX } = await import('./ui/architecture/townCourtWalk');
+          const courtWalks = toPlan ? (data.walks ?? [])
+            .filter(w => String(w.id ?? '').startsWith(COURT_WALK_ID_PREFIX) && w.path.length >= 2)
+            .map(w => ({
+              id: String(w.id),
+              kind: 'public' as const,
+              rings: walkPathRings(w.path.map(p => [p[0] ?? 0, p[1] ?? 0]), w.widthM).map(r => r.map(toPlan)),
+            }))
+            .filter(w => w.rings.some(r => r.length >= 3)) : [];
+          setPedestrianPlan(toPlan ? { revision, frontageGaps: grade?.frontageWalkGaps ?? 0,
+            walks: [
+              ...(grade?.finishedWalks ?? []).map(w => ({ id: w.id, kind: w.kind, rings: finishedWalkRings(w).map(r => r.map(toPlan)) })),
+              ...courtWalks,
+            ],
             entries: (data.entrySite?.entries ?? []).map(({id, door}) => ({
               id, at: toPlan(door.at), connected: states.get(id)?.state === 'connected',
               reason: states.get(id)?.reason ?? 'No modeled route from this threshold.',

@@ -28,6 +28,7 @@ import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from '../scene/outdoorAmen
 import { clearestAzimuth, MAX_WINDOWS, type RenderSlab, type RenderWindow } from './renderModel';
 import { buildArchitecture, DEFAULT_STYLE, type ArchStyle } from './architecture';
 import type { HouseAccess } from './architecture/fittedHouse';
+import { buildTownCourtWalks } from './architecture/townCourtWalk';
 import { houseAccessFromProperties } from '../housing/handoff';
 import { stallStripes } from '../scene/sheetSvg';
 import { seeded } from '../scene/landscape';
@@ -425,15 +426,41 @@ export function buildMassingData(
   // nearest pavement; bays widen on a very large plan so the model stays light.
   const roofLines: Array<{ id: string; path: number[][] }> = [];
   const buildings = drawable.filter(el => el.type === 'building');
-  const pavement: Array<[number, number]> = drawable
+  const vehiclePavement: Array<[number, number]> = drawable
     .filter(el => el.type === 'circulation' || el.type === 'parking-aisle')
     .flatMap(el => densify((el.geometry.coordinates[0] ?? []).map(m)));
+  // Walks and the graded frontage sidewalk are stoop targets too (GRD-6): without them a
+  // townhome door that faces a sidewalk stops short in the lawn, and a mews door has nothing to reach.
+  const modeledWalkTargets: Array<[number, number]> = drawable
+    .filter(el => isModeledWalk(el))
+    .flatMap(el => densify((el.geometry.coordinates[0] ?? []).map(m)));
+  const streetWalkTargets: Array<[number, number]> = [];
+  const streetWalkPaths: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
+  for (const el of drawable) {
+    const kind = isModeledWalk(el) ? null : pavementKind(el);
+    const guideOnly = el.type === 'road' || isMappedAlley(el);
+    if (guideOnly || kind !== 'street' || el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '')) continue;
+    const ringsM = el.geometry.coordinates.map(r => r.map(p => [...m(p)]));
+    const strip = 6 * METERS_PER_FOOT, walk = 5 * METERS_PER_FOOT;
+    for (const [index] of el.geometry.coordinates.entries()) {
+      const path = offsetRingAway(ringsM[index]!, ringsM, strip + walk / 2);
+      streetWalkPaths.push({ id: `${el.id}:${index}`, path, widthM: walk, strip: false });
+      streetWalkTargets.push(...densify(path));
+    }
+  }
   const driveways = drawable.filter(el => pavementKind(el) === 'driveway')
     .map(el => (el.geometry.coordinates[0] ?? []).map(v => m(v) as [number, number]));
   const style = ground?.style ?? DEFAULT_STYLE;
   const roadFrontage = (ground?.contextRoads ?? []).flatMap(road => densify((road.line?.coordinates ?? []).map(m)));
   const frontage = roadFrontage.length ? roadFrontage : (ground?.frontEdges ?? []).flatMap(edge => densify(edge.map(m)));
   const outlines = buildings.map(el => (el.geometry.coordinates[0] ?? []).map(m));
+  const townHomes = buildings
+    .filter(el => buildingUse(el) === 'townhome' && !propertiesOutdoor(el))
+    .map(el => ({ id: el.id, ring: (el.geometry.coordinates[0] ?? []).map(p => m(p) as [number, number]) }))
+    .filter(h => h.ring.length >= 4);
+  const hardForCourt = [...vehiclePavement, ...modeledWalkTargets, ...streetWalkTargets, ...frontage];
+  const court = buildTownCourtWalks(townHomes, hardForCourt, townHomes.map(h => h.ring));
+  const pavement: Array<[number, number]> = [...vehiclePavement, ...modeledWalkTargets, ...streetWalkTargets, ...frontage, ...court.targets];
   const outlinePoints = (el: Element) => densify((el.geometry.coordinates[0] ?? []).map(m));
   const pools = buildings.filter(el => poolById.get(el.id)?.status === 'included').flatMap(outlinePoints);
   const clubhouses = buildings.filter(el => buildingUse(el) === 'amenity' && !propertiesOutdoor(el)).flatMap(outlinePoints);
@@ -816,24 +843,13 @@ export function buildMassingData(
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
   const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, entries: apartmentEntries } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
-  // walks follow the plan's own shapes
-  const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
+  // walks follow the plan's own shapes, plus townhome court walks along door rows (GRD-6)
+  const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [...streetWalkPaths, ...court.walks];
   for (const el of drawable) {
-    const kind = isModeledWalk(el) ? null : pavementKind(el);
-    const guideOnly = el.type === 'road' || isMappedAlley(el);
     const use = el.type === 'building' ? buildingUse(el) : null;
-    const ringsM = el.geometry.coordinates.map(r => r.map(p => [...m(p)]));
     for (const [index, ring] of el.geometry.coordinates.entries()) {
       const path = ring.map(p => [...m(p)]);
       const id = `${el.id}:${index}`;
-      if (!guideOnly && kind === 'street' && el.properties?.privateDrive !== true && !/private drive/i.test(el.name ?? '')) {
-        // the street's polygon is its pavement: the planting strip and walk start at the curb and run away from it
-        // (owner, 12-04: "Why do the streets all look like sidewalks?" — the band was centred on the curb line, so half
-        // of it, 11 ft a side, lay on a 24 ft street)
-        // curb, a 6 ft planting strip (the lawn), then a 5 ft walk
-        const strip = 6 * METERS_PER_FOOT, walk = 5 * METERS_PER_FOOT;
-        walks.push({ id, path: offsetRingAway(ringsM[index]!, ringsM, strip + walk / 2), widthM: walk, strip: false });
-      }
       if ((use === 'apartments' || use === 'amenity' || use === 'other') && !propertiesOutdoor(el)) {
         walks.push({ id, path, widthM: 12 * METERS_PER_FOOT, strip: false });
       }

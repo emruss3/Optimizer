@@ -59,7 +59,7 @@ export function buildArchitecture(
       const [x, y] = on(w, w.len / 2, 0.6);
       return neighbours.some(r => inRing(x, y, r));
     };
-    if (rowHome(kit, rings, height, pavement, style, attached)) return kit.done();
+    if (rowHome(kit, rings, height, pavement, style, attached, neighbours)) return kit.done();
   }
   const plain = new Kit(id, label);
   // houses and row homes keep their own rules: a mews row faces its neighbour across a lane on purpose
