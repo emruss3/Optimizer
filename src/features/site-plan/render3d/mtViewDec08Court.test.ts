@@ -10,6 +10,7 @@ import { ringIn3857 } from '../ui/parcelRing';
 import { buildSiteModel } from './siteScene';
 import { COURT_PAVEMENT, gradeMassingSite, latticeHeight } from './terrain';
 import { gradingReport } from './gradingReport';
+import { PAINT_OVER_GROUND_M } from './groundLayers';
 
 it('seats Mt View’s drawn court on the grading plane rather than pulling it up to neighbouring lattice cells', () => {
   const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon);
@@ -42,33 +43,43 @@ it('seats Mt View’s drawn court on the grading plane rather than pulling it up
   probes.sort((a,b) => b.oldGap - a.oldGap);
   expect(probes[0]!.oldGap).toBeGreaterThan(.30);
   if (process.env.MT_COURT_EVIDENCE) console.info('Mt View grade evidence', { probes: probes.length, oldMaxErrorM: probes[0]!.oldGap, slopePct: grade.grading!.graded_slope_pct });
-  const model = buildSiteModel(data, { keepParts: true, light: true, review: true, noContext: true });
-  try {
-    expect(model.parts.filter(p=>p.owner.includes('illustration:street-connection')).map(p=>p.owner)).toEqual([]);
-    expect(model.parts.some(p=>p.owner.startsWith('court-pavement:'))).toBe(true);
-    const stripeParts = model.parts.filter(p=>p.owner==='stripes');
-    expect(stripeParts.length).toBeGreaterThan(20);
-    for (const {geometry} of stripeParts) {
-      const a = geometry.getAttribute('position');
-      for (let i=0;i<a.count;i++) expect(a.getZ(i) - finished(a.getX(i), a.getY(i))).toBeCloseTo(.008,3);
-    }
-    const direction = new Vector3(0,0,-1), hit = new Vector3();
-    const vs = [new Vector3(), new Vector3(), new Vector3()] as const;
-    for (const {x,y} of [...probes.slice(0,5), ...probes.filter((_,i)=>i%143===0)]) {
-      const ray = new Ray(new Vector3(x,y,1000), direction);
-      const hits = (owners: (s: string) => boolean) => model.parts.filter(p=>owners(p.owner)).flatMap(p=>{
-        const out: number[] = [], a=p.geometry.getAttribute('position');
-        for (let i=0;i+2<a.count;i+=3) {
-          vs.forEach((v,j)=>v.fromBufferAttribute(a,i+j));
-          if (ray.intersectTriangle(...vs,false,hit)) out.push(hit.z);
-        }
-        return out;
-      });
-      const paving = hits(s=>s.startsWith('court-pavement:'));
-      expect(paving.length).toBeGreaterThan(0);
-      for (const z of paving) expect(z).toBeCloseTo(finished(x,y), 3);
-      const ground = hits(s=>s==='ground'||s==='site');
-      expect(ground.every(z => z <= finished(x,y) + .01), JSON.stringify({x,y,ground,paving})).toBe(true);
-    }
-  } finally { model.dispose(); }
+  // on the single ground mesh (this plan's default) and on the ground it had before
+  for (const groundMesh of [undefined, false]) {
+    const model = buildSiteModel(data, { keepParts: true, light: true, review: true, noContext: true, ...(groundMesh === false ? { groundMesh } : {}) });
+    try {
+      expect(!!model.groundMesh).toBe(groundMesh !== false);
+      // the stripes ride the court: 8 mm over it, and on the mesh the paint's own 3/8 in over the drawn ground (a stall's
+      // stripe runs on over the curb's gutter, which on the mesh is the grading plan's own ground at the court's edge)
+      const over = model.groundMesh ? PAINT_OVER_GROUND_M : .008;
+      const under = model.groundMesh ? model.groundMesh.mesh.heightAt : finished;
+      expect(model.parts.filter(p=>p.owner.includes('illustration:street-connection')).map(p=>p.owner)).toEqual([]);
+      expect(model.parts.some(p=>p.owner.startsWith('court-pavement:'))).toBe(true);
+      const stripeParts = model.parts.filter(p=>p.owner==='stripes');
+      expect(stripeParts.length).toBeGreaterThan(20);
+      for (const {geometry} of stripeParts) {
+        const a = geometry.getAttribute('position');
+        for (let i=0;i<a.count;i++) expect(a.getZ(i) - under(a.getX(i), a.getY(i))).toBeCloseTo(over,3);
+      }
+      const direction = new Vector3(0,0,-1), hit = new Vector3();
+      const vs = [new Vector3(), new Vector3(), new Vector3()] as const;
+      for (const {x,y} of [...probes.slice(0,5), ...probes.filter((_,i)=>i%143===0)]) {
+        const ray = new Ray(new Vector3(x,y,1000), direction);
+        const hits = (owners: (s: string) => boolean) => model.parts.filter(p=>owners(p.owner)).flatMap(p=>{
+          const out: number[] = [], a=p.geometry.getAttribute('position');
+          for (let i=0;i+2<a.count;i+=3) {
+            vs.forEach((v,j)=>v.fromBufferAttribute(a,i+j));
+            if (ray.intersectTriangle(...vs,false,hit)) out.push(hit.z);
+          }
+          return out;
+        });
+        // (on the mesh the court is drawn in the finishes the plan gives it there: the court, a stall, a curb's gutter)
+        const meshTops = new Set(model.groundMesh?.mesh.groups.filter(g => !g.face).map(g => g.owner) ?? []);
+        const paving = hits(s=>model.groundMesh ? meshTops.has(s) && s !== 'ground' && s !== 'site' : s.startsWith('court-pavement:'));
+        expect(paving.length).toBeGreaterThan(0);
+        for (const z of paving) expect(z).toBeCloseTo(finished(x,y), 3);
+        const ground = hits(s=>s==='ground'||s==='site');
+        expect(ground.every(z => z <= finished(x,y) + .01), JSON.stringify({x,y,ground,paving})).toBe(true);
+      }
+    } finally { model.dispose(); }
+  }
 });

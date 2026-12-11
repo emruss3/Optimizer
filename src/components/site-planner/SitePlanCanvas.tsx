@@ -888,6 +888,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
         Math.max(1,building ? building.floors.value-building.parkingLevels : Math.floor((element.properties?.floors as number)||1)),
         holes.map(toGround),
         building?.apartmentBrief,
+        building?.buildingCode,
       );
       for(const u of plate.units){
         u.ring=toCanvas(u.ring);

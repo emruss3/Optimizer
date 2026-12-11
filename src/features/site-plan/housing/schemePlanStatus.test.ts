@@ -46,7 +46,9 @@ describe('catalogue match ≠ selected placement', () => {
     expect(s.catalogueMatches).toBe(2);
     expect(s.selectedPlacements).toBe(0);
     expect(s.provisionalPads).toBe(2);
-    expect(matchPlacementSummary(s)).toMatch(/2 of 2 lots have a catalogue match · 0 selected placements/);
+    // an engine match is not a home on the lot: both lots are Empty, in the words every screen uses
+    expect(s.rows.map(r => r.state)).toEqual(['empty', 'empty']);
+    expect(matchPlacementSummary(s)).toBe('2 lots: 2 empty');
   });
 
   it('keys lots by stable lotId, not array index', () => {

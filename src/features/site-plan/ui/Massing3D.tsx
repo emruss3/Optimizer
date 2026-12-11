@@ -123,6 +123,9 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
       }),
     [elements, parcelGeometry, envelope, accessBreak, neighbors, edgeClassifications, scene, archStyle]
   );
+  // The classic/degraded renderer cannot load the authored GLBs. It must not
+  // turn their picking footprints into tall solids when the real view fails.
+  const homeFootprintIds = useMemo(() => new Set(slabs.filter(s => s.homeFootprint).map(s => s.id)), [slabs]);
 
   const [viewState, setViewState] = useState<Record<string, unknown> | null>(null);
   // Both views open at peak sun (owner, 2026-11-30): the summer solstice at solar noon.
@@ -208,19 +211,19 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         data: polygons,
         extruded: true,
         getPolygon: (d: MassingPolygon) => d.polygon,
-        getElevation: (d: MassingPolygon) => d.elevation,
+        getElevation: (d: MassingPolygon) => d.id && homeFootprintIds.has(d.id) ? 0.05 : d.elevation,
         getFillColor: (d: MassingPolygon) => (d.building && d.id === selectedId ? SELECTED_FILL : d.color),
         getLineColor: [30, 41, 59, 255],
         getLineWidth: 0.3,
         lineWidthUnits: 'meters',
         pickable: true,
-        updateTriggers: { getFillColor: [selectedId] },
+        updateTriggers: { getFillColor: [selectedId], getElevation: [homeFootprintIds] },
       }),
       // Spandrel rings at every floor line + parapet: the slab reads as a
       // building. Same arithmetic as the extrusion heights.
       new PathLayer({
         id: 'floor-lines',
-        data: floorLines,
+        data: floorLines.filter(line => !homeFootprintIds.has(line.id)),
         getPath: (d: { path: number[][] }) => d.path,
         getColor: [30, 41, 59, 110],
         getWidth: 0.18,
@@ -252,7 +255,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         pickable: false,
       }),
     ],
-    [polygons, groundPaths, contextPolygons, trees, floorLines, selectedId]
+    [polygons, groundPaths, contextPolygons, trees, floorLines, homeFootprintIds, selectedId]
   );
   // Canopies and shrubs as stacked discs. A canopy of radius R sits on a trunk
   // and swells to R a third of the way up; a shrub is two low discs.
@@ -375,7 +378,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         data: cars,
         extruded: true,
         getPolygon: (d: RenderSlab) => d.polygon as never,
-        getElevation: (d: RenderSlab) => d.elevation,
+        getElevation: (d: RenderSlab) => d.homeFootprint ? 0.05 : d.elevation,
         getFillColor: (d: RenderSlab) => d.color,
         material: { ambient: 0.7, diffuse: 0.45, shininess: 40, specularColor: [90, 90, 90] },
         pickable: false,
@@ -422,7 +425,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
       // story lines: a thin shadow line at each floor, so the stories read
       new PathLayer({
         id: 'floor-lines',
-        data: floorLines,
+        data: floorLines.filter(line => !homeFootprintIds.has(line.id)),
         getPath: (d: { path: number[][] }) => d.path as never,
         getColor: [60, 56, 50, 70],
         getWidth: 0.1,
@@ -433,7 +436,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
       new PathLayer({
         id: 'selection-outline',
         data: roofLines.filter(r => r.id === selectedId),
-        getPath: (d: { path: number[][] }) => d.path as never,
+        getPath: (d: { id: string; path: number[][] }) => (homeFootprintIds.has(d.id) ? d.path.map(p => [p[0], p[1], 0.1]) : d.path) as never,
         getColor: [234, 88, 12, 255],
         getWidth: 0.6,
         widthUnits: 'meters',
@@ -462,7 +465,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         pickable: false,
       }),
     ],
-    [polygons, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, walks, curbs, roads, stripes, cars, planting, selectedId]
+    [polygons, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, walks, curbs, roads, stripes, cars, planting, homeFootprintIds, selectedId]
   );
   const rendered = !!scene;
   // Shadows on the ground, from each building's footprint and height and the

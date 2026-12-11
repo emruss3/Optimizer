@@ -29,3 +29,26 @@ The comparison baseline is the placed revision, not the edited reference photo o
 - Floor, stair, wall, opening and threshold positions have a common datum. Every view uses the same revision.
 - Lot checks exercise front or rear frontage, easements, height, positive fit, and a rejected undersized lot. Each modeled overhead door meets routed paving, including a shared apron where applicable.
 - Capture street and rear live 3D on a compatible test lot. Inspect materials, glazing, porch and roof detail, pad grades and curb/drive joins before publishing stills. Do not score a catalog image as a proxy for the browser.
+
+## Warwick verified placement, revision 8
+
+New Warwick placements use the same pinned model bytes as the verified source
+review. The planner rotates the archive to its frontage datum, retains its
+building and entry steps, and omits the three presentation pavement meshes.
+The lot designer owns the actual driveway, court and walk. Revision 7 and
+older saved placements retain their registered models, plans and quantities.
+
+The release proof uses the same two source floor SVGs, BIM and façade across
+the catalog and placed-model review. The 18-ft inward-opening garage feeds a
+24-ft-deep court with a 14-ft front approach. The pedestrian landing faces the
+court rather than the street. The 80-ft by 145-ft test lot fits with a measured
+street-to-court connection. Short, narrow, disconnected-road and height-limited
+fixtures are refused. This is a geometric fit check, not surveyed grading or a
+vehicle turning-radius certification.
+
+The nominal takeoff is 4,724 enclosed SF, including about 637 garage SF, giving
+4,086.72 conditioned SF. The optional loft and rear porch are outside the
+takeoff. The plan schedule and pricing adapter reconcile at the same revision,
+and a read-only production pricing request returned 4,086.72 SF for one home's
+vertical construction quantity. The published listing SF and revision 7's area
+are not used for new Warwick placements.

@@ -293,12 +293,49 @@ def inventory():
         revision = case['catalog']
         out[key] = {
             'name': case['name'], 'catalogRevision': revision,
+            'catalogAsset': case.get('catalogAsset', 'placement/' + revision + '.glb'),
             'catalogIsSourceOutput': case.get('catalogIsSourceOutput', False),
             'workflow': 'source-first' if 'source' in case else 'catalog-feature-replay',
             'intake': case.get('intake'), 'baseline': case.get('baseline'),
             'stages': case['stages'], 'regressions': case['regressions'],
         }
     return out
+
+
+def run_reviewed_study(home, inputs, out, *, render=False, render_interiors=False,
+                       render_interior_details=False, width=None, samples=None):
+    """Run a source-pinned review outside the owned and placement catalog."""
+    if home not in {'molene','93162el'}:
+        raise ValueError('Unknown reviewed study.')
+    folder=HERE/'plan-photo-source'
+    profile=folder/'fixtures'/f'{home}-reviewed.json'
+    before=json.loads(profile.read_text())['sources']
+    observed=[digest(p) for p in inputs]
+    if sorted(observed)!=sorted(before.values()):
+        raise ValueError('The supplied originals do not match the reviewed source files.')
+    out=out.resolve()
+    code={p.name:digest(p) for p in (*folder.glob('*.py'),profile,HERE/'gladeview-source'/'bim_ifc.py',
+                                     HERE/'gladeview-source'/'verify_ifc.py')}
+    cmd=[sys.executable,str(folder/'intake.py'),'--profile',str(profile),'--inputs',
+         *[str(p.resolve()) for p in inputs],'--out',str(out)]
+    if render:
+        cmd.append('--render')
+    if render_interiors:
+        cmd.append('--render-interiors')
+    if render_interior_details:
+        cmd.append('--render-interior-details')
+    for name,num in (('--width',width),('--samples',samples)):
+        if num is not None:
+            cmd.extend([name,str(num)])
+    subprocess.run(cmd,check=True)
+    audit=json.loads((out/'audit.json').read_text())
+    if audit['status']!='PASS' or not audit.get('interiorChecks'):
+        raise ValueError('Interior exchange checks did not pass.')
+    receipt={'home':home,'workflow':'reviewed-source-study','catalogRelease':False,
+             'sourceSha256':before,'generatorSha256':code,
+             'artifacts':{p.name:digest(p) for p in out.iterdir() if p.suffix!='.log'}}
+    (out/'study-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    return receipt
 
 
 def main():
@@ -316,6 +353,15 @@ def main():
     batch.add_argument('--out', type=Path, required=True)
     batch.add_argument('--width', type=int)
     batch.add_argument('--samples', type=int)
+    study=cmds.add_parser('generate-reviewed-study')
+    study.add_argument('--home',choices=('molene','93162el'),required=True)
+    study.add_argument('--inputs',type=Path,nargs='+',required=True)
+    study.add_argument('--out',type=Path,required=True)
+    study.add_argument('--render',action='store_true')
+    study.add_argument('--render-interiors',action='store_true')
+    study.add_argument('--render-interior-details',action='store_true')
+    study.add_argument('--width',type=int)
+    study.add_argument('--samples',type=int)
     replay = cmds.add_parser('replay-feature')
     replay.add_argument('--home', choices=CASES, required=True)
     replay.add_argument('--out', type=Path, required=True)
@@ -334,6 +380,10 @@ def main():
             result = produce(args.inputs, args.out, args.home, args.width, args.samples)
         elif args.command == 'generate-original-batch':
             result = run_original_batch(args.manifest, args.out, args.width, args.samples)
+        elif args.command == 'generate-reviewed-study':
+            result = run_reviewed_study(args.home,args.inputs,args.out,render=args.render,
+                                        render_interiors=args.render_interiors,render_interior_details=args.render_interior_details,
+                                        width=args.width,samples=args.samples)
         elif args.command == 'replay-feature':
             result = replay_feature(args.home, args.out, args.render)
         elif args.command == 'render-replay':

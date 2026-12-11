@@ -15,6 +15,7 @@
 import { builtFocus } from './builtFocus';
 import type { DrawingScene, ScenePolygons } from './types';
 import { interiorPoint, type Pt } from './frame';
+import { GARAGE_LEVEL_FT, garageLevelsText } from './garageLevels';
 import { computeFloorplate, DEFAULT_CORRIDOR_M } from '../../../components/site-planner/unitLayout';
 import { LABEL_PRIORITY, placeLabels, type LabelCandidate, type PlacedLabel } from './labels';
 import { formatGapFt } from '../api/mfAccess';
@@ -351,7 +352,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     const ring = b.polygons.length === 1 ? b.polygons[0]?.[0] : undefined;
     if (b.use !== 'apartments' || !b.unitMix?.length || !ring) continue;
     const holes = (b.polygons[0] ?? []).slice(1).map(h => h.map(p => [p[0] * FT, p[1] * FT]));
-    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, Math.max(1,b.floors.value-b.parkingLevels), holes, b.apartmentBrief);
+    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, Math.max(1,b.floors.value-b.parkingLevels), holes, b.apartmentBrief, b.buildingCode);
     if (!plate.units.length) continue;
     const pt = (m: ArrayLike<number>) => P([(m[0] ?? 0) / FT, (m[1] ?? 0) / FT]).join(' ');
     const ringPath = (r: number[][]) => `M${r.map(pt).join('L')}Z`;
@@ -989,7 +990,11 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
       return { t, z: profile.at([at[0] + dir[0] * t, at[1] + dir[1] * t]) };
     }) : [];
     const grades = samples.flatMap(({ z }) => z ? [z.existing, z.assumed ?? z.existing] : []);
-    const bottom = Math.min(reference, ...grades, ...cuts.map(c => pad(c.b.id)));
+    // Parking levels below grade, from the same level list Building stack reads (audit 12-10, 1023 21st Ave N: the
+    // section drew one parking level on a plan with a ground level and a level below it). The sheet makes room for them.
+    const belowLevels = Math.max(0, ...scene.features.filter(f => f.styleRole === 'garage').map(f => f.belowGradeLevels ?? 0));
+    const belowFt = belowLevels * GARAGE_LEVEL_FT;
+    const bottom = Math.min(reference, ...grades, ...cuts.map(c => pad(c.b.id) - (c.b.parkingLevels > 0 ? belowFt : 0)));
     const splitDatums = !!profile && cuts.some(c => Math.abs(pad(c.b.id) - reference) > 0.5);
     const top = Math.max(reference + Math.max(10, limit ?? 0, control?.plane?.heightAtSetbackFt ?? 0), ...grades,
       ...cuts.map(c => pad(c.b.id) + Math.max(c.b.height.aboveGradeFt, splitDatums ? limit ?? 0 : 0)));
@@ -1053,6 +1058,12 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
         out.push(`<g data-role="section-garage" data-feature-id="${esc(g.id)}"><rect x="${x(ga)}" y="${y(seat + deckFt)}" width="${r2((gz - ga) * k)}" height="${r2(deckFt * k)}" fill="#e2e2df" stroke="${INK}" stroke-width="0.8"/>`
           + Array.from({ length: Math.max(0, deckLevels - 1) }, (_, i) => { const lv = over[0]!.height.levelsFt[i] ?? 0; return `<line x1="${x(ga)}" y1="${y(seat + lv)}" x2="${x(gz)}" y2="${y(seat + lv)}" stroke="${INK}" stroke-width="0.5"/>`; }).join('')
           + `<line x1="${x(ga)}" y1="${y(seat + deckFt)}" x2="${x(gz)}" y2="${y(seat + deckFt)}" stroke="#146b5e" stroke-width="1.6"/></g>`);
+        for (let lv = 1; lv <= belowLevels; lv++) {
+          const levelTop = seat - (lv - 1) * GARAGE_LEVEL_FT;
+          out.push(`<g data-role="section-garage-below" data-level="B${lv}" data-feature-id="${esc(g.id)}"><rect x="${x(ga)}" y="${y(levelTop)}" width="${r2((gz - ga) * k)}" height="${r2(GARAGE_LEVEL_FT * k)}" fill="#d3d4d2" stroke="${INK}" stroke-width="0.8" stroke-dasharray="4 2"/>`
+            + (GARAGE_LEVEL_FT * k >= 9 ? `<text x="${r2(x(ga) + 5)}" y="${r2(y(levelTop - GARAGE_LEVEL_FT / 2) + 2.4)}" font-size="6.2" fill="#3f4347">${esc(`Parking B${lv} · below grade · ${GARAGE_LEVEL_FT} ft`)}</text>` : '')
+            + `</g>`);
+        }
         // Car ramp in section: a ~12% run from grade to the deck so vertical circulation
         // reads on A-03 (audit 2026-11-23: engine gave entries, never a ramp).
         const runFt = Math.min(gz - ga, Math.max(40, deckFt / 0.12));
@@ -1074,7 +1085,7 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
         if (widest * k > 60) {
           const mid = (open[0] + open[1]) / 2;
           out.push(`<text x="${x(mid)}" y="${r2(y(seat + deckFt) - 5)}" font-size="6.4" font-weight="600" text-anchor="middle" fill="#146b5e" data-role="section-court">${esc(`Court on the garage deck · est. ${Math.round(deckFt)} ft above grade`)}</text>`
-            + `<text x="${x(mid)}" y="${r2(y(seat + deckFt / 2) + 2.4)}" font-size="6.4" text-anchor="middle" fill="#3f4347" data-role="section-garage-label">${esc(`Garage · ${deckLevels} parking level${deckLevels === 1 ? '' : 's'}${g.stalls ? ` · ${g.stalls} stalls` : ''}`)}</text>`);
+            + `<text x="${x(mid)}" y="${r2(y(seat + deckFt / 2) + 2.4)}" font-size="6.4" text-anchor="middle" fill="#3f4347" data-role="section-garage-label">${esc(`Garage · ${garageLevelsText({ aboveGrade: deckLevels, belowGrade: belowLevels })}${g.stalls ? ` · ${g.stalls} stalls` : ''}`)}</text>`);
         }
       }
     }

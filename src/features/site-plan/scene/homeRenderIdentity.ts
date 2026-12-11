@@ -1,5 +1,5 @@
 import { portfolioMeasurement } from '../housing/portfolioMeasurement';
-import { BELMONT_V1, BELMONT_V2, BELMONT_V3, BELMONT_V4, BELMONT_V5, BELMONT_V6, BELMONT_V7, CONAR_V1, CONAR_V2, CONAR_V3, CONAR_V4, DOGWOOD_V1, DOGWOOD_V2, DOGWOOD_V3, DOGWOOD_V4, DOGWOOD_V5, DOGWOOD_V6, DOGWOOD_V7, GLADEVIEW_V1, GLADEVIEW_V2, GLADEVIEW_V3, HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V2, HARDEMAN_GARAGE_V3, HARDEMAN_GARAGE_V4, HARPETH_V1, HARPETH_V2, HARPETH_V3, HARPETH_V4, HARPETH_V5, LOCKWOOD_V1, LOCKWOOD_V2, LOCKWOOD_V3, LOCKWOOD_V4, LOCKWOOD_V5, PADDOCK_V1, PADDOCK_V2, PADDOCK_V3, STATION_CREEK_V1, STATION_CREEK_V2, STATION_CREEK_V3, WARWICK_V1, WARWICK_V2, WARWICK_V3, WARWICK_V4, WARWICK_V5, WARWICK_V6 } from '../housing/portfolioPlacement';
+import { COMPACT_TERRACE_NAME, BELMONT_V1, BELMONT_V2, BELMONT_V3, BELMONT_V4, BELMONT_V5, BELMONT_V6, BELMONT_V7, CONAR_V1, CONAR_V2, CONAR_V3, CONAR_V4, DOGWOOD_V1, DOGWOOD_V2, DOGWOOD_V3, DOGWOOD_V4, DOGWOOD_V5, DOGWOOD_V6, DOGWOOD_V7, GLADEVIEW_V1, GLADEVIEW_V2, GLADEVIEW_V3, HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V2, HARDEMAN_GARAGE_V3, HARDEMAN_GARAGE_V4, HARPETH_V1, HARPETH_V2, HARPETH_V3, HARPETH_V4, HARPETH_V5, LOCKWOOD_V1, LOCKWOOD_V2, LOCKWOOD_V3, LOCKWOOD_V4, LOCKWOOD_V5, PADDOCK_V1, PADDOCK_V2, PADDOCK_V3, STATION_CREEK_V1, STATION_CREEK_V2, STATION_CREEK_V3, WARWICK_V1, WARWICK_V2, WARWICK_V3, WARWICK_V4, WARWICK_V5, WARWICK_V6, WARWICK_V7 } from '../housing/portfolioPlacement';
 import { WEST_HEIMAN_AG_REV2, WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
 import { findHome, originalCatalogHome, previousDetailedHome, previousFrontageHome, previousPilotHome, previousEnvelopeHome, previousDepthHome, previousRoofHome, previousMaterialHome, type HomeDesign } from '../housing/originalDesigns';
 
@@ -64,6 +64,7 @@ export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | 
   if (id === WARWICK_V4.id && revision === '4') return WARWICK_V4;
   if (id === WARWICK_V5.id && revision === '5') return WARWICK_V5;
   if (id === WARWICK_V6.id && revision === '6') return WARWICK_V6;
+  if (id === WARWICK_V7.id && revision === '7') return WARWICK_V7;
   if (id === DOGWOOD_V1.id && revision === '1') return DOGWOOD_V1;
   if (id === DOGWOOD_V2.id && revision === '2') return DOGWOOD_V2;
   if (id === DOGWOOD_V3.id && revision === '3') return DOGWOOD_V3;
@@ -102,6 +103,38 @@ export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | 
   return [WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4, ...WEST_HEIMAN_TYPE_REV1, ...WEST_HEIMAN_AG_REV2].find(
     h => h.id === id && authoredHomeRevision(h) === revision,
   );
+}
+
+/** The name a home goes by on every screen. A design id names the catalogue's current release; an earlier release kept
+ *  as its own product has its own name (the Belmont model's revision 7 is the Compact Terrace). */
+export const authoredHomeName = (home: HomeDesign): string => home === BELMONT_V7 ? COMPACT_TERRACE_NAME : home.name;
+
+/** One key per house: the design id and its model revision. Two releases of one id are two different houses. */
+export const authoredHomeKey = (home: HomeDesign): string => `${home.id}@${authoredHomeRevision(home)}`;
+
+export interface PlacedHome {
+  /** The exact release standing on the lot: its floor plan, model, beds and area all come from this object. */
+  design: HomeDesign;
+  name: string;
+  revision: string;
+  /** False when the lot holds an earlier release than the one the catalogue offers under the same id. */
+  current: boolean;
+}
+
+/**
+ * The one home on a lot (owner, 12-10: "Run a full audit on the 2d/3d design, floor plans, and financials. They should all
+ * tie out together"). 2400 W Heiman St: 16 homes read "Belmont Terrace" on the plan, opened a three-story, five-bedroom
+ * floor plan, were priced as "Compact Terrace (two-story)" with 2 bedrooms and 1,364 sf, and drew as the two-story model.
+ * The lot stores a design id and a model revision; the id alone finds the catalogue's current release, which for a home
+ * placed from an earlier release is a different house. Every screen that names, draws, measures or prices the home on a
+ * lot reads it here, by id and revision together.
+ */
+export function placedHome(p: Record<string, unknown> | null | undefined): PlacedHome | null {
+  if (!p || typeof p.housingDesignId !== 'string') return null;
+  const released = findHome(p.housingDesignId);
+  const design = findAuthoredHome(p.housingDesignId, typeof p.housingAssetVersion === 'string' ? p.housingAssetVersion : undefined) ?? released;
+  if (!design) return null;
+  return { design, name: authoredHomeName(design), revision: authoredHomeRevision(design), current: design === released };
 }
 
 /** Exactness is about the selected authored model, not an assertion of as-built or permit accuracy. */

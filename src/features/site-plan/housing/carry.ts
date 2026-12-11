@@ -14,7 +14,7 @@
  */
 import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
-import { authoredHomeModelFingerprint, authoredHomeRevision, findAuthoredHome, homeMirrorValue } from '../scene/homeRenderIdentity';
+import { authoredHomeModelFingerprint, authoredHomeName, authoredHomeRevision, findAuthoredHome, homeMirrorValue } from '../scene/homeRenderIdentity';
 import { applyStockDesignToHouse } from './apply';
 import { housingDesignById } from './catalogue';
 import { detachedHouses, parentLotOf, ringAreaSf } from './eligibility';
@@ -43,13 +43,17 @@ export function commitConcept(designId: string, houseId: string, elements: Eleme
   const house = base.find(e => e.id === houseId);
   if (!house) return { ok: false, reason: 'that house is no longer on the plan — the scheme was redrawn' };
   const fit = placeHome(design, house, base, siteBoundary, maxHeightFt);
-  if (!fit.placement) return { ok: false, reason: fit.reason ?? `${design.name} does not fit this lot` };
-  return { ok: true, elements: fit.placement.elements, name: design.name };
+  if (!fit.placement) return { ok: false, reason: fit.reason ?? `${authoredHomeName(design)} does not fit this lot` };
+  return { ok: true, elements: fit.placement.elements, name: authoredHomeName(design) };
 }
 
+/** One home for one lot. `revision` names an earlier release than the catalogue's under the same id (the home standing
+ *  on a lot can be one, and can be applied to other lots); absent for the catalogue's own release. */
+export interface ConceptRequest { designId: string; houseId: string; revision?: string | undefined }
+
 /** Stage each proposed change on a temporary sheet. Any refusal rolls back the whole batch. */
-export function commitConceptBatch(requests: readonly { designId: string; houseId: string }[], elements: Element[],
-  siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, validate?: (request: { designId: string; houseId: string }, staged: Element[]) => string | null):
+export function commitConceptBatch(requests: readonly ConceptRequest[], elements: Element[],
+  siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, validate?: (request: ConceptRequest, staged: Element[]) => string | null):
   { ok: true; elements: Element[]; names: string[] } | { ok: false; reason: string } {
   if (!requests.length) return { ok: false, reason: 'choose at least one house lot' };
   const seen = new Set<string>();
@@ -60,7 +64,7 @@ export function commitConceptBatch(requests: readonly { designId: string; houseI
     seen.add(request.houseId);
     const reason = validate?.(request, staged);
     if (reason) return { ok: false, reason };
-    const next = commitConcept(request.designId, request.houseId, staged, siteBoundary, maxHeightFt);
+    const next = commitConcept(request.designId, request.houseId, staged, siteBoundary, maxHeightFt, request.revision);
     if (!next.ok) return { ok: false, reason: next.reason };
     staged = next.elements;
     names.push(next.name);
@@ -74,8 +78,8 @@ export function commitConceptBatch(requests: readonly { designId: string; houseI
  * on 0 Hills Ln one lot of 16 failed the stricter check and blocked the other 15). Each placement sees the homes placed
  * before it.
  */
-export function commitConceptsWhereTheyFit(requests: readonly { designId: string; houseId: string }[], elements: Element[],
-  siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, validate?: (request: { designId: string; houseId: string }, staged: Element[]) => string | null):
+export function commitConceptsWhereTheyFit(requests: readonly ConceptRequest[], elements: Element[],
+  siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, validate?: (request: ConceptRequest, staged: Element[]) => string | null):
   { elements: Element[]; applied: Array<{ designId: string; houseId: string }>; names: string[]; skipped: Array<{ houseId: string; reason: string }> } {
   const seen = new Set<string>();
   let staged = elements;
@@ -85,7 +89,7 @@ export function commitConceptsWhereTheyFit(requests: readonly { designId: string
     seen.add(request.houseId);
     const reason = validate?.(request, staged);
     if (reason) { skipped.push({ houseId: request.houseId, reason }); continue; }
-    const next = commitConcept(request.designId, request.houseId, staged, siteBoundary, maxHeightFt);
+    const next = commitConcept(request.designId, request.houseId, staged, siteBoundary, maxHeightFt, request.revision);
     if (!next.ok) { skipped.push({ houseId: request.houseId, reason: next.reason }); continue; }
     staged = next.elements;
     applied.push(request);

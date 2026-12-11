@@ -128,6 +128,10 @@ class Queue {
   pop(){const at=this.a[0], last=this.a.pop();if(!last||!this.a.length)return at;let i=0;while(i*2+1<this.a.length){let c=i*2+1;if(c+1<this.a.length&&this.a[c+1]!.cost<this.a[c]!.cost)c++;if(this.a[c]!.cost>=last.cost)break;this.a[i]=this.a[c]!;i=c;}this.a[i]=last;return at;}
 }
 const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]] as const;
+/** The whole entry-walk search on one site, ms. 451 Ponder Pl (12-09): on a steep site every corridor failed the slope check,
+ *  so each door searched the full 18,000-point grid and the page froze for minutes once the plan arrived. Doors not reached
+ *  within the budget are reported as not evaluated, never as a hang. */
+export const ENTRY_WALK_BUDGET_MS = 2500;
 
 function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(x:number,y:number)=>number, receiving: FinishedWalk) {
   const stations=sampleWalk(path,.65);
@@ -165,7 +169,9 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
 /** Grades the concept only when it can fit between actual model thresholds
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
-  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null):EntryWalkingPlan{
+  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
+  const deadline=(typeof performance!=='undefined'?performance.now():Date.now())+budgetMs;
+  const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
   const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
   const walks=[...front], entries:EntryCheck[]=[];
   const {parcel,buildings,hazards,vehicles}=site;
@@ -181,6 +187,15 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   const step=1.9, nx=Math.ceil((Math.max(...parcel.map(p=>p[0]))-minX)/step)+1, ny=Math.ceil((Math.max(...parcel.map(p=>p[1]))-minY)/step)+1;
   const graph: XY[] = front.length&&nx*ny<18000?Array.from({length:nx*ny},(_,i)=>[minX+(i%nx)*step,minY+Math.floor(i/nx)*step]):[];
   const free=graph.map(wideFree);
+  // one answer per pair of grid points, shared by every door (each check samples 9 points every 0.54 m)
+  const spanMemo=new Map<number,boolean>();
+  const gridSpan=(i:number,j:number)=>{
+    const k=i<j?i*graph.length+j:j*graph.length+i;
+    let v=spanMemo.get(k);
+    if(v===undefined){v=spanClear(graph[i]!,graph[j]!);spanMemo.set(k,v);}
+    return v;
+  };
+  let timedOut=false;
   const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
   for(const {id,door} of site.entries) {
     const startZ=pads.get(id);
@@ -191,6 +206,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     if(!landing||!clearMesh(landing,limit,barriers)){reject('The door landing intersects vehicle pavement, a building or the site limit.');continue;}
     const fail=(reason:string)=>{reject(reason,landing);walks.push(landing);};
     if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');continue;}
+    if(timedOut||now()>deadline){timedOut=true;fail('Not evaluated: the protected-walk search ran out of time on this site.');continue;}
     const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
     for(let i=0;i<graph.length;i++)if(free[i]&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
       scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
@@ -199,7 +215,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let reachedFrontage = false;
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
+    let pops=0;
     for(let v=q.pop();v&&!found;v=q.pop()){
+      if((++pops&255)===0&&now()>deadline){timedOut=true;break;}
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
@@ -238,7 +256,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
         const x=ix+dx,y=iy+dy;
         if(x<0||x>=nx||y<0||y>=ny)continue;
         const j=x+y*nx,p=graph[j]!;
-        if(!free[j]||!spanClear(here,p))continue;
+        if(!free[j]||!gridSpan(i,j))continue;
         const run=distance(here,p), rise=Math.max(0,Math.abs(ground(...here)-ground(...p))-run*SITE_WALK_GRADE);
         const score=cost+run+rise*7;
         if(score>=scores[j]!)continue;
@@ -246,7 +264,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       }
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
-    else if (!reachedFrontage) {
+    else if (timedOut) {
+      fail('Not evaluated: the protected-walk search ran out of time on this site.');
+    } else if (!reachedFrontage) {
       fail('No protected corridor from this landing reached the modeled frontage. Rework the drive, footprint or entrance location.');
     } else if (!triedGradeProfile && Number.isFinite(shortestRunGapM)) {
       const extra = Math.ceil(shortestRunGapM / .3048);

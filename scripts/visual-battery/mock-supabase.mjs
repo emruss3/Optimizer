@@ -55,6 +55,13 @@ http.createServer((req, res) => {
     res.setHeader('access-control-allow-headers', '*');
     res.setHeader('access-control-allow-methods', '*');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    // the gated entry (fn_engine_call, 2026-12-10) answers as the engine function it names, with that function's arguments
+    if (/\/rest\/v1\/rpc\/fn_engine_call(\?|$)/.test(req.url)) {
+      try {
+        const call = JSON.parse(body || '{}');
+        if (typeof call.p_fn === 'string' && /^\w+$/.test(call.p_fn)) { req.url = `/rest/v1/rpc/${call.p_fn}`; body = JSON.stringify(call.p_args ?? {}); }
+      } catch { /* noop */ }
+    }
     // supabase-js auth endpoints: no session, cleanly.
     if (req.url.startsWith('/auth/')) {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -72,7 +79,8 @@ http.createServer((req, res) => {
         res.end(JSON.stringify({ access_token: 'mock-user', refresh_token: 'mock-user', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user: MOCK_USER }));
         return;
       }
-      if (process.env.MOCK_SESSION && req.method === 'GET' && req.url.startsWith('/auth/v1/user') && /Bearer mock-/.test(String(req.headers.authorization ?? ''))) {
+      // a mock token names the mock user whatever the mode: the battery's SIGNED_IN=1 stores one without MOCK_SESSION
+      if (req.method === 'GET' && req.url.startsWith('/auth/v1/user') && /Bearer mock-/.test(String(req.headers.authorization ?? ''))) {
         res.end(JSON.stringify(MOCK_USER));
         return;
       }

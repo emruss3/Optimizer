@@ -1,14 +1,17 @@
 import type { PlacedExterior } from '../render3d/portfolioExteriorMesh';
 import polygonClipping from 'polygon-clipping';
 import { isProvisionalPad } from '../housing/starterHomes';
+import { OFFERED_HOME_IDS } from '../housing/originalDesigns';
 import { placedArchitecture } from '../housing/architecture';
 import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
+import { planCurbLines, type CurbLine } from '../render3d/curbLines';
 import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
 import { entryStepSlabs } from '../render3d/entrySteps';
 import { isEntryRouteKind } from '../scene/entryRoute';
 import { on, wallsOf, type ModeledEntry } from './architecture/kit';
 import type { XY } from '../render3d/walkGrading';
 import { point2274To3857 } from '../api/parcelTopo';
+import type { ParkingTerrace } from '../render3d/terrain';
 import type { Element } from '../../../engine/types';
 import { isConstraintSource, type ConstraintSource } from '../api/sfV1Plan';
 import { METERS_PER_FOOT } from '../../../engine/units';
@@ -19,6 +22,7 @@ import { residentialStreetTie } from './residentialStreetTie';
 import { buildingUse, pavementKind } from '../scene/buildScene';
 import { resolveHomeRender } from '../scene/homeRenderIdentity';
 import { assessPools, massingDrawable, massingFrame } from './architecture/poolPlanning';
+import { courtAmenities } from './architecture/courtAmenities';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from '../scene/outdoorAmenity';
 import { clearestAzimuth, MAX_WINDOWS, type RenderSlab, type RenderWindow } from './renderModel';
@@ -45,10 +49,19 @@ function houseAccessFor(el: Element, driveways: Array<Array<[number, number]>>):
 export interface MassingPolygon {
   /** The plan element's id: the same id the plan and the sheets use. Absent on context. */
   id?: string;
+  /** An open podium's courtyard at grade: graded level with its building's ground floor (owner, 12-09). */
+  atGradeCourt?: true;
   /** True for a plan building: the only solids that can be selected. */
   building?: boolean;
+  /** A parking garage inside a building (the plan's own `structured` marker): a level floor on its building's pad, not
+   *  open paving on the site's sloped plane. */
+  structured?: true;
   detached?: boolean;
   siteSurface?: boolean;
+  /** One townhome: a home with its own services, whether or not a design is chosen for it. */
+  townhome?: true;
+  /** A street or alley taken from the map (a `road` element): it is there already, not part of the plan's site work. */
+  mappedRoad?: true;
   /** The plan element's type, for a view that chooses its own materials. */
   kind?: string;
   /** An allocated stormwater surface, not a surveyed basin section or waterline. */
@@ -147,11 +160,13 @@ export function buildMassingData(
     contextRoads?: Array<{ line: { coordinates: number[][] } }>;
     /** The architectural style the buildings are drawn in. It changes how they look and nothing else. */
     style?: ArchStyle;
+    /** Named design studies for offline catalog QA only. The site planner never supplies these. */
+    reviewHomeIds?: ReadonlySet<string>;
   }
 ): {
   polygons: MassingPolygon[];
   extent: number;
-  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }>;
+  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true; parcelLine?: true }>;
   contextPolygons: MassingPolygon[];
   /** Street-tree positions in the same centred local frame */
   trees: Array<{ position: [number, number]; radiusM?: number }>;
@@ -165,8 +180,8 @@ export function buildMassingData(
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
-  /** Curbs: the edges of the plan's streets and drives. */
-  curbs: Array<{ id?: string; path: number[][]; guideOnly?: boolean }>;
+  /** Curb and gutter: the free edges of the plan's streets, drives and parking courts (render3d/curbLines). */
+  curbs: CurbLine[];
   /** The block's streets, centre lines in local metres. */
   roads: Array<{ id?: string; path: number[][] }>;
   /** The plan's own streets, centre lines in local metres (from the engine's street lines): what the grading profiles
@@ -177,6 +192,8 @@ export function buildMassingData(
   /** The engine's parking court (fn_mf_entry_grading court_plane_pts_2274): three points on its plane, local metres with the
    *  elevation in feet. The 3D paves this plane rather than fitting its own, so it matches the engine's floors and entries. */
   courtPlane?: Array<[number, number, number]>;
+  /** The engine's parking terraces (fn_mf_terrace_plan entry_grading.parking_terraces), local metres. */
+  parkingTerraces?: ParkingTerrace[];
   conceptDriveTie?: import('../render3d/conceptDriveTie').ConceptDriveTie;
   /** The engine's retaining walls: the line in local metres and the exposed height. */
   retainingWalls?: Array<{ id: string; path: number[][]; heightM: number }>;
@@ -197,7 +214,7 @@ export function buildMassingData(
   parcelRing?: number[][];
   /** Spandrel rings at every floor line + parapet — the massing reads as a
    *  building with real floors, not an extruded slab. */
-  floorLines: Array<{ path: number[][] }>;
+  floorLines: Array<{ id: string; path: number[][] }>;
   /** The rendered buildings: stacked stories in their materials. */
   slabs: RenderSlab[];
   /** Window bays on their walls. Illustration: the plan carries no elevations. */
@@ -255,7 +272,9 @@ export function buildMassingData(
     return buildingHeight(buildingUse(el), (el.properties?.floors as number) ?? (el.properties?.stories as number) ?? 1, el.properties?.heightFt);
   };
 
-  const polygons: MassingPolygon[] = drawable
+  const homeRenderById = new Map(drawable.filter(el => el.type === 'building').map(el => [el.id, resolveHomeRender(el.properties)]));
+  const canRenderHome = (id: string) => OFFERED_HOME_IDS.has(id) || ground?.reviewHomeIds?.has(id) === true;
+  const planPolygons: MassingPolygon[] = drawable
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
     const hazard = el.properties?.hazardKind;
@@ -270,17 +289,24 @@ export function buildMassingData(
           (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
           ? 'basin-footprint' : 'reservation'
       : undefined;
+    const detached = el.type === 'building' && buildingUse(el) === 'house';
+    const identity = detached ? homeRenderById.get(el.id) : null;
+    const outlineOnly = detached && (identity?.status !== 'plan-model' || !canRenderHome(identity.design.id));
     return {
       id: el.id,
       building: el.type === 'building',
-      ...(isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
-      ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
+      ...(outlineOnly || isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
+      ...(detached ? { detached: true } : {}),
+      ...(el.type === 'building' && buildingUse(el) === 'townhome' ? { townhome: true as const } : {}),
+      ...(el.type === 'road' ? { mappedRoad: true as const } : {}),
       kind: isModeledWalk(el) ? 'walk' : (stormwaterRole || properties.kind === 'pond') ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(stormwaterRole ? { stormwaterRole } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
+      ...(el.type === 'greenspace' && el.properties?.atGrade === true ? { atGradeCourt: true as const } : {}),
+      ...(el.type === 'parking' && el.properties?.structured === true ? { structured: true as const } : {}),
       polygon: el.geometry.coordinates.map(ring => ring.map(m)),
       elevation: el.type === 'building' ? heightOf(el).aboveGradeFt * METERS_PER_FOOT : 0.15,
       color: TYPE_COLORS[el.type]!,
@@ -291,15 +317,39 @@ export function buildMassingData(
         : el.name ?? el.id,
     };
   });
+  // Paving wins over a green it overlaps. The parking-field redraw can lay bays and aisles over ground the drafter left as
+  // common green without trimming the green (468 Ponder Pl, 12-09: 21,856 of 31,866 SF of green on pavement), and the
+  // model drew grass over the asphalt (owner: "you have asphalt ontop of grass areas"). The green keeps what the paving leaves.
+  const polygons: MassingPolygon[] = (() => {
+    const paving = planPolygons.filter(q => !q.building && q.kind != null && ['drive', 'parking', 'parking-bay', 'parking-aisle', 'circulation'].includes(q.kind));
+    if (!paving.length) return planPolygons;
+    const flat = (rings: number[][][]) => rings.map(r => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]));
+    const bbox = (rings: number[][][]) => { const r = rings[0] ?? []; const xs = r.map(v => v[0] ?? 0), ys = r.map(v => v[1] ?? 0); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    const boxes = paving.map(q => ({ q, b: bbox(q.polygon) }));
+    return planPolygons.flatMap(q => {
+      if (q.kind !== 'greenspace' || q.stormwaterRole) return [q];
+      const b = bbox(q.polygon);
+      const over = boxes.filter(o => o.b[0]! < b[2]! && o.b[2]! > b[0]! && o.b[1]! < b[3]! && o.b[3]! > b[1]!).map(o => flat(o.q.polygon));
+      if (!over.length) return [q];
+      let left: polygonClipping.MultiPolygon;
+      try { left = polygonClipping.difference(flat(q.polygon) as polygonClipping.Polygon, ...(over as polygonClipping.Polygon[])); } catch { return [q]; }
+      const before = polygonArea(q.polygon), after = left.reduce((t, piece) => t + polygonArea(piece), 0);
+      if (before - after < 0.5) return [q];
+      // pieces under about 15 SF are slivers along the paving edge
+      return left.filter(piece => polygonArea(piece) >= 1.4).map((piece, i) => ({ ...q, id: i ? `${q.id}:${i}` : q.id, polygon: piece as number[][][] }));
+    });
+  })();
 
   // Parcel + envelope outlines on the ground plane, in the SAME centred frame
-  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }> = [];
+  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true; parcelLine?: true }> = [];
   const toLocal = (ring: number[][]) => ring.map(p => [...m(p), 0.05]);
   if (ground?.parcelRing && ground.parcelRing.length >= 4) {
-    groundPaths.push({ path: toLocal(ground.parcelRing), color: [71, 85, 105, 255], widthM: 0.9 });
+    // a thin dark line, drawn only with Plan lines on: at 3 ft wide in slate it read as a blue band beside the sidewalk
+    // (live 3D audit, 12-10; owner, 12-09: "We don't need the orange or blue in the 3d view")
+    groundPaths.push({ path: toLocal(ground.parcelRing), color: [58, 58, 58, 255], widthM: 0.3, parcelLine: true });
   }
   if (ground?.envelopeRing && ground.envelopeRing.length >= 4) {
-    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5 });
+    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5, envelope: true });
   }
   // the unresolved connection sits at the same place the plan marks it
   if (ground?.accessBreak) {
@@ -359,7 +409,7 @@ export function buildMassingData(
 
   // Floor banding: a spandrel ring at the top of every story, the last at the
   // roof line. The levels are the scene's (scene/heights).
-  const floorLines: Array<{ path: number[][] }> = [];
+  const floorLines: Array<{ id: string; path: number[][] }> = [];
   for (const el of drawable) {
     if (el.type !== 'building' || poolById.has(el.id)) continue;
     const ring = el.geometry.coordinates[0];
@@ -367,7 +417,7 @@ export function buildMassingData(
     const local = ring.map(m);
     for (const zFt of heightOf(el).levelsFt.slice(0, 30)) {
       const z = zFt * METERS_PER_FOOT;
-      floorLines.push({ path: local.map(([x, y]) => [x, y, z]) });
+      floorLines.push({ id: el.id, path: local.map(p => [p[0] ?? 0, p[1] ?? 0, z]) });
     }
   }
 
@@ -519,26 +569,32 @@ export function buildMassingData(
       const use = buildingUse(el), properties = el.properties;
       const garage = garageOf(el), deck = deckUnder(el);
       const neighbours = outlines.filter((_, j) => j !== i && !propertiesOutdoor(buildings[j]!));
-      const identity = resolveHomeRender(properties);
-      const asset = identity?.status === 'plan-model' ? identity.design.exteriorAsset : undefined;
-      if (asset && identity?.status === 'plan-model') portfolioExteriors.push({
-        id: el.id, slug: asset.slug, revision: identity.revision, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
+      const identity = homeRenderById.get(el.id);
+      const authoredIdentity = identity?.status === 'plan-model' && (use !== 'house' || canRenderHome(identity.design.id)) ? identity : null;
+      const asset = authoredIdentity?.design.exteriorAsset;
+      const homeFootprint = (label: string): RenderSlab => ({
+        id: el.id, polygon: rings, building: true, elevation: 0.05, homeFootprint: true, part: 'body', color: [196, 155, 80, 255], label,
+      });
+      if (asset && authoredIdentity) portfolioExteriors.push({
+        id: el.id, slug: asset.slug, revision: authoredIdentity.revision, origin: frame.toMeters(authoredIdentity.origin), axis: frame.toMeters(authoredIdentity.axis),
       });
       const authored = asset
-        ? { slabs: [{ id: el.id, polygon: rings, building: true as const, elevation: asset.heightFt * METERS_PER_FOOT,
-            part: 'body' as const, color: [162, 159, 151, 255] as [number, number, number, number], label }],
+        ? { slabs: [{ ...homeFootprint(label), elevation: asset.heightFt * METERS_PER_FOOT }],
             glass: [], flats: [], shrubs: [] }
-        : identity?.status === 'plan-model'
-        ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
+        : authoredIdentity
+        ? placedArchitecture(authoredIdentity.design, el.id, label, m(authoredIdentity.origin), m(authoredIdentity.axis), scale > 1.6, neighbours, authoredIdentity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
       const designId = typeof properties?.housingDesignId === 'string' ? properties.housingDesignId
         : typeof properties?.housePlan === 'string' ? properties.housePlan : undefined;
       if (authored && identity?.status === 'plan-model' && identity.studyReason)
         homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study', ...(designId ? { designId } : {}) });
-      if (identity && !authored) homeModelIssues.push({
+      const outlineOnly = use === 'house' && !authored;
+      if ((identity || outlineOnly) && !authored) homeModelIssues.push({
         id: el.id,
         ...(isProvisionalPad(el) ? { kind: 'unassigned' as const } : {}),
-        reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',
+        reason: identity?.status === 'schematic' && !isProvisionalPad(el) ? identity.reason
+          : isProvisionalPad(el) ? 'No catalog design is assigned to this pad.'
+          : 'The design is outside the active Middle Tennessee and West Heiman catalog.',
         ...(designId ? { designId } : {}),
       });
       const a = authored ?? buildArchitecture(el.id, identity ? label + ' · schematic only' : label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
@@ -560,15 +616,21 @@ export function buildMassingData(
         for (const f of [...a.glass, ...a.flats]) for (const q of f.polygon) q[2] = (q[2] ?? 0) + deck.deckM;
         a.shrubs.length = 0;
       }
-      slabs.push(...a.slabs);
+      if (outlineOnly) {
+        // Keep the engine's pad and the graded paving interfaces. Do not show
+        // invented walls, windows, roof or foundation planting on this lot.
+        slabs.push(homeFootprint(`${el.name ?? el.id} · pad only`), ...a.slabs.filter(s => s.approach));
+      } else slabs.push(...a.slabs);
       // the engine's entry ramp or stairs, door to court, the same route the plan and sheet draw
       const route = use === 'apartments' && !garage && !deck ? properties?.entryRoute3857 : undefined;
       if (Array.isArray(route) && route.length >= 2 && isEntryRouteKind(properties?.entryRouteKind) && typeof properties?.entryRiseFt === 'number')
         slabs.push(...entryStepSlabs(el.id, (route as number[][]).map(q => asXY(m(q))), properties.entryRouteKind, properties.entryRiseFt * METERS_PER_FOOT,
           typeof properties.entryRisers === 'number' ? properties.entryRisers : null, typeof properties.entryRampRuns === 'number' ? properties.entryRampRuns : null));
-      windows.push(...a.glass);
-      roofs.push(...a.flats);
-      shrubs.push(...a.shrubs);
+      if (!outlineOnly) {
+        windows.push(...a.glass);
+        roofs.push(...a.flats);
+        shrubs.push(...a.shrubs);
+      }
     });
     for (const g of garages) {
       // the garage itself: a concrete structure as high as its parking levels, with the deck on top
@@ -754,9 +816,8 @@ export function buildMassingData(
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
   const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, entries: apartmentEntries } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
-  // walks and curbs follow the plan's own shapes
+  // walks follow the plan's own shapes
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
-  const curbs: Array<{ id: string; path: number[][]; guideOnly?: boolean }> = [];
   for (const el of drawable) {
     const kind = isModeledWalk(el) ? null : pavementKind(el);
     const guideOnly = el.type === 'road' || isMappedAlley(el);
@@ -776,8 +837,6 @@ export function buildMassingData(
       if ((use === 'apartments' || use === 'amenity' || use === 'other') && !propertiesOutdoor(el)) {
         walks.push({ id, path, widthM: 12 * METERS_PER_FOOT, strip: false });
       }
-      if (guideOnly) curbs.push({ id, path, guideOnly: true });
-      else if (kind === 'drive' || (kind === 'street' && el.properties?.privateDrive !== true && !/private drive/i.test(el.name ?? ''))) curbs.push({ id, path });
     }
   }
   // stalls: stripes only where they show exactly the count the plan reports
@@ -877,12 +936,11 @@ export function buildMassingData(
   for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
     const parts = exposedApron(mouth, drawn);
-    if (authoredHomes.length) {
-      // A display tie-in cannot cross a known hold or any building footprint.
-      const keepOut = polygons.filter(p => p.building || !!p.hazard).map(p => p.polygon);
-      const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
-      if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
-    }
+    // A display tie-in cannot cross a known hold, a building footprint or a stormwater pond, on any plan (owner, 12-09,
+    // 451 Ponder Pl: "You have a random road going into the bio pond"); it was checked only where catalogue homes stood.
+    const keepOut = polygons.filter(p => p.building || !!p.hazard || p.kind === 'pond').map(p => p.polygon);
+    const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
+    if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
     for (const polygon of parts) {
       polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: authoredHomes.length ? 'driveway' : 'drive', polygon,
         ...(!authoredHomes.length && mouth.length >= 4 ? { ramp: { mouth: [mouth[0]!, mouth[1]!] as [[number, number], [number, number]], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]),
@@ -891,6 +949,10 @@ export function buildMassingData(
       apronN++;
     }
   }
+  // curb and gutter on every free paved edge: streets, drives, parking courts and their islands, a townhome plan's drives
+  // (owner, 12-10: "The streets need to have curbs/gutters"); a street or alley taken from the map keeps the record's edge
+  const curbs = planCurbLines({ polygons, uncurbed: new Set([...mappedRoads, ...structuredGarages]), roads, ...(fronts[0] ? { site: fronts[0] } : {}),
+    approaches: slabs.flatMap(s => s.approach && !s.approach.privateLanding ? [s.approach] : []) });
   for (const el of buildings) {
     const pool = poolById.get(el.id);
     if (pool?.support === 'unresolved') continue;
@@ -969,6 +1031,20 @@ export function buildMassingData(
     const pts = (c as number[][]).map(q => { const l = m(point2274To3857([q[0]!, q[1]!])); return [l[0] ?? 0, l[1] ?? 0, q[2]!] as [number, number, number]; });
     if (pts.every(q => q.every(Number.isFinite))) { courtPlane = pts; break; }
   }
+  // the engine's parking terraces (fn_mf_terrace_plan), in local metres: centre, level (ft), level radius and ramp length (m)
+  let parkingTerraces: ParkingTerrace[] | undefined;
+  for (const el of elements) {
+    const list = el.type === 'building' ? el.properties?.parkingTerraces2274 : undefined;
+    if (!Array.isArray(list) || !list.length) continue;
+    const loc = (q: number[]): [number, number] => { const l = m(point2274To3857([q[0]!, q[1]!])); return [l[0] ?? 0, l[1] ?? 0]; };
+    parkingTerraces = (list as Array<{ x: number; y: number; zFt: number; rFt: number; rampFt: number; ramp2274?: number[][] }>).map(t => {
+      const c = loc([t.x, t.y]);
+      // local metres per foot, measured on the projection here rather than assumed
+      const e = loc([t.x + 100, t.y]); const perFt = Math.hypot(e[0] - c[0], e[1] - c[1]) / 100;
+      return { center: c, zFt: t.zFt, radiusM: t.rFt * perFt, rampM: t.rampFt * perFt, ...(t.ramp2274 ? { ramp: t.ramp2274.map(loc) } : {}) };
+    });
+    break;
+  }
   const retainingWalls: Array<{ id: string; path: number[][]; heightM: number }> = [];
   for (const el of elements) {
     const p = el.properties as { kind?: unknown; wallPath2274?: unknown; wallHeightFt?: unknown } | undefined;
@@ -982,13 +1058,27 @@ export function buildMassingData(
   const tieRing = authoredDrive?.geometry.coordinates[0];
   const conceptDriveTie = tie?.length===2 && tie.every(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite)) && (tieRing?.length??0)>=4 ?
     { from:m(tie[0]!) as XY,to:m(tie[1]!) as XY,ring:tieRing!.map(q=>m(q) as XY) } : undefined;
+  // an open podium's at-grade courtyard: a dog run and grill stations on its level terrace, clear of the pool deck
+  // (owner, 12-09: "You would program that with dog park, grill areas, etc."); id court:<green> stands them on its pad
+  for (const el of drawable) {
+    if (el.type !== 'greenspace' || el.properties?.atGrade !== true) continue;
+    const court = (el.geometry.coordinates[0] ?? []).map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; });
+    const inCourt = (r: Array<[number, number]>) => { const c = r.reduce((a, q) => [a[0] + q[0] / r.length, a[1] + q[1] / r.length], [0, 0]); return pointInPolygon(c[0]!, c[1]!, [court]); };
+    const decks = drawable.filter(b => b.type === 'building' && propertiesOutdoor(b))
+      .map(b => (b.geometry.coordinates[0] ?? []).map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; }))
+      .filter(r => r.length >= 3 && inCourt(r));
+    // the podium deck's own courts (the raised band) cover part of the ground the at-grade court's outline reaches
+    const deckBands = drawable.filter(g => g.type === 'greenspace' && g.properties?.atGrade !== true)
+      .map(g => g.geometry.coordinates.map(r => r.map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })));
+    slabs.push(...courtAmenities(`court:${el.id}`, court, decks, deckBands));
+  }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain,
     ...(terrain && parcelLocal.length>=3 && (mappedFrontage.length>=2||apartmentEntries.length) ? { entrySite: {
       parcel:parcelLocal,frontage:mappedFrontage,entries:apartmentEntries,buildings:builtPolys,hazards:hazardPolys,
       vehicles:inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')
         &&(!p.id?.startsWith('illustration:street-connection')||p.ramp?.toward))),
     }} : {}), ...(referenceGrade ? { referenceGrade } : {}), ...(conceptDriveTie ? { conceptDriveTie } : {}),
-    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}),
+    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}), ...(parkingTerraces ? { parkingTerraces } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(

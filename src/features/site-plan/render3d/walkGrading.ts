@@ -28,7 +28,9 @@ export interface FinishedWalk {
   maxAdjustmentM: number;
   /** Physical top of concrete, not the neighbouring terrain or a draw offset. */
   heightAt(x: number, y: number): number | null;
-  near(x: number, y: number): { z: number; distanceM: number } | null;
+  /** The nearest point of the centreline within reach: its level, how far, and where (a driveway apron reads which side
+   *  of the street the walk is on from it). */
+  near(x: number, y: number): { z: number; distanceM: number; at: XY } | null;
 }
 
 export function sampleWalk(path: XY[], step = .8): { at: XY; s: number; turn: boolean }[] {
@@ -134,12 +136,12 @@ export function sectionWalk(id: string, kind: FinishedWalk['kind'], raw: Sample[
   const at=lookup(triangles,t=>t.bounds);
   const along=lookup(stations.slice(1).map((b,i)=>({a:stations[i]!,b})),q=>bounds([q.a.at,q.b.at]),widthM/2+3);
   const edge=(x:number,y:number, reach:number)=>{
-    let best=reach*reach,result: {z:number;distanceM:number}|null=null;
+    let best=reach*reach,result: {z:number;distanceM:number;at:XY}|null=null;
     for(const {a,b} of along(x,y)){
       const dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1],ll=dx*dx+dy*dy;
       const t=clamp(((x-a.at[0])*dx+(y-a.at[1])*dy)/ll);
       const dd=(x-a.at[0]-t*dx)**2+(y-a.at[1]-t*dy)**2;
-      if(dd<best){best=dd;result={z:a.z+(b.z-a.z)*t,distanceM:Math.sqrt(dd)};}
+      if(dd<best){best=dd;result={z:a.z+(b.z-a.z)*t,distanceM:Math.sqrt(dd),at:[a.at[0]+t*dx,a.at[1]+t*dy]};}
     }
     return result;
   };

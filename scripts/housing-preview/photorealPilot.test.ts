@@ -23,7 +23,9 @@ describe('revision-four exterior pilots', () => {
 
   it('places a three-house row with fewer openings on its interior unit and rejects disconnected alleys', () => {
     const fixture = pilotSite('pilot-alley-row');
-    const data = buildMassingData(fixture.elements, { parcelRing: fixture.site.coordinates[0] as number[][] });
+    const data = buildMassingData(fixture.elements, {
+      parcelRing: fixture.site.coordinates[0] as number[][], reviewHomeIds: new Set(fixture.requests.map(r => r.designId)),
+    });
     expect(data.authoredHomes).toEqual(fixture.requests.map(r => r.houseId));
     const glass = (id: string) => data.windows.filter(w => w.id === id).length;
     expect(glass(fixture.targetId)).toBeLessThan(glass('fixture-house-1'));
@@ -41,7 +43,9 @@ describe('revision-four exterior pilots', () => {
 
   it('places both Motor Court garage doors on one court and one mapped street approach', () => {
     const fixture = pilotSite('pilot-motor-court');
-    const data = buildMassingData(fixture.elements, { parcelRing: fixture.site.coordinates[0] as number[][] });
+    const data = buildMassingData(fixture.elements, {
+      parcelRing: fixture.site.coordinates[0] as number[][], reviewHomeIds: new Set(fixture.requests.map(r => r.designId)),
+    });
     expect(data.authoredHomes).toContain(fixture.targetId);
     expect(data.slabs.filter(s => s.id === fixture.targetId && s.approach?.kind === 'apron')).toHaveLength(2);
     expect(fixture.elements.filter(e => e.id.startsWith(fixture.targetId + '-home-') && e.properties.kind === 'driveway')).toHaveLength(2);

@@ -1,0 +1,428 @@
+// PROTOTYPE (design-fast.md). One ground mesh from the grading plan: a lazily sampled height lattice, a quadtree refined
+// where the plan bends, cells crossed by a finish edge split on that edge, heights per side of the edge, skirts where
+// the two sides differ. Not wired into buildSiteModel; measured by __gm_fast__/proto.test.ts.
+
+export interface ProtoRegion {
+  owner: string;
+  /** 0 open ground (lawn-like), others their own height class */
+  heightClass: number;
+  priority: number;
+  rings: number[][][];
+  /** exact height on this finish, where the plan has one (a pad, a court plane, a graded walk) */
+  exact?: (x: number, y: number) => number | null;
+  paved?: boolean;
+}
+
+export interface ProtoOptions {
+  /** side of a lattice square, m */
+  pitch?: number;
+  /** largest cell, in lattice squares (power of two) */
+  rootCells?: number;
+  /** a cell crossed by a finish edge is no larger than this many lattice squares */
+  breakCells?: number;
+  /** refine until the plan at a cell's middle and edge middles is within this of the cell, m */
+  tol?: number;
+  nudge?: number;
+  weld?: number;
+  /** where the ground is measured against the plan (the property); elsewhere tolOut and minOut apply */
+  fine?: (x: number, y: number) => boolean;
+  tolOut?: number;
+  minOut?: number;
+  /** lines the plan bends on without a change of finish: the mesh gets an edge there, nothing else changes */
+  creases?: number[][][];
+}
+
+export interface ProtoStats {
+  windowM2: number; nodes: number; planEvals: number; sideEvals: number; leaves: number; leavesBySize: Record<string, number>;
+  breakCells: number; pieces: number; tinyPieces: number; triangles: number; trianglesByClass: Record<string, number>;
+  skirtQuads: number; skirtFaceM2: number; segments: number; fanned: number;
+  ms: { raster: number; refine: number; split: number; emit: number; total: number };
+}
+
+export interface ProtoMesh {
+  /** xyz per vertex, three vertices per triangle */
+  positions: Float32Array;
+  /** region index per triangle (-1 open ground, -2 skirt) */
+  triRegion: Int32Array;
+  stats: ProtoStats;
+  skirts: Array<{ a: [number, number]; b: [number, number]; lo: [number, number]; hi: [number, number]; between: [number, number] }>;
+  heightAt(x: number, y: number): number;
+  last: { tri: number };
+  owners: string[];
+}
+
+const inRing = (x: number, y: number, r: number[][]): boolean => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const xi = r[i]![0]!, yi = r[i]![1]!, xj = r[j]![0]!, yj = r[j]![1]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+
+export function buildGroundProto(plan: (x: number, y: number) => number, regionsIn: ProtoRegion[], box: [number, number, number, number], o: ProtoOptions = {}): ProtoMesh {
+  const pitch = o.pitch ?? 1, ROOT = o.rootCells ?? 8, BRK = o.breakCells ?? 2, tol = o.tol ?? 0.0127, nudge = o.nudge ?? 0.02, weld = o.weld ?? 0.005;
+  const now = () => performance.now();
+  const t0 = now();
+  const regions = regionsIn.filter(r => (r.rings[0]?.length ?? 0) >= 3).sort((a, b) => b.priority - a.priority);
+  // lattice: nodes at ox + i * pitch, on the half metre so the wall scan's samples (terrain.ts stepWalls) are reused
+  const span = ROOT * pitch;
+  const ox = Math.floor(box[0] / span) * span + 0.5, oy = Math.floor(box[2] / span) * span + 0.5;
+  const NX = Math.ceil((box[1] - ox) / span) * ROOT, NY = Math.ceil((box[3] - oy) / span) * ROOT;
+  const H = new Float32Array((NX + 1) * (NY + 1)).fill(NaN);
+  let planEvals = 0, sideEvals = 0;
+  const node = (i: number, j: number): number => {
+    const k = j * (NX + 1) + i;
+    let h = H[k]!;
+    if (h !== h) { h = plan(ox + i * pitch, oy + j * pitch); H[k] = h; planEvals++; }
+    return h;
+  };
+
+  // ---- regions: boxes, segments
+  const RB = new Float64Array(regions.length * 4);
+  const SX0: number[] = [], SY0: number[] = [], SX1: number[] = [], SY1: number[] = [];
+  regions.forEach((r, n) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of r.rings[0]!) { x0 = Math.min(x0, p[0]!); x1 = Math.max(x1, p[0]!); y0 = Math.min(y0, p[1]!); y1 = Math.max(y1, p[1]!); }
+    RB[n * 4] = x0; RB[n * 4 + 1] = x1; RB[n * 4 + 2] = y0; RB[n * 4 + 3] = y1;
+    for (const ring of r.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const ax = ring[j]![0]!, ay = ring[j]![1]!, bx = ring[i]![0]!, by = ring[i]![1]!;
+      if (Math.hypot(bx - ax, by - ay) < 1e-6) continue;
+      SX0.push(ax); SY0.push(ay); SX1.push(bx); SY1.push(by);
+    }
+  });
+  for (const ring of o.creases ?? []) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const ax = ring[j]![0]!, ay = ring[j]![1]!, bx = ring[i]![0]!, by = ring[i]![1]!;
+    if (Math.hypot(bx - ax, by - ay) < 1e-6) continue;
+    SX0.push(ax); SY0.push(ay); SX1.push(bx); SY1.push(by);
+  }
+  const regionAt = (x: number, y: number): number => {
+    for (let n = 0; n < regions.length; n++) {
+      if (x < RB[n * 4]! || x > RB[n * 4 + 1]! || y < RB[n * 4 + 2]! || y > RB[n * 4 + 3]!) continue;
+      const rg = regions[n]!.rings;
+      if (!inRing(x, y, rg[0]!)) continue;
+      let hole = false;
+      for (let h = 1; h < rg.length; h++) if (inRing(x, y, rg[h]!)) { hole = true; break; }
+      if (!hole) return n;
+    }
+    return -1;
+  };
+  // ---- the finish at every lattice square's middle, painted lowest priority first
+  const top = new Int32Array(NX * NY).fill(-1);
+  const xs: number[] = [];
+  for (let n = regions.length - 1; n >= 0; n--) {
+    const rg = regions[n]!.rings;
+    const j0 = Math.max(0, Math.floor((RB[n * 4 + 2]! - oy) / pitch - 0.5)), j1 = Math.min(NY - 1, Math.ceil((RB[n * 4 + 3]! - oy) / pitch - 0.5));
+    for (let j = j0; j <= j1; j++) {
+      const y = oy + (j + 0.5) * pitch;
+      xs.length = 0;
+      for (const ring of rg) for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
+        const yi = ring[i]![1]!, yk = ring[k]![1]!;
+        if ((yi > y) !== (yk > y)) xs.push(((ring[k]![0]! - ring[i]![0]!) * (y - yi)) / (yk - yi) + ring[i]![0]!);
+      }
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[q]! - ox) / pitch - 0.5)), i1 = Math.min(NX - 1, Math.floor((xs[q + 1]! - ox) / pitch - 0.5));
+        for (let i = i0; i <= i1; i++) top[j * NX + i] = n;
+      }
+    }
+  }
+  // ---- segments binned by break cell
+  const BN = BRK, BX = NX / BN, BY = NY / BN, bsize = BN * pitch;
+  const bins: Array<number[] | undefined> = new Array(BX * BY);
+  for (let s = 0; s < SX0.length; s++) {
+    const ax = SX0[s]!, ay = SY0[s]!, bx = SX1[s]!, by = SY1[s]!;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - ox) / bsize)), i1 = Math.min(BX - 1, Math.floor((Math.max(ax, bx) - ox) / bsize));
+    const j0 = Math.max(0, Math.floor((Math.min(ay, by) - oy) / bsize)), j1 = Math.min(BY - 1, Math.floor((Math.max(ay, by) - oy) / bsize));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      // the segment against the cell (slab test)
+      const cx0 = ox + i * bsize, cy0 = oy + j * bsize, cx1 = cx0 + bsize, cy1 = cy0 + bsize;
+      let ta = 0, tb = 1; const dx = bx - ax, dy = by - ay; let ok = true;
+      for (const [p, q] of [[-dx, ax - cx0], [dx, cx1 - ax], [-dy, ay - cy0], [dy, cy1 - ay]] as const) {
+        if (p === 0) { if (q < 0) { ok = false; break; } } else { const r = q / p; if (p < 0) { if (r > tb) { ok = false; break; } if (r > ta) ta = r; } else { if (r < ta) { ok = false; break; } if (r < tb) tb = r; } }
+      }
+      if (ok) (bins[j * BX + i] ??= []).push(s);
+    }
+  }
+  const tRaster = now();
+
+  // ---- quadtree: leaves as (i, j, n) in lattice squares
+  const leaves: number[] = [];
+  const hasBreak = (i: number, j: number, n: number): boolean => {
+    for (let b = Math.floor(j / BN); b < (j + n) / BN; b++) for (let a = Math.floor(i / BN); a < (i + n) / BN; a++) if (bins[b * BX + a]) return true;
+    return false;
+  };
+  const leafBreak: boolean[] = [];
+  const refine = (i: number, j: number, n: number): void => {
+    const x = ox + i * pitch, y = oy + j * pitch, w = n * pitch, h = n / 2;
+    const fine = !o.fine || o.fine(x + w / 2, y + w / 2) || o.fine(x, y) || o.fine(x + w, y) || o.fine(x, y + w) || o.fine(x + w, y + w);
+    const brk = hasBreak(i, j, n);
+    if (brk && n > (fine ? BN : Math.max(BN, o.minOut ?? 4))) { refine(i, j, h); refine(i + h, j, h); refine(i, j + h, h); refine(i + h, j + h, h); return; }
+    if (!brk && n >= 2) {
+      const a = node(i, j), b = node(i + n, j), c = node(i, j + n), d = node(i + n, j + n);
+      const err = Math.max(
+        Math.min(Math.abs(node(i + h, j + h) - (a + d) / 2), Math.abs(node(i + h, j + h) - (b + c) / 2)),
+        Math.abs(node(i + h, j) - (a + b) / 2), Math.abs(node(i, j + h) - (a + c) / 2), Math.abs(node(i + n, j + h) - (b + d) / 2), Math.abs(node(i + h, j + n) - (c + d) / 2));
+      if (fine ? err > tol : (n > (o.minOut ?? 4) && err > (o.tolOut ?? 0.075))) { refine(i, j, h); refine(i + h, j, h); refine(i, j + h, h); refine(i + h, j + h, h); return; }
+    }
+    leaves.push(i, j, n); leafBreak.push(brk);
+  };
+  for (let j = 0; j < NY; j += ROOT) for (let i = 0; i < NX; i += ROOT) refine(i, j, ROOT);
+  const tRefine = now();
+
+  // ---- vertices and the registry of vertices on lattice lines
+  const vid = new Map<number, number>();
+  const VX: number[] = [], VY: number[] = [];
+  const vertex = (x: number, y: number): number => {
+    const k = Math.round((x - ox) * 1e4) * 67108864 + Math.round((y - oy) * 1e4);
+    let v = vid.get(k);
+    if (v === undefined) { v = VX.length; VX.push(x); VY.push(y); vid.set(k, v); }
+    return v;
+  };
+  // on-line vertices, by line and lattice square along it: key = (dir, line, square)
+  const onLine = new Map<number, number[]>();
+  const lineKey = (dir: number, line: number, sq: number) => (dir * 8192 + line) * 8192 + sq;
+  const reg = new Set<number>();
+  const register = (v: number): void => {
+    if (reg.has(v)) return; reg.add(v);
+    const fx = (VX[v]! - ox) / pitch, fy = (VY[v]! - oy) / pitch;
+    const ix = Math.round(fx), iy = Math.round(fy);
+    const onX = Math.abs(fx - ix) < 1e-7, onY = Math.abs(fy - iy) < 1e-7;
+    if (onX) { const k = lineKey(0, ix, Math.floor(fy + 1e-9)); const l = onLine.get(k); if (l) l.push(v); else onLine.set(k, [v]); }
+    if (onY) { const k = lineKey(1, iy, Math.floor(fx + 1e-9)); const l = onLine.get(k); if (l) l.push(v); else onLine.set(k, [v]); }
+  };
+  /** vertices strictly between two points of one lattice line, in order from a to b */
+  const between = (ax: number, ay: number, bx: number, by: number): number[] | null => {
+    const vertical = ax === bx;
+    if (!vertical && ay !== by) return null;
+    const c = vertical ? (ax - ox) / pitch : (ay - oy) / pitch, line = Math.round(c);
+    if (Math.abs(c - line) > 1e-7) return null;
+    const a = vertical ? ay : ax, b = vertical ? by : bx, lo = Math.min(a, b), hi = Math.max(a, b), o0 = vertical ? oy : ox;
+    let out: number[] | null = null;
+    for (let sq = Math.floor((lo - o0) / pitch + 1e-9); sq <= Math.floor((hi - o0) / pitch - 1e-9); sq++) {
+      const l = onLine.get(lineKey(vertical ? 0 : 1, line, sq));
+      if (!l) continue;
+      for (const v of l) { const t = vertical ? VY[v]! : VX[v]!; if (t > lo + 1e-5 && t < hi - 1e-5) (out ??= []).push(v); }
+    }
+    if (out && out.length > 1) { const V = vertical ? VY : VX; out.sort((p, q) => (a < b ? V[p]! - V[q]! : V[q]! - V[p]!)); }
+    return out;
+  };
+
+  // ---- split every break cell on its segments
+  interface Piece { xy: number[]; region: number; cx: number; cy: number; v: number[] }
+  const cellPieces = new Map<number, Piece[]>();
+  let pieces = 0, tiny = 0, breakCells = 0;
+  const splitCell = (i: number, j: number, n: number): Piece[] => {
+    const x0 = ox + i * pitch, y0 = oy + j * pitch, x1 = ox + (i + n) * pitch, y1 = oy + (j + n) * pitch;
+    let polys: number[][] = [[x0, y0, x1, y0, x1, y1, x0, y1]];
+    const seen = new Set<number>();
+    for (let b = Math.floor(j / BN); b < (j + n) / BN; b++) for (let a = Math.floor(i / BN); a < (i + n) / BN; a++) for (const s of bins[b * BX + a] ?? []) {
+      if (seen.has(s)) continue; seen.add(s);
+      const ax = SX0[s]!, ay = SY0[s]!, bx = SX1[s]!, by = SY1[s]!, dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+      const nx = -dy / len, ny = dx / len;
+      const next: number[][] = [];
+      for (const p of polys) {
+        const m = p.length / 2;
+        // does the segment itself run through this piece's inside?
+        let ta = 0, tb = 1, through = true;
+        for (let k = 0; k < m && through; k++) {
+          const px = p[k * 2]!, py = p[k * 2 + 1]!, qx = p[((k + 1) % m) * 2]!, qy = p[((k + 1) % m) * 2 + 1]!;
+          const ex = qx - px, ey = qy - py;              // inside is to the left (counter-clockwise pieces)
+          const da = ex * (ay - py) - ey * (ax - px), db = ex * (by - py) - ey * (bx - px);
+          if (da < 0 && db < 0) through = false;
+          else if (da < 0) ta = Math.max(ta, da / (da - db));
+          else if (db < 0) tb = Math.min(tb, da / (da - db));
+        }
+        if (!through || (tb - ta) * len < 1e-4) { next.push(p); continue; }
+        const left: number[] = [], right: number[] = [];
+        let minD = 0, maxD = 0;
+        for (let k = 0; k < m; k++) {
+          const px = p[k * 2]!, py = p[k * 2 + 1]!, qx = p[((k + 1) % m) * 2]!, qy = p[((k + 1) % m) * 2 + 1]!;
+          let dp = (px - ax) * nx + (py - ay) * ny, dq = (qx - ax) * nx + (qy - ay) * ny;
+          if (Math.abs(dp) < 1e-6) dp = 0; if (Math.abs(dq) < 1e-6) dq = 0;
+          minD = Math.min(minD, dp); maxD = Math.max(maxD, dp);
+          if (dp >= 0) left.push(px, py);
+          if (dp <= 0) right.push(px, py);
+          if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) {
+            let ix: number, iy: number;
+            // on an axis line the crossing is computed from the segment alone, so both cells that share the line agree
+            if (px === qx && Math.abs(dx) > 1e-12) { ix = px; iy = ay + (px - ax) * (dy / dx); }
+            else if (py === qy && Math.abs(dy) > 1e-12) { iy = py; ix = ax + (py - ay) * (dx / dy); }
+            else { const t = dp / (dp - dq); ix = px + (qx - px) * t; iy = py + (qy - py) * t; }
+            left.push(ix, iy); right.push(ix, iy);
+          }
+        }
+        if (minD < -1e-6 && maxD > 1e-6 && left.length >= 6 && right.length >= 6) next.push(left, right); else next.push(p);
+      }
+      polys = next;
+    }
+    const out: Piece[] = [];
+    for (const p of polys) {
+      const m = p.length / 2; let cx = 0, cy = 0, area = 0;
+      for (let k = 0; k < m; k++) { cx += p[k * 2]!; cy += p[k * 2 + 1]!; const q = ((k + 1) % m) * 2; area += p[k * 2]! * p[q + 1]! - p[q]! * p[k * 2 + 1]!; }
+      cx /= m; cy /= m;
+      if (Math.abs(area) / 2 < 1e-4) tiny++;
+      if (Math.abs(area) / 2 < 1e-9) continue;
+      const v: number[] = [];
+      for (let k = 0; k < m; k++) { const id = vertex(p[k * 2]!, p[k * 2 + 1]!); if (v[v.length - 1] !== id && v[0] !== id) v.push(id); register(id); }
+      if (v.length < 3) continue;
+      out.push({ xy: p, region: regionAt(cx, cy), cx, cy, v });
+    }
+    pieces += out.length;
+    return out;
+  };
+  const nLeaves = leaves.length / 3;
+  for (let l = 0; l < nLeaves; l++) {
+    const i = leaves[l * 3]!, j = leaves[l * 3 + 1]!, n = leaves[l * 3 + 2]!;
+    // every leaf corner is a vertex on its lines
+    register(vertex(ox + i * pitch, oy + j * pitch)); register(vertex(ox + (i + n) * pitch, oy + j * pitch));
+    register(vertex(ox + (i + n) * pitch, oy + (j + n) * pitch)); register(vertex(ox + i * pitch, oy + (j + n) * pitch));
+    if (leafBreak[l]) { cellPieces.set(l, splitCell(i, j, n)); breakCells++; }
+  }
+  const tSplit = now();
+
+  // ---- heights: one per vertex and height class, welded where the plan is continuous
+  const VH = new Map<number, number[]>();      // vertex -> [class, h, class, h, ...]
+  const classOf = (r: number) => (r < 0 ? 0 : regions[r]!.heightClass);
+  const heightOf = (v: number, r: number, cx: number, cy: number): number => {
+    const x = VX[v]!, y = VY[v]!;
+    const fx = (x - ox) / pitch, fy = (y - oy) / pitch, ix = Math.round(fx), iy = Math.round(fy);
+    const cls = classOf(r);
+    let list = VH.get(v);
+    if (list) for (let k = 0; k < list.length; k += 2) if (list[k] === cls) return list[k + 1]!;
+    let h: number | null = r >= 0 && regions[r]!.exact ? regions[r]!.exact!(x, y) : null;
+    if (h == null) {
+      const d = Math.hypot(cx - x, cy - y) || 1;
+      h = plan(x + ((cx - x) / d) * nudge, y + ((cy - y) / d) * nudge); sideEvals++;
+    }
+    if (!list) { list = []; VH.set(v, list); }
+    for (let k = 0; k < list.length; k += 2) if (Math.abs(list[k + 1]! - h) < weld) { h = list[k + 1]!; break; }
+    list.push(cls, h);
+    void ix; void iy;
+    return h;
+  };
+
+  // ---- emit
+  const P: number[] = [], TR: number[] = [];
+  const tri = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, r: number) => { P.push(ax, ay, az, bx, by, bz, cx, cy, cz); TR.push(r); };
+  let fanned = 0;
+  const edgeSeen = new Map<number, number[]>();   // edge -> [region, ha, hb]
+  const skirts: ProtoMesh['skirts'] = [];
+  let skirtFace = 0;
+  const emitPoly = (v: number[], hz: number[], r: number, breakPiece: boolean): void => {
+    // vertices other cells put on this polygon's lattice-line edges
+    let vv = v, hh = hz, extra = false;
+    const m = v.length;
+    for (let k = 0; k < m; k++) {
+      const a = v[k]!, b = v[(k + 1) % m]!;
+      const ins = between(VX[a]!, VY[a]!, VX[b]!, VY[b]!);
+      if (ins) {
+        if (!extra) { vv = []; hh = []; for (let q = 0; q <= k; q++) { vv.push(v[q]!); hh.push(hz[q]!); } extra = true; }
+        const L = Math.hypot(VX[b]! - VX[a]!, VY[b]! - VY[a]!);
+        for (const w of ins) { const t = Math.hypot(VX[w]! - VX[a]!, VY[w]! - VY[a]!) / L; vv.push(w); hh.push(hz[k]! + (hz[(k + 1) % m]! - hz[k]!) * t); }
+      }
+      if (extra && k + 1 < m) { vv.push(v[k + 1]!); hh.push(hz[k + 1]!); }
+      if (breakPiece) {
+        const key = Math.min(a, b) * 4194304 + Math.max(a, b), ha = hz[k]!, hb = hz[(k + 1) % m]!;
+        const other = edgeSeen.get(key);
+        if (!other) edgeSeen.set(key, a < b ? [r, ha, hb] : [r, hb, ha]);
+        else {
+          const [r2, ga, gb] = other as [number, number, number];
+          const la = a < b ? ha : hb, lb = a < b ? hb : ha, lo = Math.min(a, b), hi = Math.max(a, b);
+          if (Math.abs(la - ga) > weld || Math.abs(lb - gb) > weld) {
+            const ax = VX[lo]!, ay = VY[lo]!, bx = VX[hi]!, by = VY[hi]!;
+            tri(ax, ay, la, bx, by, lb, bx, by, gb, -2); tri(ax, ay, la, bx, by, gb, ax, ay, ga, -2);
+            skirts.push({ a: [ax, ay], b: [bx, by], lo: [Math.min(la, ga), Math.min(lb, gb)], hi: [Math.max(la, ga), Math.max(lb, gb)], between: [r, r2] });
+            skirtFace += Math.hypot(bx - ax, by - ay) * (Math.abs(la - ga) + Math.abs(lb - gb)) / 2;
+          }
+        }
+      }
+    }
+    const k = vv.length;
+    if (!extra) {
+      for (let q = 1; q + 1 < k; q++) tri(VX[vv[0]!]!, VY[vv[0]!]!, hh[0]!, VX[vv[q]!]!, VY[vv[q]!]!, hh[q]!, VX[vv[q + 1]!]!, VY[vv[q + 1]!]!, hh[q + 1]!, r);
+      return;
+    }
+    // a corner whose two edges took no extra vertex fans the polygon without a flat triangle
+    const isCorner = (id: number) => v.indexOf(id) >= 0;
+    for (let q = 0; q < k; q++) {
+      if (isCorner(vv[q]!) && isCorner(vv[(q + 1) % k]!) && isCorner(vv[(q + k - 1) % k]!)) {
+        for (let e = 1; e + 1 < k; e++) { const b1 = (q + e) % k, b2 = (q + e + 1) % k; tri(VX[vv[q]!]!, VY[vv[q]!]!, hh[q]!, VX[vv[b1]!]!, VY[vv[b1]!]!, hh[b1]!, VX[vv[b2]!]!, VY[vv[b2]!]!, hh[b2]!, r); }
+        return;
+      }
+    }
+    fanned++;
+    let cx = 0, cy = 0, cz = 0;
+    for (let q = 0; q < m; q++) { cx += VX[v[q]!]!; cy += VY[v[q]!]!; cz += hz[q]!; }
+    cx /= m; cy /= m; cz /= m;
+    for (let q = 0; q < k; q++) { const n2 = (q + 1) % k; tri(cx, cy, cz, VX[vv[q]!]!, VY[vv[q]!]!, hh[q]!, VX[vv[n2]!]!, VY[vv[n2]!]!, hh[n2]!, r); }
+  };
+  const leavesBySize: Record<string, number> = {};
+  for (let l = 0; l < nLeaves; l++) {
+    const i = leaves[l * 3]!, j = leaves[l * 3 + 1]!, n = leaves[l * 3 + 2]!;
+    leavesBySize[n * pitch] = (leavesBySize[n * pitch] ?? 0) + 1;
+    const ps = cellPieces.get(l);
+    if (ps) {
+      for (const p of ps) {
+        const hz = p.v.map(v => {
+          // a lattice node clear of every edge is the plan's own sample
+          return heightOf(v, p.region, p.cx, p.cy);
+        });
+        emitPoly(p.v, hz, p.region, true);
+      }
+      continue;
+    }
+    const r = top[j * NX + i]!;
+    const a = node(i, j), b = node(i + n, j), c = node(i + n, j + n), d = node(i, j + n);
+    const va = vertex(ox + i * pitch, oy + j * pitch), vb = vertex(ox + (i + n) * pitch, oy + j * pitch), vc = vertex(ox + (i + n) * pitch, oy + (j + n) * pitch), vd = vertex(ox + i * pitch, oy + (j + n) * pitch);
+    // a corner shared with a break cell takes the height that cell gave it for this finish
+    const hs = [a, b, c, d];
+    [va, vb, vc, vd].forEach((v, q) => { const list = VH.get(v); if (list) { const cls = classOf(r); for (let k = 0; k < list.length; k += 2) if (list[k] === cls) hs[q] = list[k + 1]!; } });
+    // the diagonal that fits the plan at the middle
+    if (n >= 2) {
+      const mid = node(i + n / 2, j + n / 2);
+      if (Math.abs(mid - (hs[1]! + hs[3]!) / 2) < Math.abs(mid - (hs[0]! + hs[2]!) / 2)) { emitPoly([vb, vc, vd, va], [hs[1]!, hs[2]!, hs[3]!, hs[0]!], r, false); continue; }
+    }
+    emitPoly([va, vb, vc, vd], hs, r, false);
+  }
+  const tEmit = now();
+
+  const positions = new Float32Array(P), triRegion = new Int32Array(TR);
+  const byClass: Record<string, number> = {};
+  for (const r of TR) { const c = r === -2 ? 'skirt' : r === -1 ? 'open' : regions[r]!.owner.split(':')[0]!; byClass[c] = (byClass[c] ?? 0) + 1; }
+  // a point's height on the mesh, for the exactness check
+  const cell = 2, gx = Math.ceil((NX * pitch) / cell), gy = Math.ceil((NY * pitch) / cell);
+  let index: Array<number[] | undefined> | null = null;
+  const last = { tri: -1 };
+  const heightAt = (x: number, y: number): number => {
+    if (!index) {
+      index = new Array(gx * gy);
+      for (let t = 0; t < TR.length; t++) {
+        if (TR[t] === -2) continue;
+        const k = t * 9, xa = positions[k]!, ya = positions[k + 1]!, xb = positions[k + 3]!, yb = positions[k + 4]!, xc = positions[k + 6]!, yc = positions[k + 7]!;
+        const i0 = Math.max(0, Math.floor((Math.min(xa, xb, xc) - ox) / cell)), i1 = Math.min(gx - 1, Math.floor((Math.max(xa, xb, xc) - ox) / cell));
+        const j0 = Math.max(0, Math.floor((Math.min(ya, yb, yc) - oy) / cell)), j1 = Math.min(gy - 1, Math.floor((Math.max(ya, yb, yc) - oy) / cell));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) (index[j * gx + i] ??= []).push(t);
+      }
+    }
+    const i = Math.floor((x - ox) / cell), j = Math.floor((y - oy) / cell);
+    if (i < 0 || j < 0 || i >= gx || j >= gy) return NaN;
+    for (const t of index[j * gx + i] ?? []) {
+      const k = t * 9, ax = positions[k]!, ay = positions[k + 1]!, bx = positions[k + 3]!, by = positions[k + 4]!, cx = positions[k + 6]!, cy = positions[k + 7]!;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d, q = 1 - u - w;
+      if (u < -1e-7 || w < -1e-7 || q < -1e-7) continue;
+      last.tri = t;
+      return u * positions[k + 2]! + w * positions[k + 5]! + q * positions[k + 8]!;
+    }
+    return NaN;
+  };
+  return {
+    positions, triRegion, skirts, heightAt, last, owners: regions.map(r => r.owner),
+    stats: {
+      windowM2: NX * NY * pitch * pitch, nodes: (NX + 1) * (NY + 1), planEvals, sideEvals, leaves: nLeaves, leavesBySize, breakCells, pieces, tinyPieces: tiny,
+      triangles: TR.length, trianglesByClass: byClass, skirtQuads: skirts.length, skirtFaceM2: skirtFace, segments: SX0.length, fanned,
+      ms: { raster: tRaster - t0, refine: tRefine - tRaster, split: tSplit - tRefine, emit: tEmit - tSplit, total: tEmit - t0 },
+    },
+  };
+}

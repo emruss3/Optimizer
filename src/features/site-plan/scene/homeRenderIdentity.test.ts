@@ -145,7 +145,10 @@ describe('selected home identity in the drawing and 3D model', () => {
       reason: expect.stringMatching(reason),
       designId: expect.any(String),
     }]);
-    expect(data.slabs.find(s => s.id === el.id)?.label).toContain('schematic only');
+    expect(data.slabs.find(s => s.id === el.id)).toMatchObject({ homeFootprint: true, label: expect.stringContaining('pad only') });
+    expect(data.slabs.filter(s => s.id === el.id && !s.approach).every(s => s.homeFootprint)).toBe(true);
+    expect(data.windows.filter(s => s.id === el.id)).toEqual([]);
+    expect(data.roofs.filter(s => s.id === el.id)).toEqual([]);
     expect(appearanceRevision([el])).not.toBe(appearanceRevision([house()]));
   });
 });

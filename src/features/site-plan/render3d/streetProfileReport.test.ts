@@ -93,6 +93,31 @@ describe('earthwork from the grading itself (audit 99ebcc9: quantities)', async 
     expect(e.streetFillCy).toBe(0);
     expect(e.disturbedAcres).toBeCloseTo(300 / 4046.86, 2);
   });
+  // site audit 12-10, GP-3: 4.65 acres disturbed on a 2.88-acre site
+  it('splits the disturbed ground by the property line: on it, in the street right-of-way, and past it', () => {
+    // 20 x 10 m raised 1 m, 10 x 10 m lowered 0.5 m; the property line is x <= 16, the right-of-way x in [16, 36)
+    const graded = { heightAt: (x: number, y: number) => (x >= 0 && x < 20 && y >= 0 && y < 10 ? 1 : x >= 30 && x < 40 && y >= 0 && y < 10 ? -0.5 : 0) };
+    const rings: Array<Array<[number, number]>> = [[[0, 0], [40, 0], [40, 10], [0, 10]]];
+    const whole = earthworkTakeoff(flat, graded, rings, [], 5, 1);
+    const site = { ring: [[-5, -5], [16, -5], [16, 15], [-5, 15]] as Array<[number, number]>, rightOfWay: (x: number) => x >= 16 && x < 36 };
+    const split = earthworkTakeoff(flat, graded, rings, [], 5, 1, 0.02, [], [], site);
+    // the property line moves no earth
+    expect(split.cutCy).toBe(whole.cutCy);
+    expect(split.fillCy).toBe(whole.fillCy);
+    expect(split.disturbedAcres).toBe(whole.disturbedAcres);
+    expect(whole.disturbedSf).toBeUndefined();
+    const d = split.disturbedSf!;
+    // 16 x 10 m on the property, 4 + 6 = 10 x 10 m in the right-of-way, 4 x 10 m past both
+    expect(d.property).toBe(Math.round(160 * 10.7639104167));
+    expect(d.rightOfWay).toBe(Math.round(100 * 10.7639104167));
+    expect(d.offProperty).toBe(Math.round(40 * 10.7639104167));
+    // the three parts are the old total
+    expect((d.property + d.rightOfWay + d.offProperty) / 43560).toBeCloseTo(whole.disturbedAcres, 2);
+    expect(Math.abs(d.property + d.rightOfWay + d.offProperty - Math.round(300 * 10.7639104167))).toBeLessThanOrEqual(1);
+    // with no right-of-way given, everything past the line is off the property
+    const plain = earthworkTakeoff(flat, graded, rings, [], 5, 1, 0.02, [], [], { ring: site.ring }).disturbedSf!;
+    expect(plain).toEqual({ property: d.property, rightOfWay: 0, offProperty: d.rightOfWay + d.offProperty });
+  });
   it('reads the designed streets of the test site as the 3D grading carries them', () => {
     // the through street's pavement, 30 ft wide, graded to its design
     const pave: Array<[number, number]> = [[0, -4.6], [300, -4.6], [300, 4.6], [0, 4.6]];

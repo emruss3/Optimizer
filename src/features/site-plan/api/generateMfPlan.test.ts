@@ -5,14 +5,17 @@ import {
   isContextContractError,
   listMfCandidates,
   generateMfSitePlanV2,
+  needsLeveling,
+  LEVELING_MAX_REQUESTS,
   generateThSitePlan,
   type MfPlanResponse,
-  explainStallCounts, parkingStatusOf,
-} from './generateMfPlan';
+  explainStallCounts, parkingStatusOf, mfPlanFailureCause, planFailureCause } from './generateMfPlan';
+import { needsRework, reworkToFitWarning } from './reworkToFit';
 
 const rpcMock = vi.fn();
+const invokeMock = vi.fn();
 vi.mock('../../../lib/supabase', () => ({
-  supabase: { rpc: (...args: unknown[]) => rpcMock(...args) },
+  supabase: { rpc: (...args: unknown[]) => rpcMock(...args), functions: { invoke: (...args: unknown[]) => invokeMock(...args) } },
 }));
 
 beforeEach(() => {
@@ -266,12 +269,12 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
   it('sends the context id on the wire — the contract, not a vibe', async () => {
     rpcMock.mockResolvedValue({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
     await generateMfSitePlanV2(669046, 'ctx-1', { seed: 3, persist: false });
-    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2_app', expect.objectContaining({
+    expect(rpcMock).toHaveBeenCalledWith('fn_engine_call', { p_fn: 'fn_generate_mf_site_plan_v2_app', p_args: expect.objectContaining({
       p_ogc_fid: 669046,
       p_context_id: 'ctx-1',
       p_seed: 3,
       p_persist: false,
-    }));
+    }) });
   });
 
   it('contract rejections come back as responses (surfaced), transport failures as null', async () => {
@@ -280,6 +283,119 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
     expect(rejected?.error).toBe('planner_context_parcel_mismatch');
     rpcMock.mockResolvedValue({ data: null, error: { message: '500' } });
     expect(await generateMfSitePlanV2(669046, 'ctx-1')).toBeNull();
+  });
+});
+
+describe('parking terraces reach the 3D (fn_mf_terrace_plan)', () => {
+  it('maps entry_grading.parking_terraces onto the building, ramp ring included', () => {
+    const p = engineEntryProps({}, { entry_grading: { parking_terraces: [{ x: 1, y: 2, z_ft: 510, r_ft: 30, ramp_ft: 165,
+      ramp_geom_2274: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } }, { x: 'bad' }] } });
+    expect(p.parkingTerraces2274).toEqual([{ x: 1, y: 2, zFt: 510, rFt: 30, rampFt: 165, ramp2274: [[0, 0], [1, 0], [1, 1], [0, 0]] }]);
+    expect(engineEntryProps({}, { entry_grading: {} }).parkingTerraces2274).toBeUndefined();
+  });
+});
+
+describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)', () => {
+  it('asks for the leveling pass in a second request when the first plan says it is pending', async () => {
+    const first = { parcel_ogc_fid: 1, buildings: [{ id: 'a' }], leveling: { pending: true } };
+    const leveled = { parcel_ogc_fid: 1, buildings: [{ id: 'b' }], leveling: { pending: false, applied: true } };
+    rpcMock.mockResolvedValueOnce({ data: first, error: null }).mockResolvedValueOnce({ data: leveled, error: null });
+    const out = await generateMfSitePlanV2(701867, 'ctx-1', { persist: false });
+    expect(rpcMock).toHaveBeenNthCalledWith(2, 'fn_engine_call', { p_fn: 'fn_mf_level_site_app', p_args: expect.objectContaining({ p_ogc_fid: 701867, p_plan: first, p_context_id: 'ctx-1' }) });
+    expect(out).toEqual(leveled);
+  });
+
+  it('keeps the first plan when nothing is pending or the second request fails', async () => {
+    rpcMock.mockResolvedValueOnce({ data: { parcel_ogc_fid: 1, leveling: { pending: false } }, error: null });
+    await generateMfSitePlanV2(1, 'ctx-1');
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    const first = { parcel_ogc_fid: 1, leveling: { pending: true } };
+    rpcMock.mockResolvedValueOnce({ data: first, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'timeout' } });
+    expect(await generateMfSitePlanV2(1, 'ctx-1')).toEqual(first);
+    expect(needsLeveling(null)).toBe(false);
+  });
+
+  it('keeps sending the plan back while the engine still has passes pending, up to the cap', async () => {
+    const pending = { parcel_ogc_fid: 1, leveling: { pending: true } };
+    rpcMock.mockResolvedValue({ data: pending, error: null });
+    await generateMfSitePlanV2(1, 'ctx-1');
+    expect(rpcMock).toHaveBeenCalledTimes(1 + LEVELING_MAX_REQUESTS);
+  });
+});
+
+describe('generateMfSitePlanV2 rework-to-fit (MF-3, MAX-6: 468 Ponder Pl, 101 homes with 95 fitted and no sign a rework was due)', () => {
+  // the stored 12-09 answer for 468 Ponder Pl (fid 659461)
+  const skipped = { parcel_ogc_fid: 659461, buildings: [{ id: 'a' }, { id: 'b' }], metrics: { units: 101 },
+    rework_to_fit: { version: 'rework_to_fit_v2', skipped: 'no time left in this call for a redraw' } };
+
+  it('a skipped rework shows a warning: the plan comes back as the engine sent it, with its home count, in one request', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: skipped, error: null });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(plan).toEqual(skipped);
+    expect(plan?.metrics?.units).toBe(101);
+    // skipped is not pending: no second request is made for it, on the direct path or the long one
+    expect(needsRework(plan)).toBe(false);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+    const warning = reworkToFitWarning(plan, Number(plan?.metrics?.units));
+    expect(warning?.state).toBe('skipped');
+    expect(warning?.message).toMatch(/^Rework to fit did not run\. The engine reported "no time left in this call for a redraw".*The count stays at 101 homes\.$/);
+  });
+
+  it('a pending rework is not run by the app yet: the plan is kept and the sheet is told it has not run', async () => {
+    invokeMock.mockReset();
+    const pending = { ...skipped, rework_to_fit: { version: 'rework_to_fit_v3', pending: true, target_homes: 101 } };
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(plan).toEqual(pending);
+    expect(needsRework(plan)).toBe(true);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(reworkToFitWarning(plan, 101)?.message).toMatch(/^Rework to fit has not run\..*to fit 101 homes in a further request.*The count stays at 101 homes\.$/);
+  });
+
+  // waits for the engine (owner or engine session): `rework_to_fit: {pending: true, target_homes: N}` in place of
+  // `skipped`, and a rework function on the engine-long allow-list (scope MAX-6 steps 1 and 2)
+  it.todo('a pending rework triggers one long call, and the reworked plan takes the sheet');
+  it.todo('a rework call that fails says so on the sheet and keeps the plan and its home count');
+});
+
+describe('generateMfSitePlanV2 past the 20 s limit', () => {
+  // 451 Ponder Pl (12-09): the plan took 16-23 s, the direct call was cancelled and the sheet said the solve failed
+  it('asks the long-running engine path for the same plan, unsaved, when the direct call times out', async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    invokeMock.mockResolvedValue({ data: { data: { parcel_ogc_fid: 659512, metrics: { units: 156 } } }, error: null });
+    const plan = await generateMfSitePlanV2(659512, 'ctx-9', { seed: 1 });
+    expect(invokeMock).toHaveBeenCalledWith('engine-long', { body: { fn: 'fn_generate_mf_site_plan_v2_app', args: expect.objectContaining({ p_ogc_fid: 659512, p_context_id: 'ctx-9', p_persist: false }), queue: true } });
+    expect((plan as { metrics?: { units?: number } } | null)?.metrics?.units).toBe(156);
+  });
+
+  it('does not retry other failures', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValue({ data: null, error: { message: '500' } });
+    expect(await generateMfSitePlanV2(659512, 'ctx-9')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed plan says why (multifamily audit, 12-10: every failure read "transport failure")', () => {
+  it('names a busy engine, a plan out of time, an engine error and a refusal; a silent failure stays a transport failure', async () => {
+    expect(planFailureCause({ code: 'ENGINE_BUSY', message: 'x' })).toMatch(/busy with other plans/);
+    expect(planFailureCause({ code: '57014', message: 'canceling statement due to statement timeout' })).toMatch(/longer than the engine allows/);
+    expect(planFailureCause({ code: '22012', message: 'division by zero' })).toBe('The plan engine reported an error: division by zero.');
+    expect(planFailureCause({ code: '42501', message: 'permission denied for function x' })).toMatch(/refused the request/);
+    expect(planFailureCause({ message: '500' })).toBe('The massing service did not respond (transport failure).');
+  });
+
+  it('keeps the cause of the last failed call and clears it when a plan arrives', async () => {
+    rpcMock.mockReset(); invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'no buildable area' } });
+    expect(await generateMfSitePlanV2(1, 'ctx-1', {})).toBeNull();
+    expect(mfPlanFailureCause()).toBe('The plan engine reported an error: no buildable area.');
+    rpcMock.mockResolvedValueOnce({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
+    expect(await generateMfSitePlanV2(1, 'ctx-1', {})).not.toBeNull();
+    expect(mfPlanFailureCause()).toBeNull();
   });
 });
 
@@ -657,6 +773,7 @@ import { patternLabel } from './planPattern';
 import { assessPools, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { buildMassingData } from '../ui/massingData';
 import { mfAccessSummary } from './mfAccess';
+import { parkingSupplyTruth } from './parkingFacility';
 
 const WRAP_RESP: SeedFamilyResponse = {
   parcel_ogc_fid: 469303,
@@ -701,6 +818,52 @@ const WRAP_RESP: SeedFamilyResponse = {
   },
   flags: ['wrap_v1_deterministic', 'pattern_wrap_garage_courtyard', 'garage_top_level_partial_44_of_194_stalls'],
 };
+
+describe('mixed surface and structured parking', () => {
+  const mixed = {
+    ...WRAP_RESP,
+    parking: {
+      ...WRAP_RESP.parking,
+      stalls: 154,
+      stalls_required_at_placed: 154,
+      garage: { ...WRAP_RESP.parking!.garage, stalls: 59 },
+      bays: [{ geom_2274: rect2274(1727300, 670200, 96, 100), area_sqft: 9600, stalls: 95 }],
+    },
+    metrics: { ...WRAP_RESP.metrics, stalls: 154 },
+  } satisfies SeedFamilyResponse;
+
+  it('reconciles separately counted surface and engine garage stalls with the site total', () => {
+    const out = seedFamilyPlanToElements(mixed);
+    expect(out.metrics).toMatchObject({ stallsDrawn: 95, stallsStructured: 59,
+      stallsProvided: 154, stallsRequired: 154, parkingStatus: 'verified' });
+    expect(out.metrics?.stallsReachable).toBeUndefined();
+    expect(out.flags).not.toContain('parking_summary_disagrees');
+    expect(parkingSupplyTruth(out.elements, out.metrics)).toMatchObject({
+      drawnSurface: 95, structuredAuthoritative: 59, provided: 154, reachable: null,
+    });
+  });
+
+  it('does not erase an engine summary that disagrees with the two component counts', () => {
+    const out = seedFamilyPlanToElements({ ...mixed, metrics: { ...mixed.metrics, stalls: 159 } });
+    expect(out.metrics).toMatchObject({ stallsProvided: 154, stallsReported: 159, parkingStatus: 'needs_verification' });
+    expect(out.metrics?.parkingStatusReason).toContain('surface bays and garage hold 154');
+    expect(out.flags).toContain('parking_summary_disagrees');
+  });
+
+  it('does not infer a missing component from the summary or treat it as zero', () => {
+    const out = seedFamilyPlanToElements({
+      ...mixed, parking: { ...mixed.parking, bays: [mixed.parking.bays[0]!, {
+        geom_2274: rect2274(1727400, 670200, 96, 100), area_sqft: 9600,
+      }] },
+    });
+    expect(out.metrics?.stallsDrawn).toBeUndefined();
+    expect(out.metrics?.stallsProvided).toBeUndefined();
+    expect(out.metrics?.parkingStatus).toBe('needs_verification');
+    expect(parkingSupplyTruth(out.elements, out.metrics)).toMatchObject({
+      drawnSurface: null, structuredAuthoritative: 59, provided: null,
+    });
+  });
+});
 
 describe('reconcileMixToPlanUnits (OVE-7: Main St 131 vs 129)', () => {
   const flooredMain = [
@@ -872,7 +1035,7 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(routes?.[0]?.corridor).toBeUndefined();
   });
 
-  it('synthesizes an operable garage plate that is modeled, not provided (Eric #301)', () => {
+  it('synthesizes an operable garage plate: the claim modeled (Eric #301), the stalls laid out drawn (NUM-9)', () => {
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(PODIUM_RESP);
     const garage = elements.find(e => e.id === 'mfgen-garage');
     expect(garage?.type).toBe('parking');
@@ -890,11 +1053,13 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
     expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
     expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
-    // Client plate: modeled claim only — never stallsProvided / structured supply
+    // Client plate: the engine's claim stays modeled; the stalls its levels lay out are the plan's drawn parking (NUM-9)
     expect(metrics?.stallsSchematic).toBeUndefined();
     expect(metrics?.stallsModeled).toBe(162);
-    expect(metrics?.stallsStructured).toBeUndefined();
-    expect(metrics?.stallsProvided).toBeUndefined();
+    const laid = (metrics?.garageLevelStalls ?? []).reduce((t, l) => t + l.drawn, 0);
+    expect(laid).toBeGreaterThan(0);
+    expect(metrics?.stallsStructured).toBe(laid);
+    expect(metrics?.stallsProvided).toBe(laid);
     expect(metrics?.parkingStatus).toBe('needs_verification');
     expect(metrics?.parkingStatusReason).toMatch(/modeled/i);
     expect(metrics?.parkingStrategy).toBe('podium_garage');

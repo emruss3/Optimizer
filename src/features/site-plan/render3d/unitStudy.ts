@@ -118,10 +118,26 @@ function template(type: string, w: number, d: number): UnitFit | null {
     entry:[frontHall,0],outside:[[0,d],[w,d]],path:[[frontHall,0],[frontHall,bathD-1],[frontHall,beds ? far-1.6 : Math.min(d-8,bathD+5)],...(beds ? [[(west+east)/2,far-1.6],[(west+east)/2,far+1.6]] as Pt[] : [])]};
 }
 
+/** How far a module's outside wall may move out to meet the real facade, ft. A plate's walls are not all parallel (the
+ * podium ring at 1023 21st Ave N turns up to 1.35 degrees either side of its face's mean line), so a module set square
+ * on its arm stands a little off the facade: measured there, up to 6 3/8 in inside it and about 2 1/2 in outside. A
+ * facade farther out than this is not this module's wall. Moving in has no such limit: the home's own template sets
+ * its least depth. Assumption. */
+export const FACADE_REACH_FT = 3;
+/** The outside wall moves in steps of 3/8 in. */
+const FACADE_GRID = 32;
+/** Under this the plate's own rounding, not a wall, ft (about 1/80 in). */
+const HAIR = 0.001;
+/** The facade may stand this far past the fitted outside wall along it and still be the home's window wall, ft. */
+const FACADE_GAP_FT = 1.1;
+
 /** Work in true ground feet. Only a full corridor-side edge and actual
  * exterior exposure qualify a module for a fit. No rooms can spill out of the
- * source plate, even when the representative module raster reaches past it. */
-export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, Pt]>, footprint: ScenePolygons, corridorFt=DEFAULT_CORRIDOR_FT): {fit: UnitFit|null; reason: string|null; roomToFloor?: (p: Pt)=>Pt} {
+ * source plate, even when the representative module raster reaches past it.
+ * The outside wall is fitted to the real facade: it moves in as far as the
+ * home's template allows, or out by FACADE_REACH_FT at most, and `ring` is
+ * then the fitted module. The entry edge and the corridor do not move. */
+export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, Pt]>, footprint: ScenePolygons, corridorFt=DEFAULT_CORRIDOR_FT): {fit: UnitFit|null; reason: string|null; roomToFloor?: (p: Pt)=>Pt; ring?: Pt[]} {
   const unavailable = (reason: string) => ({fit:null,reason});
   if (!['studio','1br','2br','3br'].includes(type)) return unavailable('No test-fit template for this unit type.');
   if (points.length < 4 || points.some(p => !p.every(Number.isFinite))) return unavailable('Unit boundary is incomplete.');
@@ -153,9 +169,10 @@ export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, P
   if (w < 1 || depth < 1 || Math.abs(distance(b,c)-depth)>0.05 || Math.abs(distance(d,c)-w)>0.05 ||
       Math.abs(((b[0]-a[0])*(d[0]-a[0])+(b[1]-a[1])*(d[1]-a[1]))/(w*depth))>0.012) return unavailable('Irregular module needs a custom plan.');
   // Align the boolean check with the module and remove sub-millimetre
-  // jitter before clipping. Canonical plates can carry a slightly skewed
-  // exterior edge. For that case inset only the exterior, by at most 1.5 in.
-  // The entry edge and corridor do not move, and larger conflicts still fail.
+  // jitter before clipping. The facade is rarely square to the module (a
+  // plate's walls drift a degree or two along one face): the outside wall goes
+  // to the nearest point of the real facade across the module's width, so the
+  // home is the largest true rectangle on its corridor edge that stays inside.
   const norm:Pt=[(d[0]-a[0])/depth,(d[1]-a[1])/depth];
   const tangent:Pt=[(b[0]-a[0])/w,(b[1]-a[1])/w];
   const round=(n:number)=>Math.round(n*10000)/10000;
@@ -164,28 +181,46 @@ export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, P
     return [round(dx*tangent[0]+dy*tangent[1]),round(dx*norm[0]+dy*norm[1])];
   };
   const envelope=footprint.map(p=>p.map(r=>r.map(local)));
-  // A module at the end of a bar can meet a building end wall with the same
-  // slight skew; trim its side walls by the same 1.5 in at most.
+  // A module at the end of a bar can meet a building end wall with a slight
+  // skew; trim its side walls by 1.5 in at most.
   const steps=[0,1/32,2/32,3/32,4/32];
-  const trims=steps.flatMap(n=>steps.flatMap(l=>steps.map(r=>[n,l,r] as const))).sort((x,y)=>x[0]+x[1]+x[2]-(y[0]+y[1]+y[2]));
-  let trim: readonly [number,number,number]|undefined;
-  try {
-    trim=trims.find(([n,l,r])=>{
-      const section:Pt[]=[[round(l),0],[round(w-r),0],[round(w-r),round(depth-n)],[round(l),round(depth-n)],[round(l),0]];
-      return !clipping.difference([section],envelope).some(p=>polygonArea(p)>0.002);
-    });
-  } catch { return unavailable('Floor boundary could not be validated.'); }
-  if (trim == null) return unavailable('Part of the module falls outside its floor plate.');
-  const [inset,left,right]=trim;
+  const sides=steps.flatMap(l=>steps.map(r=>[l,r] as const)).sort((x,y)=>x[0]+x[1]-(y[0]+y[1]));
+  const reach=depth+FACADE_REACH_FT;
+  let fitted: {left:number; right:number; depth:number; fit:UnitFit}|undefined;
+  let facade=false;
+  const inside = (p: Pt) => footprint.some(poly=>pointInPolygon(p[0],p[1],poly));
+  const at=(x:number,y:number):Pt=>[a[0]+tangent[0]*x+norm[0]*y,a[1]+tangent[1]*x+norm[1]*y];
   // Require near-full façade frontage. Sample both sides of the edge rather
   // than guessing which side of a rotated or mirrored courtyard is outdoors.
-  const inside = (p: Pt) => footprint.some(poly=>pointInPolygon(p[0],p[1],poly));
-  if (![0.12,0.32,0.5,0.68,0.88].every(s=>{
-    const [x,y]=lerp(d,c,s);
-    return inside([x-norm[0]*0.4,y-norm[1]*0.4]) && !inside([x+norm[0]*1.1,y+norm[1]*1.1]);
-  })) return unavailable('This module does not have a clear exterior side for the template.');
-  const fit=template(type,w-left-right,depth-inset);
-  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null,roomToFloor:([x,y])=>[a[0]+tangent[0]*(x+left)+norm[0]*y,a[1]+tangent[1]*(x+left)+norm[1]*y]} : unavailable('This footprint is too narrow or shallow for the template.');
+  const exteriorOk=(left:number,to:number,wEff:number)=>[0.12,0.32,0.5,0.68,0.88].every(s=>
+    inside(at(left+wEff*s,to-0.4)) && !inside(at(left+wEff*s,to+FACADE_GAP_FT)));
+  try {
+    for (const [l,r] of sides) {
+      // a hair inside the side walls, so jitter along a wall the module stands on is not read as the facade
+      const x0=round(l)+HAIR, x1=round(w-r)-HAIR;
+      if (x1<=x0) continue;
+      const probe:Pt[]=[[x0,0],[x1,0],[x1,round(reach)],[x0,round(reach)],[x0,0]];
+      const beyond=clipping.difference([probe],envelope).filter(p=>polygonArea(p)>0.002);
+      // no facade within reach across this width: the module does not front one
+      if (!beyond.length) continue;
+      facade=true;
+      const wall=Math.min(...beyond.flatMap(p=>p.flatMap(ring=>ring.map(v=>v[1]))));
+      // the wall moves on the grid from where the module drew it, so a module already on the facade keeps its depth
+      const move=wall-depth;
+      const to=Math.abs(move)<=HAIR?depth:depth+(move<0?-Math.ceil((-move-HAIR)*FACADE_GRID):Math.floor((move+HAIR)*FACADE_GRID))/FACADE_GRID;
+      const wEff=w-l-r;
+      const fit=to>0?template(type,wEff,to):null;
+      if (!fit || !exteriorOk(l,to,wEff)) continue;
+      fitted={left:l,right:r,depth:to,fit};
+      break;
+    }
+  } catch { return unavailable('Floor boundary could not be validated.'); }
+  if (!fitted) return unavailable(!template(type,w,depth) ? 'This footprint is too narrow or shallow for the template.'
+    : facade ? 'Part of the module falls outside its floor plate.' : 'This module does not have a clear exterior side for the template.');
+  const {left,right,depth:to,fit}=fitted;
+  const moved=left>0||right>0||Math.abs(to-depth)>1e-9;
+  return {fit:{...fit,facadeInsetFt:Math.max(0,depth-to)},reason:null,roomToFloor:([x,y])=>at(x+left,y),
+    ...(moved?{ring:[at(left,0),at(w-right,0),at(w-right,to),at(left,to),at(left,0)]}:{})};
 }
 
 export function residentialStoryCount(building: SceneBuilding) {
@@ -207,12 +242,13 @@ function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
   if (building.use!=='apartments' || !building.unitMix?.length || footprint.length!==1 || !first) return null;
   const m=(ring:Pt[])=>ring.map(([x,y])=>[x*FT,y*FT]);
   const f=(p:number[]):Pt=>[p[0]!/FT,p[1]!/FT];
-  const plate=computeFloorplate(m(first),building.unitMix,residentialStoryCount(building),footprint[0]!.slice(1).map(m),building.apartmentBrief);
+  const plate=computeFloorplate(m(first),building.unitMix,residentialStoryCount(building),footprint[0]!.slice(1).map(m),building.apartmentBrief,building.buildingCode);
   if (!plate.units.length) return null;
   const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
   const corridorFt=building.apartmentBrief?.corridorFt??DEFAULT_CORRIDOR_FT;
   return {footprint,corridors,corridorFt,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),serviceNames:plate.services.map(c=>c.name??'Service'),units:plate.units.map((u,key)=>{
     const ring=u.ring.map(f);
+    // a home that fits is its fitted module: the outside wall on the real facade
     return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint,corridorFt)};
   })};
 }

@@ -37,7 +37,8 @@ describe('frontage lots — mapped vehicle approach (Brittany / Nashboro)', () =
     expect(fits.every((f) => !f.reason?.includes('no mapped vehicle approach'))).toBe(true);
     // Remaining misses are footprint/setback honesty, not the missing-street gate.
     const placed = fits.filter((f) => f.placement).length;
-    expect(placed).toBe(7);
+    // 7 on the 4 ft grid alone; the fine pass along the setback lines (SF-12) places 2 more
+    expect(placed).toBe(9);
   }, 60_000);
 
   it('Nashboro Blvd (672524): 10 frontage drives — cottage is not blocked by missing street pave', () => {

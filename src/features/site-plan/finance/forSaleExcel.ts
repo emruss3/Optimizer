@@ -18,7 +18,7 @@ import type ExcelJS from 'exceljs';
 import type { HousePricingBasis } from '../api/planFinancials';
 import { saleDesignRows, saleStressCases } from './forSalePresentation';
 import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
-import { missingSaleBasis, forSaleLand, type ForSaleResult, type ForSaleValues, type ForSaleKey } from './forSaleModel';
+import { missingSaleBasis, forSaleLand, siteworkBasis, type ForSaleResult, type ForSaleValues, type ForSaleKey } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: ForSaleKey; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
 import type { AppliedSaleEvidence } from './SaleComps';
@@ -338,7 +338,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   /* ---------- 05 Budget & Basis ---------- */
   band(s05, 3, ['Use', 'Amount', '$ / home', '% of total', 'Basis']);
   const uses: Array<[string, string, string]> = [
-    ['Land', 'in_land', 'Underwritten purchase basis (07)'], ['Closing costs', 'calc_closing', 'Land × recordation (07)'], ['Site work', 'in_sitework', 'Engine site takeoff (07)'],
+    ['Land', 'in_land', 'Underwritten purchase basis (07)'], ['Closing costs', 'calc_closing', 'Land × recordation (07)'], ['Site work', 'in_sitework', `${siteworkBasis(i.specs)} (07)`],
     ['Permits, capacity and taps', 'in_city_fees', 'Metro fee schedule (07)'], ['Soft costs on site work and fees', 'calc_site_soft', 'Soft % (07)'],
     ['Home construction with soft costs', 'ret_vertical', 'Home SF × $/SF + GC fee, escalated to each start (03)'], ['Interest', 'ret_interest', 'Revolving loan (03)'], ['Loan fee', 'ret_fee', 'Fee on the peak balance (03)'],
   ];

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasSession, onSessionChange } from '../lib/authSession';
 import {
+  SIGN_IN_TO_VIEW_MSG,
   listSitePlans,
   saveSitePlan,
   deleteSitePlan,
@@ -16,6 +18,8 @@ export interface UseSitePlansReturn {
   isLoading: boolean;
   /** Most recent error, if any. */
   error: string | null;
+  /** Nobody is signed in, so the list was not asked for: the panel offers sign-in instead of an empty list or an error. */
+  needsSignIn: boolean;
 
   /** Save a new plan and add it to the list. */
   save: (input: SaveSitePlanInput) => Promise<SavedSitePlan | null>;
@@ -38,25 +42,40 @@ export function useSitePlans(parcelId: string | null | undefined): UseSitePlansR
   const [plans, setPlans] = useState<SavedSitePlan[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const listSeq = useRef(0);
 
   // ── fetch list ────────────────────────────────────────────────────────────
   const refresh = useCallback(async () => {
     if (!parcelId) return;
+    const seq = ++listSeq.current;
+    const current = () => seq === listSeq.current;
     setIsLoading(true);
     setError(null);
     try {
+      // Saved plans are private to an account: with nobody signed in the list is not asked for (the live table
+      // answers 401), and plans listed before a sign-out are not left on screen.
+      if (!(await hasSession())) {
+        if (current()) { setPlans([]); setNeedsSignIn(true); }
+        return;
+      }
       const data = await listSitePlans(parcelId);
-      setPlans(data);
+      if (current()) { setPlans(data); setNeedsSignIn(false); }
     } catch (err: any) {
-      setError(err?.message ?? String(err));
+      if (!current()) return;
+      if (err?.message === SIGN_IN_TO_VIEW_MSG) { setPlans([]); setNeedsSignIn(true); }
+      else setError(err?.message ?? String(err));
     } finally {
-      setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
   }, [parcelId]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // a visitor who signs in part-way through gets their list then; one who signs out loses it
+  useEffect(() => onSessionChange(() => { void refresh(); }), [refresh]);
 
   // ── save ──────────────────────────────────────────────────────────────────
   const save = useCallback(
@@ -114,5 +133,5 @@ export function useSitePlans(parcelId: string | null | undefined): UseSitePlansR
     }
   }, [plans]);
 
-  return { plans, isLoading, error, save, remove, setFavorite, rename, refresh };
+  return { plans, isLoading, error, needsSignIn, save, remove, setFavorite, rename, refresh };
 }

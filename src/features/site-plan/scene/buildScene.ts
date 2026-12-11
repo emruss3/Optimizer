@@ -1,4 +1,3 @@
-import { findHome } from '../housing/originalDesigns';
 import { floorBase, roofHeight } from '../housing/drawings';
 import type { Polygon, MultiPolygon } from 'geojson';
 import type { Element } from '../../../engine/types';
@@ -9,9 +8,11 @@ import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } 
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
 import { isEntryRouteKind } from './entryRoute';
+import { garageLevelCounts } from './garageLevels';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
-import { homeMirrorValue, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+import { homeMirrorValue, placedHome, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+import { homeStateText } from '../housing/planStates';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -64,6 +65,7 @@ function housingFromProps(p: Record<string, unknown>, frame: GroundFrame): NonNu
     rotationDeg: typeof p.housingRotationDeg === 'number' ? p.housingRotationDeg : 0,
     parking: typeof p.housingParking === 'string' ? p.housingParking : 'unknown',
     status,
+    state: homeStateText(p),
     fitReason: typeof p.housingFitReason === 'string' ? p.housingFitReason : (recovered ? null : 'legacy catalogue plan — design unrecovered; schematic massing'),
     entryAnchorFt: entry ? frame.toFeet(entry) : anchor(p.housingEntryAnchorFt),
     vehicleAnchorFt: vehicle ? frame.toFeet(vehicle) : anchor(p.housingVehicleAnchorFt),
@@ -319,6 +321,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       label: failedPool ? 'Pool does not fit' : typeof p.label === 'string' && p.label.trim() ? p.label.trim() : null,
       polygons,
       stalls: role === 'parking' ? num(p.parkingSpaces) ?? num(p.stalls) : null,
+      ...(styleRole === 'garage' && garageLevelCounts(p).belowGrade > 0 ? { belowGradeLevels: garageLevelCounts(p).belowGrade } : {}),
       reportedAreaSqFt: num(p.areaSqFt),
       provenance: { elementType: el.type, generator: input.generator ?? null },
     };
@@ -327,7 +330,8 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       continue;
     }
     const use = buildingUse(el);
-    const authored = findHome(p.housingDesignId);
+    // the release on the lot, by id and revision (placedHome)
+    const authored = placedHome(p)?.design;
     if (authored) base.provenance = { ...base.provenance, generator: 'Original home design' };
     const small = use === 'house' || use === 'townhome';
     const tag = use === 'house' ? `H${++houses}` : use === 'townhome' ? `T${++towns}` : letterTag(letters++);
@@ -378,6 +382,9 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       unitMix: mix ? mix.filter((m): m is { type: string; count: number; avgSqft: number } => typeof (m as { type?: unknown }).type === 'string' && num(m.count) != null && num((m as { avgSqft?: unknown }).avgSqft) != null) : null,
       housing,
       ...(use==='apartments'&&input.apartmentBrief?{apartmentBrief:input.apartmentBrief}:{}),
+      ...(use==='apartments'&&typeof p.engineExitStairs==='number'&&Number.isFinite(p.engineExitStairs)?{buildingCode:{
+        exitStairs:p.engineExitStairs as number, elevator:p.engineElevator===true,
+        elevatorCars:typeof p.engineElevatorCars==='number'&&Number.isFinite(p.engineElevatorCars)?p.engineElevatorCars as number:null}}:{}),
       ...(use==='apartments'&&Array.isArray(p.buriedWall3857)&&p.buriedWall3857.length?{buriedWallFt:(p.buriedWall3857 as number[][][]).map(l=>l.map(q=>frame.toFeet(q)))}:{}),
       ...(use==='apartments'&&Array.isArray(p.entryRoute3857)&&p.entryRoute3857.length>=2&&isEntryRouteKind(p.entryRouteKind)?{entryRoute:{
         path:(p.entryRoute3857 as number[][]).map(q=>frame.toFeet(q)), kind:p.entryRouteKind,
@@ -507,4 +514,10 @@ export function sceneEvidence(scene: DrawingScene | null) {
     features: scene.features.length,
     schedule: scene.schedule,
   };
+}
+
+/** The stalls a drawing states (the render job's quantities): the scheme's schedule, else the parking features drawn.
+ *  Exported so the tie-out reads the same figure the render job sends (NUM-9). */
+export function drawingStalls(schedule: Pick<DrawingScene['schedule'], 'stalls' | 'featureStalls'>): number | null {
+  return schedule.stalls ?? schedule.featureStalls ?? null;
 }

@@ -6,6 +6,7 @@ import {
   CONTEXT_VERSION_V2,
   type PlannerContextResponse,
 } from '../api/plannerContext';
+import type { MfCountLimits } from '../api/countLimits';
 
 /** What the last generated plan reported about its own basis. */
 export interface PlanLineage {
@@ -28,6 +29,8 @@ export interface PlanLineage {
    *  the ordinance resolver (fn_resolve_design_context) instead of consuming
    *  the compiled planner brief — the subdivision generator does this. */
   standardsDirect?: boolean;
+  /** Apartments: what limits the plan's home count and what it costs, as the engine's unit program reports it. */
+  countLimits?: MfCountLimits | null;
 }
 
 export type ContextApplicationState =

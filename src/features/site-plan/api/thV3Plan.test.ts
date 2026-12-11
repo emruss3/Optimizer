@@ -133,7 +133,7 @@ describe('fetchThV3Plan (the drawing of the competition\'s townhome candidate)',
     expect(r.error).toBeNull();
     expect(r.data?.pattern).toBe('mews');
     expect(rpcMock).toHaveBeenCalledTimes(2);
-    expect(rpcMock).toHaveBeenCalledWith('fn_generate_th_site_plan_v3_app', { p_ogc_fid: 660125, p_budget_ms: 12000 });
+    expect(rpcMock).toHaveBeenCalledWith('fn_engine_call', { p_fn: 'fn_generate_th_site_plan_v3_app', p_args: { p_ogc_fid: 660125, p_budget_ms: 12000 } });
     // a finished plan is kept for the session
     await fetchThV3Plan(660125);
     expect(rpcMock).toHaveBeenCalledTimes(2);
@@ -152,7 +152,7 @@ describe('fetchThV3Plan (the drawing of the competition\'s townhome candidate)',
     rpcMock.mockResolvedValue({ data: PLAN, error: null });
     await fetchThV3Plan(660125);
     await fetchThV3Plan(660125, 12000, { unit_w_ft: 24, max_row_homes: 6 });
-    expect(rpcMock).toHaveBeenLastCalledWith('fn_generate_th_site_plan_v3_app_opt', { p_ogc_fid: 660125, p_budget_ms: 12000, p_params: { unit_w_ft: 24, max_row_homes: 6 } });
+    expect(rpcMock).toHaveBeenLastCalledWith('fn_engine_call', { p_fn: 'fn_generate_th_site_plan_v3_app_opt', p_args: { p_ogc_fid: 660125, p_budget_ms: 12000, p_params: { unit_w_ft: 24, max_row_homes: 6 } } });
     // the same settings in another order are the same plan; the default is still kept
     await fetchThV3Plan(660125, 12000, { max_row_homes: 6, unit_w_ft: 24 });
     await fetchThV3Plan(660125);

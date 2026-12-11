@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { initialProjectTab, nextProjectTab, parseProjectTab, serializeProjectTab } from './projectTabs';
 import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sameSheet, writeBaseline, type ImpactBaseline } from './api/financialImpact';
 import { complianceFindings } from './api/complianceSummary';
+import { planChecks } from './api/planChecks';
 import type { FinancialsResult } from './api/planFinancials';
 import FinancialImpact from './ui/FinancialImpact';
 import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, type LandState, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
@@ -84,7 +85,7 @@ const parking = (p: Partial<ParkingCounts>): ParkingCounts => ({
 });
 
 describe('code compliance summary', () => {
-  const base = { contextState: 'applied' as const, violations: [], actionableFlags: 0, rejected: 0, openItems: [], parking: null, routeUnresolved: false, hasTopo: false, planDrawn: true };
+  const base = { contextState: 'applied' as const, checks: planChecks({}), violations: [], actionableFlags: 0, rejected: 0, openItems: [], parking: null, routeUnresolved: false, hasTopo: false, planDrawn: true };
   it('never shows an unchecked item as met', () => {
     const f = complianceFindings({ ...base, contextState: 'unavailable' });
     expect(f.find(x => x.key === 'context')!.status).toBe('not-verified');
@@ -100,8 +101,10 @@ describe('code compliance summary', () => {
     expect(untraced.find(x => x.key === 'parking')!.status).toBe('review');
   });
   it('holds failing checks, a broken drive and an exceeded bound against the plan', () => {
-    const f = complianceFindings({ ...base, violations: [{ severity: 'error' }, { severity: 'warning' }], routeUnresolved: true, openItems: ['12,000 GSF over the 200,000 GSF ordinance cap'] });
-    expect(f.find(x => x.key === 'checks')).toMatchObject({ status: 'unresolved', finding: '1 failing check, 1 warning' });
+    const violations = [{ code: 'farExceeded', message: 'FAR 2.4 over the 2.0 cap', severity: 'error' }, { code: 'SETBACK', message: 'close to the side setback', severity: 'warning' }];
+    const f = complianceFindings({ ...base, checks: planChecks({ violations }), violations, routeUnresolved: true, openItems: ['12,000 GSF over the 200,000 GSF ordinance cap'] });
+    // the failing check by name, as the KPI bar and the Checks tab list it
+    expect(f.find(x => x.key === 'checks')).toMatchObject({ status: 'unresolved', finding: '1 failing check: Far exceeded: FAR 2.4 over the 2.0 cap, 1 warning' });
     expect(f.find(x => x.key === 'parking')!.status).toBe('unresolved');
     expect(f.find(x => x.key === 'capacity')!.status).toBe('review');
   });

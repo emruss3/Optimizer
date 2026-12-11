@@ -19,6 +19,7 @@ import { createWorkbookIrr } from './workbookIrr';
 import type ExcelJS from 'exceljs';
 import type { FinancialsResult } from '../api/planFinancials';
 import { CASES, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
+import { sitePricedSeparately, verticalLines } from './costLedger';
 import { runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
 
 /* ------------------------------------------------------------------------------------------------------------------
@@ -390,7 +391,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   fxRow('hurdle_m', 'Tier 2 hurdle, monthly equivalent', () => `(1+${IN('tier2_hurdle_irr')})^(1/12)-1`, '0.0000%', { unit: '%', ind: 2 });
   // G. PROPERTY DATA
   sec7('G.  PROPERTY DATA  (the plan on the sheet)');
-  L7.push({ t: 'row', key: 'acres', label: 'Acreage', v: () => basis.program.siteAcres ?? parcel?.gisacre ?? null, fmt: '0.00', k: 'in', unit: 'acres', note: basis.program.siteAcres ? 'The plan\'s site' : parcel?.gisacre ? 'Parcel record (GIS acres)' : 'Not in the app' });
+  L7.push({ t: 'row', key: 'acres', label: 'Acreage', v: () => basis.program.siteAcres ?? parcel?.gisacre ?? null, fmt: '0.00', k: 'in', unit: 'acres', note: basis.program.siteAcres ? 'The site: the parcel as mapped' : parcel?.gisacre ? 'Parcel record (GIS acres)' : 'Not in the app' });
   naRow('Buildings', 'Not in the app');
   L7.push({ t: 'row', key: 'stories', label: 'Stories', v: () => basis.program.stories ?? null, fmt: N0, k: 'in', unit: 'stories', note: basis.program.stories ? 'The plan' : 'Not in the app' });
   naRow('Year built', 'New construction');
@@ -401,7 +402,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   naRow('  less demolished — rentable SF', 'Not applicable');
   fxRow('rsf', 'RENTABLE SF — underwritten', () => IN('rsf_plan'), ACC, { b: true, unit: 'SF' });
   L7.push({ t: 'row', key: 'gsf', label: 'Gross building area (GSF)', v: () => basis.program.gsf, fmt: ACC, k: 'in', unit: 'GSF', note: 'The plan on the sheet' });
-  L7.push({ t: 'row', key: 'stalls', label: 'Parking stalls', v: () => basis.program.stalls ?? null, fmt: ACC, k: 'in', unit: 'stalls', note: basis.program.stalls ? 'The plan' : 'Not in the app' });
+  L7.push({ t: 'row', key: 'stalls', label: 'Parking stalls', v: () => basis.program.stalls ?? null, fmt: ACC, k: 'in', unit: 'stalls', note: basis.program.stalls ? 'The plan, as drawn. A count: a garage is priced only by its Structured parking lines in the budget' : 'Not in the app' });
   fxRow('gpr_mo', 'GROSS POTENTIAL RENT — underwritten, per month', () => `SUMPRODUCT(${p08(`$C$${R8.first}:$C$${R8.total - 1}`)},${p08(`$F$${R8.first}:$F$${R8.total - 1}`)})`, ACC, { b: true, unit: '$ / month', note: 'Units × market rent by type (08)' });
   fxRow('avg_rent', 'Average market rent per unit, per month', () => `IF(${IN('units')}>0,${IN('gpr_mo')}/${IN('units')},0)`, ACC, { unit: '$ / month' });
   naRow('Occupied units at closing', NEW);
@@ -528,12 +529,16 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     s.getCell(`D${hardRow}`).font = { name: FONT, size: 10, color: { argb: BLUE } };
     A.hard_cost_psf = p05(abs('D', hardRow));
     const bd = i.budgetDetail;
-    if (bd && bd.hard.length) {
-      lbl(s, row, `of which, by the template schedule of values (${bd.source}) — shares of the line above`, { i: true }); row++;
-      const sum = bd.hard.reduce((t, x) => t + x.amount, 0) || 1;
+    // site work priced from the plan sits on its own line below, so it takes no share of the building cost here
+    const sitePriced = sitePricedSeparately(basis.costLedger);
+    const hardLines = bd ? verticalLines(bd.hard, sitePriced) : [];
+    if (bd && hardLines.length) {
+      // say so on the sheet: the shares here are of the building trades and contractor lines, not of the whole reference schedule
+      lbl(s, row, `of which, by the template schedule of values (${bd.source})${sitePriced ? ', its site work lines left out' : ''} — shares of the line above`, { i: true }); row++;
+      const sum = hardLines.reduce((t, x) => t + x.amount, 0) || 1;
       const first = row;
       let group = '';
-      for (const h of bd.hard) {
+      for (const h of hardLines) {
         if (h.group && h.group !== group) { group = h.group; lbl(s, row, group, { ind: 1, i: true }); row++; }
         const rw = row;
         lineRow(h.line, { qty: fx(gsf), unit: fx(`$D$${hardRow}*G${rw}`), total: `C${rw}*D${rw}`, share: h.amount / sum, ind: 2, noteText: h.source });

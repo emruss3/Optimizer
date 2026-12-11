@@ -59,6 +59,8 @@ export interface SceneFeature {
   label: string | null;
   /** Stalls on a parking feature, as the plan reports them. */
   stalls: number | null;
+  /** Parking levels below grade, on a garage that has any: the levels Building stack lists as B1, B2. */
+  belowGradeLevels?: number;
   /** The feature's area as the plan reports it, square feet. Never measured here. */
   reportedAreaSqFt: number | null;
   provenance: { elementType: string; generator: string | null };
@@ -102,6 +104,9 @@ export interface ScenePoolStatus {
   reason: string | null;
 }
 
+/** Exit stairs and elevator for one apartment building, from the engine's building code (IBC 1006.3.3/1006.3.4). */
+export interface BuildingCode { exitStairs: number; elevator: boolean; elevatorCars: number | null }
+
 export interface SceneBuilding extends SceneFeature {
   role: 'building';
   /** A, B, C on the sheet; H1 or T1 for a house or a townhome. */
@@ -122,6 +127,9 @@ export interface SceneBuilding extends SceneFeature {
   pool?: ScenePoolStatus;
   /** The building's unit mix as the plan gives it, or null. Drives the floor plate on the sheet. */
   apartmentBrief?: ApartmentFloorplateBrief;
+  /** The engine's code program for the building (fn_mf_building_code): exit stairs, whether it has an elevator and how many
+   *  cars its structure needs. The floor plates draw these instead of their own defaults. */
+  buildingCode?: BuildingCode;
   /** First-floor wall below the ground outside it (engine fn_mf_entry_grading, owner 12-09: no homes along the underground
    *  area), local feet polylines. The ground-floor study turns the homes along it into below-grade rooms. */
   buriedWallFt?: Pt[][];
@@ -142,6 +150,8 @@ export interface SceneBuilding extends SceneFeature {
     rotationDeg: number;
     parking: string;
     status: 'placed' | 'unplaced' | 'schematic';
+    /** The lot's home as every screen states it: "Suggested", "Chosen", "Locked" (housing/planStates). */
+    state?: string;
     fitReason: string | null;
     entryAnchorFt: [number, number] | null;
     vehicleAnchorFt: [number, number] | null;

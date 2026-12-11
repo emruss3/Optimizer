@@ -10,17 +10,18 @@ export function HomeModelNotice({ issues, selectedId }: {
   const unassignedCount = issues.filter(i => i.kind === 'unassigned').length;
   const studyCount = issues.length - fallbackCount - unassignedCount;
   const overview = [
-    ...(fallbackCount ? [`${fallbackCount} assigned ${fallbackCount === 1 ? 'home is' : 'homes are'} shown as schematic massing, not the selected plan ${fallbackCount === 1 ? 'model' : 'models'}.`] : []),
-    ...(unassignedCount ? [`${unassignedCount} catalogue ${unassignedCount === 1 ? 'suggestion is' : 'suggestions are'} not assigned. Generic massing is shown on those lots.`] : []),
+    ...(fallbackCount ? [`${fallbackCount} assigned ${fallbackCount === 1 ? 'home has' : 'homes have'} no eligible catalog model to show.`] : []),
+    // Empty, as the Homes panel and the schedule say it (it read "unassigned")
+    ...(unassignedCount ? [`${unassignedCount} ${unassignedCount === 1 ? 'lot is' : 'lots are'} empty and ${unassignedCount === 1 ? 'shows its' : 'show their'} building pad only.`] : []),
     ...(studyCount ? [`${studyCount} authored ${studyCount === 1 ? 'model is' : 'models are'} shown for study only.`] : []),
-    ...(fallbackCount ? ['No silent substitution — re-select an authored model that fits this lot.'] : []),
+    ...(fallbackCount ? ['Choose a catalog home that fits. No substitute house is shown.'] : []),
   ].join(' ');
   const selectedLabel = selected
     ? [
-        selected.kind === 'study' ? 'Selected plan model is study-only.' : selected.kind === 'unassigned' ? 'This lot has no assigned house plan.' : 'Selected home shown as schematic massing.',
+        selected.kind === 'study' ? 'Selected plan model is study-only.' : selected.kind === 'unassigned' ? 'This lot is empty: no home is chosen for it.' : 'Selected home has no eligible catalog model to show.',
         selected.designId ? `Design ${selected.designId}.` : null,
         selected.reason,
-        selected.kind == null ? 'Re-select an authored model that fits — the app will not substitute quietly.' : null,
+        selected.kind == null ? 'Choose a catalog home that fits. No substitute house is shown.' : null,
       ].filter(Boolean).join(' ')
     : null;
   return (

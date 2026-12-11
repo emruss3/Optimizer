@@ -259,3 +259,81 @@ all give 32 homes with the same 16.2 ft climb. Free-pack fixes the climb but giv
 **The real fix is not built yet:** an upper parking court at the building's level, reached by its own drive from the
 main court, kept under the drive grade limit. The paving then becomes several surfaces instead of one plane, in the
 engine and in the 3D grading.
+
+## Larger buildings on a level court instead of a building up the hill
+
+Owner, 12-09: "Or you can just make the building and current parking larger" and "the entire name of the game is
+optimization of the site". The engine now tries that on every plan with a building over the climb limit, and keeps it
+when it doesn't cost homes.
+
+**Engine** (release `mf_level_site_2026-12-09`, snapshot `supabase/engine_snapshots/mf_level_site_2026-12-09.sql`):
+- `fn_mf_level_site` keeps the ground under each building over the limit, plus 10 ft, free of buildings, and lays the
+  site out again through the same steps the app runs: plan, notes, parking field, grading, market unit program. It
+  makes up to 2 passes, each one adding the buildings still over the limit.
+  - The ground is passed as guc `mf.no_build_2274`. `fn_mf_solve_core` removes it from the building area and adds it to
+    `avoid`. `fn_generate_mf_site_plan_v2` drops a frontage or podium alternative that stands on it
+    (`fn_mf_plan_hits_no_build`).
+- **When a pass is kept:** it has fewer buildings over the limit, fails no more layout rules, and keeps at least
+  `level_homes_keep_min` (90%, adjustable) of the homes. Otherwise the plan stays as it was and the `entry_climb`
+  check still names the building. Those sites are the case for an upper parking court.
+- The app runs it on its own plans only, never on a plan the user is shaping (pins, another option).
+- **Time:** the browser's API requests stop at 20 s. A pass starts only while its request is under 6 s
+  (`level_time_budget_s`). Otherwise the plan comes back with `leveling.pending` and `leveling.resume`, and the app
+  sends it to `fn_mf_level_site_app` for the next pass (`generateMfSitePlanV2`, at most 3 follow-up requests).
+  - Through the live API, 669448 took three requests of 7.1 s, 10.5 s and 6.9 s. 330 Athens Way took two of about
+    11 s each.
+- **Grading is about three times faster, with identical results on all 58 test parcels** (`climb1_1209` regraded as
+  `regrade_1209`: same inaccessible entrances, climbs and court shifts on every parcel):
+  - Arrival points are prefiltered to the building's surroundings: 1.23 s to 0.66 s per grading on Athens.
+  - Court shifts are tried only in the direction that lowers the failing entrance's rise.
+  - No shifts are tried when every climb over the limit exceeds it by more than `court_shift_max_ft`.
+
+**Measured on the five test parcels with a building over the limit** (`lvlB_1209`, `lvl_http*_1209`, `h669448_*`):
+
+| Parcel | Before | Leveled | Kept |
+|---|---|---|---|
+| 701867 330 Athens Way | 4 buildings, 2 over (21.6, 9.2 ft), 88 homes | 3 larger buildings, 0 over, 88 homes, no failed checks | yes |
+| 660125 Mt View | 1 over (17.6 ft), 32 homes | 0 over, 32 homes | yes |
+| 669448 | 1 over (14.7 ft), 78 homes | 0 over after 2 passes, 78 homes | yes |
+| 660274 | 1 over (11.6 ft), 37 homes | 0 over, 31 homes (−16%) | no, left for an upper court |
+| 660366 | 1 over (11.8 ft), 145 homes | 0 over, 99 homes (−32%) | no, left for an upper court |
+
+The other 53 parcels have no building over the limit, so leveling doesn't run on them.
+
+**Still to build:** the upper parking court, for 660274 and 660366. The engine would then compare it with leveling by
+homes and value and keep the better one.
+
+## Upper parking court at the building's level
+
+Release `mf_terrace_plan_2026-12-09` (snapshot `supabase/engine_snapshots/mf_terrace_plan_2026-12-09.sql`).
+
+- **`fn_mf_terrace_plan`** builds a parking terrace for each building over the climb limit:
+  - The paving within `terrace_radius_ft` (30 ft) of its entrance is set level with its floor, less the 0.5 ft entry
+    rise, with a retaining wall around it.
+  - The largest piece of drive aisle leaving the terrace becomes its ramp back to the court. The ramp is no steeper than
+    `terrace_drive_grade_max`, which is 12% (an engineering assumption; the Metro text is still to be confirmed), with
+    the court's own 4% included.
+  - Stalls opening onto the ramp are lost, because a stall can't stand on more than 5%.
+  - The plan is regraded with the terraces. `fn_mf_entry_grading_core` now reads every paving elevation through
+    `fn_mf_terrace_z`, and without terraces its results are identical to before (checked on 4 parcels, buildings and
+    grading byte for byte).
+- **`fn_mf_level_site`** tries the terrace first. It keeps it only when every climb is fixed, no more layout rules
+  fail, and parking still meets the requirement, so no homes are lost. Otherwise it records the terrace's figures in
+  `leveling.tried` and goes on to lay the site out again.
+- **3D:** `terracedPlane` in `render3d/terrain.ts` paves each terrace at its level and its ramp, using the same rule as
+  the engine (`parkingTerraces2274` on the buildings). The 2D outline of the paving is unchanged.
+
+**Measured:** the terrace fixes every climb it serves, but its ramps run 165 to 211 ft (11 to 18 ft of rise at 8% net),
+and the stalls along them leave the parking short on every test parcel:
+
+| Parcel | Ramp | Stalls lost | Short of the requirement |
+|---|---|---|---|
+| 660274 | 211 ft | 23 | 21 |
+| 660366 | 165 ft | 46 | 36 |
+| 660125 Mt View | | 36 | 36 |
+| 669448 | | 34 | 26 |
+| 701867 Athens (2 terraces; one climb still over) | | 79 | 79 |
+
+So on these sites the engine keeps laying the site out again: Athens, Mt View and 669448 are fixed with no homes lost.
+660274 and 660366 still carry the `entry_climb` check. Making the terrace pay needs the parking re-laid around its
+ramp, so the lost stalls are found elsewhere on the site. That is the parking field's job, and the next step.

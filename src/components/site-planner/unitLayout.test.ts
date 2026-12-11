@@ -364,3 +364,85 @@ describe('one corridor system, a window wall for every unit (owner, 12-04)', () 
     for (const u of spineUnits) { const b = bbox(u.ring); expect((b.x2 - b.x1) / 0.3048).toBeGreaterThanOrEqual(need[u.type]! - 0.01); }
   });
 });
+
+describe('engine building code', () => {
+  const ring = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d], [0, 0]];
+  const mix = [{ type: '1br', count: 60, avgSqft: 700 }, { type: '2br', count: 30, avgSqft: 1000 }];
+  it('draws the engine\'s exit stairs and no elevator on a 3-story walk-up', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 3, [], null, { exitStairs: 2, elevator: false });
+    expect(plate.cores.filter(c => c.kind === 'stair')).toHaveLength(2);
+    expect(plate.cores.some(c => c.kind === 'elevator-bank')).toBe(false);
+  });
+  it('keeps one stair where the engine allows a single exit', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 3, [], null, { exitStairs: 1, elevator: false });
+    expect(plate.cores.filter(c => c.kind === 'stair').length).toBeLessThanOrEqual(1);
+  });
+  it('follows the engine on the elevator, not the story count', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 4, [], null, { exitStairs: 2, elevator: false });
+    expect(plate.cores.some(c => c.kind === 'elevator-bank')).toBe(false);
+  });
+});
+
+// Site audit 12-10, MF-1 (1023 21st Ave N): the engine's podium ring has walls a degree or two off square, two wall
+// families 91.3 degrees apart and edges a few inches long. Laid out in one frame taken from one wall, most homes of the
+// other arms poked through the facade or stood off it.
+describe('computeFloorplate: a plate a degree or two off square', () => {
+  const lean = Math.tan((1.3 * Math.PI) / 180);
+  // the L of the suite above, its upright walls leaning 1.3 degrees, a 4 in jog in its long wall, and that wall
+  // turning half a degree part way along
+  const skew = ([x, y]: number[]): number[] => [x! - y! * lean, y!];
+  const L = [[0, 0], [40, 0], [40.1, 0.02], [80, 0.37], [80, 20], [20, 20], [20, 70], [0, 70], [0, 0]].map(skew);
+  const within = (ring: number[][], [x, y]: number[]): boolean => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
+      if (yi! > y! !== yj! > y! && x! < ((xj! - xi!) * (y! - yi!)) / (yj! - yi!) + xi!) inside = !inside;
+    }
+    return inside;
+  };
+  const corners = (ring: number[][]) => ring.slice(0, 4);
+  // a corner counts as inside when the point 2 in toward the cell's middle is
+  const inset = (ring: number[][]): number[][] => {
+    const cx = corners(ring).reduce((t, p) => t + p[0]!, 0) / 4, cy = corners(ring).reduce((t, p) => t + p[1]!, 0) / 4;
+    return corners(ring).map(([x, y]) => { const d = Math.hypot(cx - x!, cy - y!); return [x! + ((cx - x!) * 0.05) / d, y! + ((cy - y!) * 0.05) / d]; });
+  };
+  const direction = (ring: number[][]): number => {
+    // the cell's long or short side nearest upright or level, as an angle from level in degrees, folded to (-45, 45]
+    const [a, b] = [ring[0]!, ring[1]!];
+    const t = (Math.atan2(b[1]! - a[1]!, b[0]! - a[0]!) * 180) / Math.PI;
+    return ((((t + 45) % 90) + 90) % 90) - 45;
+  };
+
+  it('sets each arm on its own long walls and keeps every home, core and room inside the footprint', () => {
+    const fp = computeFloorplate(L, mix, 4);
+    expect(fp.bars).toHaveLength(2);
+    expect(fp.corridors).toHaveLength(2);
+    const cells = [...fp.units, ...fp.cores, ...fp.services];
+    for (const c of cells) for (const p of inset(c.ring)) expect(within(L, p)).toBe(true);
+    // the arm along the bottom follows its level walls; the upright arm leans with its own walls, 1.3 degrees
+    const turns = fp.units.map(u => direction(u.ring));
+    const level = turns.filter(t => Math.abs(t) < 0.5), leaning = turns.filter(t => Math.abs(t - 1.3) < 0.2);
+    expect(level.length).toBeGreaterThan(4);
+    expect(leaning.length).toBeGreaterThan(4);
+    expect(level.length + leaning.length).toBe(fp.units.length);
+    // as many homes as the same L holds when it is drawn square
+    const square = computeFloorplate([[0, 0], [80, 0], [80, 20], [20, 20], [20, 70], [0, 70], [0, 0]], mix, 4);
+    expect(fp.units.length).toBeGreaterThanOrEqual(square.units.length);
+  });
+
+  it('leaves a plate that is square already exactly as it was', () => {
+    const turn = (deg: number) => ([x, y]: number[]): number[] => {
+      const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+      return [x! * c - y! * s, x! * s + y! * c];
+    };
+    const square = [[0, 0], [80, 0], [80, 20], [20, 20], [20, 70], [0, 70], [0, 0]];
+    const flat = computeFloorplate(square, mix, 4), turned = computeFloorplate(square.map(turn(17)), mix, 4);
+    expect(turned.units).toHaveLength(flat.units.length);
+    // the same homes in the same places once turned back
+    turned.units.forEach((u, k) => u.ring.forEach((corner, i) => {
+      const p = turn(-17)(corner), q = flat.units[k]!.ring[i]!;
+      expect(p[0]).toBeCloseTo(q[0]!, 6);
+      expect(p[1]).toBeCloseTo(q[1]!, 6);
+    }));
+  });
+});

@@ -8,6 +8,9 @@ import { buildWorkbook, SHEET_ORDER, ACC } from './excelExport';
 import { buildBasis, caseValues, CASES } from './inputs';
 import { runModel, residualLand, type ModelValues } from './devModel';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
+import { workbookBudgetDetail } from './exportWorkbook';
+import type { BudgetTemplate } from './BudgetDetail';
+import type { FinancialsResult } from '../api/planFinancials';
 
 const basis = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
 const cases = (o: Partial<ModelValues> = {}) => Object.fromEntries(CASES.map(c => [c, { ...caseValues(basis, c), ...o }])) as Record<(typeof CASES)[number], ModelValues>;
@@ -137,7 +140,74 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(formula(s.getCell(`E${rowOf('Architecture and engineering')}`))).toMatch(/\*G\d+$/);
   });
 
+  // site audit 12-10, NUM-7: the workbook listed site work inside the vertical split (05 rows 11-18) and again under
+  // Separate site construction (rows 39-58)
+  const verticalFin: FinancialsResult = { ...VANTAGE_FIN, uses: { ...VANTAGE_FIN.uses, sitework: 792_853 }, budget: [
+    { line: 'Building hard cost (vertical; sitework priced separately)', qty: 300000, qty_unit: 'GSF', rate: 152.69, amount: 45_807_000 },
+    { line: 'Asphalt paving', amount: 500_000 }, { line: 'Earthwork excavation (cut, placed as fill on site)', amount: 292_853 },
+    ...VANTAGE_FIN.budget!.slice(1)] };
+  const TPL: BudgetTemplate = { source: { project: 'Reference podium', units: 134, gsf: 115803, document: 'Final draw' }, hard_total: 1000, soft_total: 100,
+    hard: [{ group: 'Site work', line: 'Earthwork', amount: 60, share: 0.06 }, { group: 'Site work', line: 'Site Utilities', amount: 40, share: 0.04 },
+      { group: 'Building', line: 'Framing & Lumber', amount: 600, share: 0.6 }, { group: 'Building', line: 'Plumbing', amount: 200, share: 0.2 },
+      { group: 'GC fee and markups', line: "Contractor's fee", amount: 100, share: 0.1 }],
+    soft: [{ line: 'Architecture and engineering', amount: 100, share: 1, source: 'owner budget' }] };
+  const col = (s: ExcelJS.Worksheet, c: number) => (s.getColumn(c).values as unknown[]).map(x => (typeof x === 'string' ? x.trim() : x));
+  it('with site work priced from the plan, spreads the vertical cost over building and contractor lines only', async () => {
+    const vb = buildBasis({ fin: verticalFin, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
+    expect(vb.costLedger.basis).toBe('vertical + separate sitework');
+    const vals = caseValues(vb, 'Base case'), hard = runModel(vb.program, vals).budget.hard;
+    const detail = workbookBudgetDetail(TPL, hard, 1000, {}, true);
+    expect(detail.hard.map(h => h.group)).not.toContain('Site work');
+    // not a dollar moves: the building trades and the contractor lines carry the whole vertical cost
+    expect(detail.hard.reduce((t, h) => t + h.amount, 0)).toBeCloseTo(hard, 4);
+    expect(workbookBudgetDetail(TPL, hard, 1000, {}, false).hard.map(h => h.line)).toContain('Earthwork');
+    const vcases = Object.fromEntries(CASES.map(c => [c, caseValues(vb, c)])) as Record<(typeof CASES)[number], ModelValues>;
+    const ask = { basis: vb, cases: vcases, current: 'Base case' as const, address: '45 Vantage Way', zoning: 'MUG', planLine: 'Scheme B', fin: verticalFin };
+    // the workbook drops them too when a caller hands it the whole schedule of values
+    const wb = await buildWorkbook({ ...ask, budgetDetail: workbookBudgetDetail(TPL, hard, 1000, {}, false) });
+    const s = wb.getWorksheet('05 Capex & Basis')!;
+    const labels = col(s, 2), siteRow = labels.indexOf('Separate site construction'), checkRow = labels.findIndex(x => typeof x === 'string' && x.startsWith('Check: line items less the hard cost'));
+    expect(siteRow).toBeGreaterThan(checkRow);
+    const split = labels.slice(0, siteRow);
+    for (const gone of ['Site work', 'Earthwork', 'Site Utilities']) expect(split, gone).not.toContain(gone);
+    for (const kept of ['Building', 'Framing & Lumber', 'Plumbing', 'GC fee and markups', "Contractor's fee"]) expect(split, kept).toContain(kept);
+    const shares = ['Framing & Lumber', 'Plumbing', "Contractor's fee"].map(l => s.getCell(`G${labels.indexOf(l)}`).value as number);
+    expect(shares.reduce((t, x) => t + x, 0)).toBeCloseTo(1, 9);
+    expect(shares[1]).toBeCloseTo(0.2 / 0.9, 9);
+    // the plan's own site work is still listed once, under Separate site construction
+    expect(labels.indexOf('Asphalt paving')).toBeGreaterThan(siteRow);
+    expect(s.getCell(`E${siteRow}`).value).toBe(792_853);
+  });
+
   const soffice = [process.env.TEST_SOFFICE, process.env.PP_SOFFICE_PATH, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
+  it.runIf(!!soffice)('recalculated, the vertical split without site work still totals the vertical cost and 12 Checks has no FAIL', async () => {
+    const vb = buildBasis({ fin: verticalFin, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
+    const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 };
+    const vcases = Object.fromEntries(CASES.map(c => [c, { ...caseValues(vb, c), ...o }])) as Record<(typeof CASES)[number], ModelValues>;
+    const r = runModel(vb.program, vcases['Base case']);
+    const wb = await buildWorkbook({ basis: vb, cases: vcases, current: 'Base case', address: '45 Vantage Way', zoning: 'MUG', planLine: 'Scheme B', fin: verticalFin,
+      budgetDetail: workbookBudgetDetail(TPL, r.budget.hard, r.budget.soft, {}, true) });
+    const dir = mkdtempSync(join(tmpdir(), 'fin5-'));
+    writeFileSync(join(dir, 'in.xlsx'), Buffer.from(await wb.xlsx.writeBuffer()));
+    execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { timeout: 180000, stdio: 'pipe' });
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx')));
+    const res = (c: ExcelJS.Cell) => { const val = c.value as { result?: unknown } | string | number | null; return val && typeof val === 'object' ? val.result : val; };
+    const t = out.getWorksheet('12 Checks')!;
+    const fails: string[] = [];
+    t.eachRow((row, n) => { if (n >= 8 && res(row.getCell(7)) === 'FAIL') fails.push(String(row.getCell(3).value)); });
+    expect(fails).toEqual([]);
+    expect(res(t.getCell('G5'))).toBe('NO FAILS');
+    const s = out.getWorksheet('05 Capex & Basis')!, labels = col(s, 2);
+    const E = (label: string) => Number(res(s.getCell(`E${labels.findIndex(x => typeof x === 'string' && x.startsWith(label))}`)) ?? 0); // a formula that recalculates to zero is written without a result
+    const lines = ['Framing & Lumber', 'Plumbing', "Contractor's fee"].reduce((sum, l) => sum + E(l), 0);
+    expect(Math.abs(lines - r.budget.hard)).toBeLessThan(0.01);
+    expect(Math.abs(E('Check: line items less the hard cost'))).toBeLessThan(0.01);
+    expect(E('Separate site construction')).toBe(792_853);
+    expect(Math.abs(E('Building and site construction subtotal') - (r.budget.hard + 792_853))).toBeLessThan(0.01);
+    expect(labels).not.toContain('Earthwork');
+  }, 240000);
+
   it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Checks has no FAIL)', async () => {
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045, sitework: 792_853 }; // a deal with nonzero sitework and promote, so every tier is exercised
     const wb = await build(o);
