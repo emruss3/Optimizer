@@ -111,7 +111,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
-| MF-1 | Fit study rejects 232 of 310 homes | Not started | Both | |
+| MF-1 | Fit study rejects 232 of 310 homes | Built, app part, in review | App | Fixture plan fa40af98 (1023 21st Ave N fid 553602, 310 homes): concept fit 78 → 299 of 310 fitted outlines; typical floor 16 of 60 → 62 of 62; unassigned 62.8% → 0.8% (475 sq ft vs corridor+core 8,350 sq ft). 468 Ponder Pl (p659461) still 95 of 95, same fitted sq ft a floor. `facadeFit.test.ts`, `unitLayout.test.ts` skewed plate, `unitStudy.test.ts` facade fit. Engine squaring not done (Both). Not seen on live |
 | MF-2 | Engine and floor plate count separately | Not started | Both | |
 | MF-3 | Rework-to-fit skips silently | Built, app part, in review. The rework call waits on the engine | Both | Same item as MAX-6: see that row. A skipped rework is a warning above the sheet and on the Checks tab, and the home count is not lowered. Tests only; not seen on live |
 | MF-4 | Garage layout and count | Not started | Both | |

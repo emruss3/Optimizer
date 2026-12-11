@@ -105,7 +105,7 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   knownGap('homes the floor plates fit', {
     owner: 'MAX-3 (MF-1, MF-2)',
     closesWhen: 'the floor plates on the sheet hold every home the building is planned for; the fit never caps the homes priced',
-    today: { 'plan summary': 310, 'floor plans (homes placed on the plates)': 78 },
+    today: { 'plan summary': 310, 'floor plans (homes placed on the plates)': 299 },
     closesUpward: true,
   }, () => ({ 'plan summary': plan.metrics.totalUnits, 'floor plans (homes placed on the plates)': plan.fit?.units ?? null }));
 
