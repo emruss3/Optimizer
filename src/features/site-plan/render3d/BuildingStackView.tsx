@@ -793,12 +793,32 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                   {grossCheck?.deltaSf!=null&&<p>{Math.round(grossCheck.modeledSf).toLocaleString()} gross SF across drawn floors vs. {Math.round(grossCheck.target!).toLocaleString()} SF scheduled. Difference {Math.round(grossCheck.deltaSf).toLocaleString()} SF · {grossCheck.status==='within-tolerance'?'Within':'Outside'} {Math.round(grossCheck.toleranceSf!).toLocaleString()} SF tolerance.</p>}
                   {floorAreaLedger.issues.map((row,i)=><p key={`${row.id}:${i}`}>{row.id} · {row.reason}{row.areaSf!=null?` · ${row.areaSf.toFixed(1)} SF`:''}</p>)}</>:<p>No area allocation available.</p>}
               </details>}
-              {level?.kind==='housing'&&geometryEgress&&<details data-testid="apartment-egress-evidence">
+              {level?.kind==='housing'&&geometryEgress&&<details data-testid="apartment-egress-evidence" open>
                 <summary>Egress geometry · not verified</summary>
-                <p>{geometryEgress.nominalWidthFt.toFixed(2)} ft nominal hall · {geometryEgress.connectedDoors} drawn unit entries connect to it.</p>
+                <p data-testid="apartment-exit-travel">
+                  Worst exit-access travel along the corridor to the nearer stair reservation:{' '}
+                  {geometryEgress.longestDoorToStairReservationFt!=null
+                    ? `${geometryEgress.longestDoorToStairReservationFt.toFixed(0)} ft`
+                    : 'not measured'}{' '}
+                  · limit {geometryEgress.limits.exitTravelFt} ft ({geometryEgress.limits.citation}).
+                  {geometryEgress.networkTravel?.withinTravel===false
+                    ? ' Over the limit: more stairs are still needed, or the engine building check must raise the exit count.'
+                    : geometryEgress.networkTravel?.withinTravel===true
+                      ? ' Within the code travel limit on this plate.'
+                      : ''}
+                </p>
+                {(geometryEgress.minExitStairs!=null&&geometryEgress.stairsPlaced>geometryEgress.minExitStairs)&&(
+                  <p data-testid="apartment-exit-travel-homes-cost">
+                    IBC exit-access travel (Table 1017.2) added {geometryEgress.stairsPlaced-geometryEgress.minExitStairs} stair{geometryEgress.stairsPlaced-geometryEgress.minExitStairs===1?'':'s'} beyond the exit-count minimum on this plate
+                    {geometryEgress.homesCostOnPlate!=null&&geometryEgress.homesCostOnPlate>0
+                      ? `, costing ${geometryEgress.homesCostOnPlate} home${geometryEgress.homesCostOnPlate===1?'':'s'} a floor${building?` (about ${geometryEgress.homesCostOnPlate*Math.max(1,building.floors.value-building.parkingLevels)} homes across ${Math.max(1,building.floors.value-building.parkingLevels)} residential floors)`:''}`
+                      : ', without reducing the home count on this plate (homes widened to fill)'}.
+                    {' '}Only the code travel limit may take homes.
+                  </p>
+                )}
+                <p>{geometryEgress.nominalWidthFt.toFixed(2)} ft nominal hall · {geometryEgress.connectedDoors} drawn unit entries connect to it · {geometryEgress.stairsPlaced} stair reservation{geometryEgress.stairsPlaced===1?'':'s'}.</p>
                 {geometryEgress.separationFt!=null&&<p>Stair reservation approaches are {geometryEgress.separationFt.toFixed(1)} ft apart. This is not a measurement between confirmed stair doors.</p>}
-                {geometryEgress.endBranchesFt&&<p>Hall beyond stair approaches: {geometryEgress.endBranchesFt.map(n=>n.toFixed(1)).join(' ft / ')} ft. Confirm the actual door locations before evaluating dead ends.</p>}
-                {geometryEgress.longestDoorToStairReservationFt!=null&&<p>Longest drawn unit-door approach to the nearer stair reservation: {geometryEgress.longestDoorToStairReservationFt.toFixed(1)} ft along the hall. Excludes travel inside units and through stairs.</p>}
+                {geometryEgress.endBranchesFt&&<p>Hall beyond stair approaches (dead-end length): {geometryEgress.endBranchesFt.map(n=>n.toFixed(1)).join(' ft / ')} ft · limit {geometryEgress.limits.deadEndFt} ft. Confirm the actual door locations before evaluating dead ends.</p>}
                 <p>Needs verification: {geometryEgress.pending.join(' · ')}.</p>
               </details>}
               {selectedStall&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}

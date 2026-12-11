@@ -22,6 +22,13 @@
  */
 import { longestEdgeAngle } from './planRendering';
 import { DEFAULT_INTERIOR_RULES, type HomeType, type InteriorRules } from './interiorRules';
+import {
+  exitAccessTravelLimits,
+  measureCorridorExitTravel,
+  sprinklerForApartmentHomes,
+  type CorridorTravelMeasure,
+  type ExitAccessTravelLimits,
+} from '../../features/site-plan/code/apartmentExitTravel';
 
 export interface UnitPoly {
   /** Closed ring, world metres */
@@ -36,6 +43,20 @@ export interface UnitPoly {
 
 export type ConceptCoreKind = 'stair' | 'elevator-bank';
 
+/** Exit-access travel measured on the plate after stair placement (MF-6). */
+export interface FloorplateExitTravel {
+  limits: ExitAccessTravelLimits;
+  measure: CorridorTravelMeasure | null;
+  /** Stairs the engine's exit count asked for (IBC 1006.3.3/1006.3.4). */
+  minExitStairs: number;
+  /** Stairs placed on this plate. */
+  stairsPlaced: number;
+  /** Homes on this plate with only the exit-count stairs, before travel extras. */
+  homesAtMinExits: number;
+  /** Homes this plate lost to stairs added for travel (0 when travel did not add any). */
+  homesCostOnPlate: number;
+}
+
 export interface Floorplate {
   units: UnitPoly[];
   cores: Array<{ ring: number[][]; center: [number, number]; location: 'junction' | 'inboard'; kind: ConceptCoreKind }>;
@@ -49,6 +70,8 @@ export interface Floorplate {
   bars: number[][][];
   /** exit stairs the building's code program asks for that the plate could not place (0 or absent: all placed) */
   stairsShort?: number;
+  /** Measured exit-access travel against the governing IBC limit (MF-6). */
+  exitTravel?: FloorplateExitTravel;
 }
 
 /** The engine's code program for one building (fn_mf_building_code): the plate draws these, not its own defaults. */
@@ -411,6 +434,45 @@ function armFrame(plate: SquaredPlate, r: Rect, alongX: boolean): ArmFrame {
   };
 }
 
+const M_TO_FT = 1 / 0.3048;
+
+/** Project unit centres and stair centres onto the corridor network and measure travel (feet). */
+export function measureFloorplateExitTravel(
+  plate: Floorplate,
+  limits: ExitAccessTravelLimits,
+): CorridorTravelMeasure | null {
+  if (!plate.corridors.length) return null;
+  const corridors = plate.corridors.map(([a, b]) => [
+    [a[0]! * M_TO_FT, a[1]! * M_TO_FT] as const,
+    [b[0]! * M_TO_FT, b[1]! * M_TO_FT] as const,
+  ] as const);
+  const unitDoors = plate.units.map(u => [u.center[0] * M_TO_FT, u.center[1] * M_TO_FT] as const);
+  const stairApproaches = plate.cores
+    .filter(c => c.kind === 'stair')
+    .map(c => [c.center[0] * M_TO_FT, c.center[1] * M_TO_FT] as const);
+  return measureCorridorExitTravel({ corridors, unitDoors, stairApproaches, limits });
+}
+
+function pickGroupedOrMiddle(
+  coords: number[][],
+  unitMix: Mix[] | undefined,
+  floors: number,
+  holes: number[][][],
+  circulation: Circulation | null | undefined,
+  code: FloorplateCode | null | undefined,
+  stairTarget: number,
+  minExitStairs: number,
+  travelSpacingM: number,
+): Floorplate {
+  // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
+  // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
+  // (a strip too short for a home there, the jammed room, never holds more)
+  const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true, code, stairTarget, minExitStairs, travelSpacingM);
+  if (!beside.grouped) return beside.plate;
+  const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false, code, stairTarget, minExitStairs, travelSpacingM);
+  return middle.plate.units.length > beside.plate.units.length ? middle.plate : beside.plate;
+}
+
 /**
  * Compute the floorplate for one building.
  * @param coords footprint outer ring (world metres, closed)
@@ -427,13 +489,43 @@ export function computeFloorplate(
   circulation?: Circulation | null,
   code?: FloorplateCode | null,
 ): Floorplate {
-  // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
-  // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
-  // (a strip too short for a home there, the jammed room, never holds more)
-  const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true, code);
-  if (!beside.grouped) return beside.plate;
-  const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false, code);
-  return middle.plate.units.length > beside.plate.units.length ? middle.plate : beside.plate;
+  const minExitStairs = code ? Math.max(0, Math.round(code.exitStairs)) : 2;
+  const dwellings = (unitMix ?? []).reduce((t, m) => t + (Number.isFinite(m.count) ? m.count : 0), 0);
+  // Governing IBC Table 1017.2 / 1020.4 for the building: sprinklered R-2 when three or more dwellings.
+  const limits = exitAccessTravelLimits(sprinklerForApartmentHomes(Math.max(dwellings, 3)));
+  // Space stairs so the mid-span between them stays under the travel limit (slightly
+  // under 2× so measurement noise and bar-end setbacks do not leave a home over).
+  const travelSpacingM = 2 * (limits.exitTravelFt - 10) * 0.3048;
+
+  let stairTarget = minExitStairs;
+  let plate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
+  const homesAtMinExits = plate.units.length;
+
+  // MF-6: add stairs until measured exit-access travel is within the code limit (or no further stair fits).
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const measure = measureFloorplateExitTravel(plate, limits);
+    if (!measure || measure.withinTravel !== false) break;
+    const next = Math.max(stairTarget + 1, measure.stairsSuggested);
+    if (next <= stairTarget) break;
+    const stairsBefore = plate.cores.filter(c => c.kind === 'stair').length;
+    stairTarget = next;
+    const nextPlate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
+    const stairsAfter = nextPlate.cores.filter(c => c.kind === 'stair').length;
+    plate = nextPlate;
+    if (stairsAfter <= stairsBefore) break;
+  }
+
+  const measure = measureFloorplateExitTravel(plate, limits);
+  const stairsPlaced = plate.cores.filter(c => c.kind === 'stair').length;
+  plate.exitTravel = {
+    limits,
+    measure,
+    minExitStairs,
+    stairsPlaced,
+    homesAtMinExits,
+    homesCostOnPlate: Math.max(0, homesAtMinExits - plate.units.length),
+  };
+  return plate;
 }
 
 function layoutFloorplate(
@@ -443,7 +535,10 @@ function layoutFloorplate(
   holes: number[][][],
   circulation: Circulation | null | undefined,
   besideStair: boolean,
-  code?: FloorplateCode | null,
+  code: FloorplateCode | null | undefined,
+  stairTarget: number,
+  minExitStairs: number,
+  travelSpacingM: number,
 ): { plate: Floorplate; grouped: boolean } {
   let grouped = false;
   const plate = ((): Floorplate => {
@@ -557,9 +652,8 @@ function layoutFloorplate(
   }
   // This is a concept placement brief, not an egress or elevator count
   // calculation. Keep the building-wide intent independent of bar count.
-  // the engine's exit count where the plan carries its building code (IBC 1006.3.3/1006.3.4: one exit at three stories and
-  // four homes a floor or fewer, else two), so the plate and the engine agree; two otherwise
-  const stairTarget=code ? Math.max(0,Math.round(code.exitStairs)) : 2;
+  // stairTarget is at least the engine's exit count (IBC 1006.3.3/1006.3.4) and may be
+  // raised by computeFloorplate so exit-access travel stays within IBC Table 1017.2 (MF-6).
   const pocketKey=(r:Rect,side:number,a:number,b:number)=>[rects.indexOf(r),side,a,b].join(':');
   const candidates=rects.flatMap(r=>{
     if(!hasBanks(r))return [];
@@ -601,7 +695,7 @@ function layoutFloorplate(
   const stairPicks=candidates.filter(c=>selected.get(c.key)==='stair');
   if(stairPicks.length===2&&Math.hypot(stairPicks[0]!.x-stairPicks[1]!.x,stairPicks[0]!.y-stairPicks[1]!.y)<diagonal/3)
     for(const c of stairPicks)selected.delete(c.key);
-  // never more stairs than the building's exits
+  // Cap junction picks at the target; remaining quota becomes inboard stairs along the bars (MF-6 travel).
   for(const c of candidates.filter(c=>selected.get(c.key)==='stair').slice(stairTarget))selected.delete(c.key);
   let inboardQuota=stairTarget-selected.size;
   const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
@@ -750,8 +844,25 @@ function layoutFloorplate(
       const corner = Math.max(minFrontageM('1br'), Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
       const end = bankIdx===0 ? ends[bankIdx]![0]+corner : ends[bankIdx]![1]-corner-stairWidthM;
       let stairHere=false;
-      if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
-        out.push([end,end+stairWidthM]); reserve(end,end+stairWidthM,'inboard'); inboardQuota--; stairHere=true;
+      // One inboard stair per bank at its preferred end (classic two-stair bar), plus mid-span
+      // stairs on the first bank at travel spacing when MF-6 raised the stair target.
+      if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM){
+        const rowLo = ends[bankIdx]![0]+corner;
+        const rowHi = ends[bankIdx]![1]-corner-stairWidthM;
+        const spots: number[] = [end];
+        // Mid-span stairs only when travel raised the target above the engine exit count.
+        if(bankIdx===0&&stairTarget>minExitStairs&&travelSpacingM>stairWidthM&&rowHi>rowLo){
+          for(let x=rowLo+travelSpacingM;x<rowHi-stairWidthM*.5;x+=travelSpacingM){
+            if(Math.abs(x-end)>stairWidthM)spots.push(x);
+          }
+        }
+        for(const x of spots){
+          if(inboardQuota<=0)break;
+          if(junctions.some(j=>x<j.b&&x+stairWidthM>j.a))continue;
+          if(out.some(([a,b])=>x<b-1e-6&&x+stairWidthM>a+1e-6))continue;
+          out.push([x,x+stairWidthM]); reserve(x,x+stairWidthM,'inboard'); inboardQuota--;
+          if(Math.abs(x-end)<.05)stairHere=true;
+        }
       }
       // Straight bars need a single bank, not distributed elevator symbols: set against this bank's stair on its inboard
       // side, one core, where the middle of the bar left a strip between them too short for a home (owner, 12-08: "put

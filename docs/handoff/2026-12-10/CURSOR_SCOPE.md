@@ -363,7 +363,7 @@ These block or shape items. Ask the owner; do not decide them in code.
 | 9 | Turn on garage cost (`mf_garage_cost.enabled`) and load a garage rate | On after the app sends the quantities | The garage and the basement get cost lines (553602 basement 27,703 CY, about $893,421 plus $1,154,500 export) | LIVE-4 / GP-2 on live; NUM-9 structured count |
 | 10 | Make `solver-floors` a required check; raise 488278's floor (97.2% against 83%) | Yes or no | A red check blocks merges; floors only ratchet up | MAX-1, PROC-2 |
 | 11 | Market parking outside the overlay, and the frontage drafter | Keep the market ratio as a stand-in for the code minimum, or use the code; fix the drafter that sizes buildings to stalls | 468 Ponder draws 101 to 117 homes against a legal cap of 134 | MAX-2 engine parts |
-| 12 | Exit travel-distance limit | 250 ft (the brief) or another value (`apartmentCore.ts` has 125 ft for a different case) | Stairs added where travel is too long; say how many homes they cost | MF-6 |
+| 12 | Exit travel-distance limit | **Answered 2026-12-11** (owner: "Just whatever the code is."): IBC 2024 Table 1017.2 Group R — **250 ft** sprinklered (NFPA 13/13R), **200 ft** unsprinklered. Dead ends Table 1020.4: 50 / 20 ft. The 125 ft in `apartmentCore.ts` is the single-exit path limit (1006.3.3 / Metro local), not this case. | Stairs added where travel is too long; say how many homes they cost | MF-6 |
 | 13 | Land price | Ground-up targets and one land rule; NUM-2 currently keeps $0 land and labels it | The residual shows as a number; land comps listed | LIVE-7 |
 | 14 | Attached townhome library | Commission designs by width, or hide the home buttons | Offer designs instead of hiding the buttons | TH-4 |
 | 15 | Stock plans Apply | Wire it as an outline study, or delete the dead path (S) | | SF-11 rest |
@@ -395,7 +395,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors); engine squaring on live, switched off (`mf_square_ring_off_2026-12-11`, #553), not a clear win yet — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 6 |
 | MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); engine `floor_schedule` on live, switched off (`mf_floor_schedule_off_2026-12-11`, #553); app half (read and draw it) not started — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 7 |
 | MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); waiting on engine (per-arm count) — verified (ledger) | 11 |
-| MF-6 | Exit travel distance not checked | P1 | M | not started; waiting on owner (decision 12: exit travel limit) before/with work — verified (ledger + decisions) | 32 |
+| MF-6 | Exit travel distance not checked | P1 | M | Built (app); decision 12 answered (IBC Table 1017.2: 250 ft sprinklered); not yet seen on live; engine half pending — verified (this PR) | 32 |
 | MF-7 | Surface lots over-parked | P1 | M | in progress, engine on live: long double-loaded bays (#483), compact lot and stall target in the UZO, drawn lot kept where a redraw paves 40%+ more (#546); 53-parcel battery 379 to 337 sq ft per stall, no homes lost — verified (training.mf_parking_eff_run bat4_1211); claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | Engine |
 | MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger) | 33 |
 | MF-10 | Legend, plan basis and wording | P2 | S each | not started — verified (ledger) | 33 |
@@ -775,29 +775,28 @@ session only.
 
 ### MF-6: exit travel distance not checked; two stairs 896 ft apart pass
 
-- Priority P1, rank 5. Ledger: Not started. Effort M.
+- Priority P1, rank 5. Ledger: Built (app), not yet seen on live. Effort M.
 - What is wrong: the engine's building check on 553602 returns `exit_stairs: 2`, `stair_separation_ft: 896`,
   `ok: true` for a 61,207 sq ft floor with 62 homes; it tests minimum separation (303 ft) only. Middle homes are
   roughly 450 ft from a stair (auditor's estimate); the code allows 250 ft in a sprinklered apartment building
   (`mf.md` finding 13a; code/local only). The floor needs about four stairs, each costing about one home a floor.
 - Where it lives (checked):
-  - App plate: `unitLayout.ts` line 367, `stairTarget = code ? code.exitStairs : 2`; no travel check in placement.
-  - Existing measurement: `src/features/site-plan/render3d/apartmentStudyEgress.ts` `apartmentStudyEgress` (line
-    6) returns null unless the plate has exactly one corridor (line 7), so the podium U gets no measurement. It uses
-    `measureStraightHall` from `src/features/site-plan/code/apartmentEgressGeometry.ts`; that file also has
-    `screenAuthoredFloorEgress` (line 77) with exit-travel and dead-end limits. Shown in `BuildingStackView.tsx`
-    line 199.
+  - App plate: `unitLayout.ts` — stair target starts from the engine exit count and is raised for IBC Table 1017.2
+    travel; mid-span inboard stairs fill the gaps. Measurement: `code/apartmentExitTravel.ts` on the corridor
+    network. Shown in `BuildingStackView.tsx` (Egress geometry: worst travel vs limit, homes cost).
+  - `apartmentStudyEgress.ts` now measures multi-corridor plates (not only a single straight hall).
 - The fix:
-  1. App: measure travel along the corridor network (all corridors, not one straight hall) from each home door to
-     the nearest stair, and dead-end length; place stairs until every home is within the limit; then count homes.
-  2. Engine: owner or engine session only. Add travel distance and dead-end length to the building check.
+  1. App (this PR): measure travel along the corridor network; place stairs until every home is within the limit;
+     show worst travel, the 250 ft limit, and homes cost on the Building stack.
+  2. Engine: owner or engine session only. Add travel distance and dead-end length to the building check (still
+     pending; do not apply from Cursor).
   3. Show the measured worst travel and the limit on the Building stack.
 - Do not: leave the count unchanged when stairs are added (say how many homes the stairs cost, per the owner's
   rule); cap homes for anything but the code.
 - Done means: a test on the 553602 plate: worst travel at or under 250 ft after placement, with the stairs and homes
   counted; on live, the stack shows travel against 250 ft.
-- Depends on: MF-1 (the plate's corridors). Owner decision: which limit (250 ft) to apply; the code file has 125 ft
-  values in `apartmentCore.ts` for a different case.
+- Depends on: MF-1 (the plate's corridors). Owner decision 12: **answered** — use IBC Table 1017.2 (250 ft
+  sprinklered). The 125 ft in `apartmentCore.ts` is the single-exit case, not this.
 
 ### MF-7: surface lots over-parked and about 400 sq ft of paving a stall
 
