@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroundMesh, PLAN_NO_LINE, PLAN_OFF_LINE, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
+import { buildGroundMesh, PLAN_NO_LINE, PLAN_OFF_LINE, PLAN_SQUARES, PLAN_SQUARES_BAND_M, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
 import { openTopEdges } from './groundMeshEdges';
 
 const IN = 0.0254;
@@ -248,6 +248,41 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     expect(mesh.stats.openEdges).toBe(0);
   });
 
+  it('lists every wall line in stats.steps as a step the plan draws in 1 cm squares, with the band round it and its height', () => {
+    // (the plan keeps its readings in 1 cm squares: within a square of its step a point can read either side, so ground
+    // near a wall that is off the plan by the wall's height there is the plan's own, and the mesh says where)
+    const terrace = (x: number) => (x > 20.3 ? 3 * 0.3048 : 0);
+    const path = [[20.3, 8.2], [20.3, 40.7]];
+    const mesh = buildGroundMesh(terrace, [lawn(rect(-10, -10, 80, 80))], [{ kind: 'wall', path, owner: 'retaining:0', slot: 'concrete|flat', color: GREY }], WINDOW);
+    const listed = mesh.stats.steps.find(s => s.between[0] === 'plan' && s.between[1] === PLAN_SQUARES);
+    expect(listed?.along).toEqual([path]);
+    expect(listed?.places).toBe(1);
+    expect(listed?.bandM).toBeCloseTo(PLAN_SQUARES_BAND_M, 9);
+    expect(listed?.maxIn).toBeCloseTo(36, 1);
+    expect(listed?.lengthFt).toBeCloseTo(32.5 / 0.3048, 1);
+    // no wall, nothing of the kind listed
+    expect(buildGroundMesh(terrace, [lawn(rect(-10, -10, 80, 80))], [], WINDOW).stats.steps.some(s => s.between[1] === PLAN_SQUARES)).toBe(false);
+  });
+
+  it('the edge check reads the top beside an edge at the edge itself: a strip whose tops rise steeply across it is no slit, a point on the edge set off is', () => {
+    const group = (xyz: number[], index: number[]): GroundGroup => ({ owner: 'site', slot: 'grass|flat', color: GREEN, face: false,
+      position: Float32Array.from(xyz), normal: new Float32Array(xyz.length), uv: new Float32Array((xyz.length / 3) * 2), index: Uint32Array.from(index) });
+    const as = (groups: GroundGroup[]): GroundMesh => ({ groups, window: [-1, 9, -1, 5] } as unknown as GroundMesh);
+    // West of x = 4 a flat square. East of it a strip 1/2 in wide, fanned from a point (4, 2) on the square's edge, its
+    // tops rising steeply across it (as a sliver between two outlines can). The square's long edge has no twin (the strip
+    // meets it in two pieces), but along it both sides are at one height: no slit. Read 1/16 in off the edge and carried
+    // back, the strip's steep top read 2 in high there.
+    const w = 0.0127;
+    const strip = (mid: number) => group([4, -1, 0, 4 + w, -1, 0.3, 4 + w, 5, 0.05, 4, 5, 0, 4, 2, mid], [0, 1, 4, 4, 1, 2, 4, 2, 3]);
+    const west = group([-1, -1, 0, 4, -1, 0, 4, 5, 0, -1, 5, 0], [0, 1, 2, 0, 2, 3]);
+    const east = group([4 + w, -1, 0.3, 9, -1, 0.3, 9, 5, 0.05, 4 + w, 5, 0.05], [0, 1, 2, 0, 2, 3]);
+    expect(openTopEdges(as([west, strip(0), east])).open).toBe(0);
+    // the same with the point on the edge set 1/2 in high: the square's edge runs straight past it, a real slit
+    const e = openTopEdges(as([west, strip(IN / 2), east]));
+    expect(e.open).toBeGreaterThan(0);
+    expect(e.worstIn).toBeGreaterThan(0.2);
+  });
+
   it('a crease line puts an edge on the plan\'s bend, so the ground on both sides is the plan', () => {
     const ridge = (x: number) => 2 - Math.abs(x - 30.37) / 3;
     const loose = buildGroundMesh(ridge, [lawn(rect(-10, -10, 80, 80))], [], WINDOW);
@@ -419,5 +454,50 @@ describe('the single ground mesh where the plan steps off its lines (step 6, rev
     let worst = 0;
     for (let y = 2; y < 60; y += 0.77) worst = Math.max(worst, Math.abs(mesh.heightAt(30.28, y) - plan(30.28, y)));
     expect(worst).toBeLessThan(IN / 32);
+  });
+});
+
+describe('a wall line that bends, the plan stepping on it', () => {
+  // The mesh cuts a piece on the whole line of each stretch, so past a bend of a wall's line the run of the last stretch
+  // lies a hair from the next one, and where a cell's border crosses near the bend a sliver is cut between them. Read
+  // corner by corner, such a sliver took one side of the step at one corner and the other side at the next, and stood
+  // on end over the wall's face (5 1/2 in to 12 3/4 in slits at 4701 Bowfield Dr). Forty placements of one wall with a
+  // 5 degree bend and a 100 degree bend, the plan stepping 2 ft exactly on it, on a slope.
+  it('leaves no slit at any of forty placements', () => {
+    let open = 0, worst = 0;
+    for (let k = 0; k < 40; k++) {
+      const ox = 20.13 + k * 0.137, oy = 20.29 + k * 0.071, P = [[ox, oy]];
+      let a = 0.3 + k * 0.05;
+      for (const [i, l] of [4.3, 3.1, 4.7].entries()) { const p = P[P.length - 1]!; P.push([p[0]! + Math.cos(a) * l, p[1]! + Math.sin(a) * l]); a += i === 0 ? 0.09 : 1.75; }
+      const left = (x: number, y: number): boolean => {
+        let best = Infinity, sgn = true;
+        for (let i = 1; i < P.length; i++) {
+          const A = P[i - 1]!, B = P[i]!, dx = B[0]! - A[0]!, dy = B[1]! - A[1]!, t = Math.max(0, Math.min(1, ((x - A[0]!) * dx + (y - A[1]!) * dy) / (dx * dx + dy * dy)));
+          const d = Math.hypot(x - A[0]! - dx * t, y - A[1]! - dy * t);
+          if (d < best) { best = d; sgn = dx * (y - A[1]!) - dy * (x - A[0]!) >= 0; }
+        }
+        return sgn;
+      };
+      const plan = (x: number, y: number) => 0.02 * x + 0.01 * y + (left(x, y) ? 0.6 : 0);
+      const mesh = buildGroundMesh(plan, [lawn(rect(5, 5, 45, 45))], [{ kind: 'wall', path: P, owner: 'retaining:0', slot: 'concrete|flat', color: GREY }], [5, 45, 5, 45]);
+      const e = openTopEdges(mesh);
+      open += e.open; worst = Math.max(worst, e.worstIn);
+    }
+    expect(open, `slits, worst ${worst} in`).toBe(0);
+  });
+});
+
+describe('the slit check', () => {
+  // Two finishes whose plan heights cross along the edge between them (each falling away from it, 1 in 3 to 1 in 1): the
+  // face between them is two triangles meeting where the heights cross, and it meets both tops exactly. Read 1/16 in off
+  // the edge, each top was below the face's edge by the fall across 1/16 in, and the check counted a slit there (0.04 in
+  // at 4701 Bowfield Dr, where a street's paving meets the lawn). Each side is read at the edge itself.
+  it('finds no slit where a face meets two sloping tops exactly', () => {
+    for (const slope of [0.33, 0.5, 1]) {
+      const plan = (x: number, y: number) => x < 20.3 ? 0.08 * (y - 25.13) + slope * (20.3 - x) : -0.08 * (y - 25.13) + slope * (x - 20.3);
+      const mesh = buildGroundMesh(plan, [lawn(rect(5, 5, 45, 45)), paving('a', rect(20.3, 5, 45, 45))], [], [5, 45, 5, 45]);
+      expect(mesh.stats.faceTriangles).toBeGreaterThan(0);
+      expect(openTopEdges(mesh).open, `1 in ${1 / slope}`).toBe(0);
+    }
   });
 });

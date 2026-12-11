@@ -29,7 +29,8 @@ const SAME_M = 2e-4;
 
 /** `cutOut`: true where something else draws the ground (a region given to the mesh with `emit: false`), so no top is
  *  expected there and an edge beside it is that thing's to close. */
-export function openTopEdges(mesh: GroundMesh, cutOut?: (x: number, y: number) => boolean): OpenTopEdges {
+export function openTopEdges(mesh: GroundMesh, cutOut?: (x: number, y: number) => boolean, opts: { atEdge?: boolean } = {}): OpenTopEdges {
+  const atEdge = opts.atEdge ?? true;
   const [wx0, wx1, wy0, wy1] = mesh.window;
   const bin = 2, gx = Math.max(1, Math.ceil((wx1 - wx0) / bin)), gy = Math.max(1, Math.ceil((wy1 - wy0) / bin));
   const cell = (x: number, y: number): number => Math.min(gx - 1, Math.max(0, Math.floor((x - wx0) / bin))) + gx * Math.min(gy - 1, Math.max(0, Math.floor((y - wy0) / bin)));
@@ -69,6 +70,24 @@ export function openTopEdges(mesh: GroundMesh, cutOut?: (x: number, y: number) =
       return u * T[k + 2]! + w * T[k + 5]! + r * T[k + 8]!;
     }
     return NaN;
+  };
+  /** The drawn top at a point on an edge, from a triangle that holds the point (to 1/1000 mm) and lies on the side the
+   *  way (sx, sy) points: its plane at the point itself. `fallback` where none does. */
+  const topOnSide = (x: number, y: number, sx: number, sy: number, fallback: number): number => {
+    let best = NaN, bestIn = -Infinity;
+    for (const k of topsIn[cell(x, y)] ?? []) {
+      const ax = T[k]!, ay = T[k + 1]!, bx = T[k + 3]!, by = T[k + 4]!, cx = T[k + 6]!, cy = T[k + 7]!;
+      if (((ax + bx + cx) / 3 - x) * sx + ((ay + by + cy) / 3 - y) * sy <= 0) continue;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d, r = 1 - u - w;
+      // (how far outside the triangle the point lies, metres: its least barycentric times the triangle's span)
+      const span = Math.max(Math.hypot(ax - bx, ay - by), Math.hypot(bx - cx, by - cy), Math.hypot(cx - ax, cy - ay));
+      const inside = Math.min(u, w, r) * span;
+      if (inside < -1e-6 || inside <= bestIn) continue;
+      bestIn = inside; best = u * T[k + 2]! + w * T[k + 5]! + r * T[k + 8]!;
+    }
+    return best === best ? best : fallback;
   };
   /** how much of the height from z0 to z1 at a point no face covers, metres */
   const uncovered = (x: number, y: number, z0: number, z1: number): number => {
@@ -122,8 +141,13 @@ export function openTopEdges(mesh: GroundMesh, cutOut?: (x: number, y: number) =
         if (!cutOut?.(hole[0], hole[1])) gap = Math.max(gap, 1);
         continue;
       }
-      // the side that is not this edge's own triangle
-      const other = Math.abs(left - z) > Math.abs(right - z) ? left : right;
+      // The side that is not this edge's own triangle, read at the edge itself: the top that holds the point on its
+      // border and lies on that side. (Read 1/16 in off the edge, on a slope it is not the height at the edge: a top
+      // falling 1 in 2 beside the edge read 1/32 in off a face that met it exactly, and was counted a slit. Read off the
+      // edge twice and carried back to it, across a sliver whose two triangles slope differently the carrying was out by
+      // 1/50 in, and that too was counted a slit.)
+      const le = atEdge ? topOnSide(x, y, nx, ny, left) : left, re = atEdge ? topOnSide(x, y, -nx, -ny, right) : right;
+      const other = Math.abs(le - z) > Math.abs(re - z) ? le : re;
       const lo = Math.min(other, z), hi = Math.max(other, z);
       if (hi - lo < SAME_M) continue;
       gap = Math.max(gap, uncovered(x, y, lo + SAME_M / 2, hi - SAME_M / 2));

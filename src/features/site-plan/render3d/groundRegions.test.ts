@@ -295,3 +295,54 @@ describe('a wall whose pieces miss each other by a square is one line along the 
     expect(openTopEdges(mesh).open).toBe(0);
   });
 });
+
+describe('a step that turns past the end of its wall\'s pieces', () => {
+  // The grading puts wall pieces where two 1 m squares' middles differ by more than a 3:1 slope allows, so where the
+  // plan's step turns a corner the pieces can stop short of it. The step is traced along the plan itself, round the turn,
+  // so the line runs on where the step does (before, a line was run on straight ahead from a piece's end only).
+  it('is a line all along the turned stretch, 60 and 90 degrees', () => {
+    for (const turn of [Math.PI / 2, Math.PI / 3]) {
+      const cx = 6.4, cy = 10.3, ux = Math.cos(turn), uy = Math.sin(turn);
+      const high = (x: number, y: number) => (x <= cx ? y < cy : (x - cx) * uy - (y - cy) * ux > 0 && y < cy + 3.5);
+      const heightAt = (x: number, y: number) => (high(x, y) ? 0.9 : 0) + 0.01 * x;
+      const walls = Array.from({ length: 6 }, (_, i) => ({ path: [[i, 10], [i + 1, 10]] as Array<[number, number]>, bottomM: 0, topM: 0.9, height_ft: 3, length_ft: 3.3, face_sf: 9.8 }));
+      const lines = wallLines({ walls, terrain: { heightAt } } as unknown as Pick<import('./terrain').Grade, 'walls' | 'terrain'>, { slot: 'concrete|solid', color: [148, 146, 140, 255] });
+      const near = (x: number, y: number) => lines.some(l => l.path.some((p, k) => {
+        if (!k) return false;
+        const a = l.path[k - 1]!, dx = p[0]! - a[0]!, dy = p[1]! - a[1]!, s = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(x - a[0]! - dx * s, y - a[1]! - dy * s) < 0.0127;
+      }));
+      // every 4 in along the 3 m past the corner, a line within 1/2 in
+      for (let t = 0.1; t < 3; t += 0.1) expect(near(cx + ux * t, cy + uy * t), `${Math.round(turn * 180 / Math.PI)} degrees, ${t.toFixed(1)} m past the corner`).toBe(true);
+    }
+  });
+});
+
+describe('a wall\'s step that the outline of a finish carries', () => {
+  // A terrace 3 ft over the ground beside it, its step exactly on the line between two finishes (the parcel's lawn and a
+  // lot, as along 4701 Bowfield Dr's parcel line). The outline is cut already and carries the step; the face it draws
+  // there is the wall's, not a lawn face 3 ft high.
+  const heightAt = (x: number, y: number) => (y > 10.3 ? 3 * 0.3048 + 0.01 * x : 0.005 * y);
+  const walls = Array.from({ length: 40 }, (_, i) => ({ path: [[i - 15, 10], [i - 14, 10]] as Array<[number, number]>, bottomM: 0, topM: 3 * 0.3048, height_ft: 3, length_ft: 3.3, face_sf: 9.8 }));
+  const grade = { walls, terrain: { heightAt } } as unknown as Pick<import('./terrain').Grade, 'walls' | 'terrain'>;
+  const onEdge = Object.assign((_x: number, y: number) => Math.abs(y - 10.3) < 0.0127, { nearest: (x: number, y: number) => (Math.abs(y - 10.3) < 0.0127 ? [x, 10.3] : null) });
+  const site: GroundRegion = { owner: 'site', slot: 'grass|flat', color: [96, 132, 72, 255], priority: 10, rings: [[[-20, -20], [30, -20], [30, 10.3], [-20, 10.3]]], heightClass: 0 };
+  const lot: GroundRegion = { owner: 'lot:1', slot: 'grass|flat', color: [96, 132, 72, 255], priority: 20, rings: [[[-20, 10.3], [30, 10.3], [30, 40], [-20, 40]]], heightClass: 0 };
+
+  it('is listed as the wall\'s face line, and every face along it is the wall\'s', () => {
+    const lines = wallLines(grade, { slot: 'concrete|solid', color: [148, 146, 140, 255] }, onEdge);
+    const carried = lines.filter(l => l.kind === 'face');
+    expect(lines.filter(l => l.kind === 'wall').every(l => l.path.every(p => Math.abs(p[1]! - 10.3) < 0.03))).toBe(true);
+    const span = carried.reduce((t, l) => t + Math.abs(l.path[l.path.length - 1]![0]! - l.path[0]![0]!), 0);
+    expect(span, 'length of the step listed as the wall\'s face line, m').toBeGreaterThan(35);
+    const mesh = buildGroundMesh(heightAt, [site, lot], lines, [-20, 30, -20, 40]);
+    let wall = 0, lawn = 0;
+    for (const g of mesh.groups) if (g.face) for (let t = 0; t < g.index.length; t += 3) {
+      const xs = [0, 1, 2].map(c => g.position[g.index[t + c]! * 3]!);
+      if (!xs.every(x => x > -14 && x < 24)) continue;
+      if (g.owner.startsWith('retaining:')) wall++; else lawn++;
+    }
+    expect(wall).toBeGreaterThan(0);
+    expect(lawn, 'faces along the carried step not owned by the wall').toBe(0);
+  });
+});
