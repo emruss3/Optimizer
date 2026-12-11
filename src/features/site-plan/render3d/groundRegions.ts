@@ -48,6 +48,9 @@ export interface GroundPlan {
   /** what a retaining wall's face and a pad's edge are drawn in */
   wall: { slot: string; color: readonly number[] };
   plinth: { slot: string; color: readonly number[] };
+  /** a frontage apron's bands (frontageGrade apronBands, each within its drive's outline), drawn in `apron` */
+  aprons?: Array<{ owner: string; rings: number[][][] }>;
+  apron?: { slot: string; color: readonly number[] };
   /** cut the mesh on the bends round each pad (the walk's edge, the end of the 10 ft slope away) */
   padBends?: boolean;
 }
@@ -134,6 +137,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     if (f.grass) lawn(again, p.stormwaterRole ? GROUND_PRIORITY.stormwater : GROUND_PRIORITY.planted, xy(p.polygon));
     else hard(again, pavingPriority(p.kind), xy(p.polygon));
   }
+  // (a frontage apron is the plan's own paving: the frontage grade it was drawn at is the plan's there)
+  for (const a of plan.aprons ?? []) hard(q => q.apron ? { owner: a.owner, slot: q.apron.slot, color: q.apron.color } : null, GROUND_PRIORITY.driveway, xy(a.rings));
   for (const w of plan.walks) {
     for (const outline of ribbonOutline(w.path, w.widthM)) hard(q => ({ owner: w.owner, slot: 'concrete|flat', color: q.walk.concrete }), GROUND_PRIORITY.walkRibbon, xy(outline));
     if (w.strip) for (const outline of ribbonOutline(w.path, w.widthM / 2)) lawn(q => ({ owner: w.owner, slot: 'grass|flat', color: q.walk.strip }), GROUND_PRIORITY.walkStrip, xy(outline));
@@ -385,6 +390,8 @@ export function groundShapeKey(data: MassingData, plan: GroundPlan): string {
     num(f ? (f.grass ? 1 : 2) : 0);
     if (f) str(f.owner);
   }
+  num(plan.aprons?.length ?? 0);
+  for (const a of plan.aprons ?? []) { str(a.owner); rings(a.rings); }
   num(plan.court.outlines.length);
   for (const o of plan.court.outlines) rings(o);
   num(plan.walks.length);

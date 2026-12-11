@@ -400,10 +400,17 @@ describe('a curb on a street laid between parcels, on the single ground mesh', (
   const terrain = { heightAt: hill, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + hill(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
   const data = { ...data0, trees: [], terrain };
 
-  it('stands its gutter clear of the mesh: no curb top lies within 1/4 in of the ground under it, where it would flicker', () => {
+  it('is a line of the mesh: its gutter the mesh\'s own ground, and no top of the curb within 1/4 in of the ground under it, where it would flicker', () => {
     const model = buildSiteModel(data, { keepParts: true, light: true });
     try {
       const mesh = model.groundMesh!.mesh;
+      // (ground mesh step 8: the gutter is a finish of the street, at the mesh's heights, and the curb's top and back
+      // are cut out of the ground; laid over the ground, its gutter sank to the lawn between its points and flickered)
+      const gutter = model.groundMesh!.regions.find(r => /^streets:.*:curb$/.test(r.owner) && r.emit !== false);
+      expect(gutter).toBeTruthy();
+      expect(model.groundMesh!.regions.some(r => /^streets:.*:curb$/.test(r.owner) && r.emit === false)).toBe(true);
+      const meshParts = new Set(mesh.groups.map(g => g.owner));
+      expect(meshParts.has(gutter!.owner)).toBe(true);
       const curbs = model.parts.filter(p => /^streets:.*:curb$/.test(p.owner));
       expect(curbs.length).toBeGreaterThan(0);
       let tops = 0, close = 0;
@@ -418,7 +425,10 @@ describe('a curb on a street laid between parcels, on the single ground mesh', (
           const cx = (v[0]![0] + v[1]![0] + v[2]![0]) / 3, cy = (v[0]![1] + v[1]![1] + v[2]![1]) / 3, cz = (v[0]![2] + v[1]![2] + v[2]![2]) / 3;
           if (Math.abs(cy - ridge) > 1) continue;
           tops++;
-          if (Math.abs(cz - mesh.heightAt(cx, cy)) < 0.25 * IN) close++;
+          // (a top lying on the mesh to 1/25 in is the mesh's own gutter)
+          const d = Math.abs(cz - mesh.heightAt(cx, cy));
+          if (d < 0.001) continue;
+          if (d < 0.25 * IN) close++;
         }
       }
       expect(tops).toBeGreaterThan(50);

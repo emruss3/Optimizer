@@ -212,6 +212,23 @@ describe('one mesh for both looks', () => {
     } finally { review.dispose(); rendering.dispose(); }
   });
 
+  it('a ramp to the street is a region of the mesh at the plan\'s heights, not a ramp laid over it (ground mesh step 8)', () => {
+    const data = plan();
+    const [cx, cy] = openLawn(5);
+    data.polygons.push({ id: 'test-ramp', kind: 'driveway', ramp: { mouth: [[cx - 2, cy - 4], [cx + 2, cy - 4]], lengthM: 8 }, polygon: [square(cx, cy, 2)] } as typeof data.polygons[number]);
+    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const mesh = model.groundMesh!.mesh;
+      expect(model.groundMesh!.regions[mesh.finishAt(cx, cy)]?.owner).toBe('driveway:test-ramp');
+      expect(mesh.heightAt(cx, cy)).toBeCloseTo(model.grade!.terrain.heightAt(cx, cy), 2);
+      // and nothing else is drawn there of its own: the mesh's part is the only one
+      const own = model.parts.filter(p => p.owner === 'driveway:test-ramp');
+      const groups = mesh.groups.filter(g => g.owner === 'driveway:test-ramp' && g.index.length);
+      expect(groups.length).toBeGreaterThan(0);
+      expect(own.length).toBe(groups.length);
+    } finally { model.dispose(); }
+  });
+
   it('a stormwater reservation is the same region in both looks: in the plan\'s own colour in Review, as turf in the rendering', () => {
     const data = plan();
     // an open stretch of the parcel's own lawn, 40 ft square, as a first model of the plan draws it
