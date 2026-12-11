@@ -40,6 +40,9 @@ import type { FinancialsResult } from '../api/planFinancials';
 import { planBasisForParking, planBasisSummaryParts, readablePlanBasis } from '../api/planBasisText';
 import { buildDrawingScene } from '../scene/buildScene';
 import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
+import { verticalCirculation } from '../render3d/verticalCirculation';
+import { makeUnitStudy } from '../render3d/unitStudy';
+import { planChecks } from '../api/planChecks';
 import { ringIn3857 } from '../ui/parcelRing';
 import { apartmentMaxima, parkingByCode, schemesRailMaxGsf } from '../ui/overviewLimits';
 import MaxBuildoutHeadline from '../ui/MaxBuildoutHeadline';
@@ -256,12 +259,54 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     // the rooms are what A's ground floor holds, not a cause stated beside a gap they do not match
     expect(reading.sentence).not.toContain('rooms take');
     expect(reading.sentence.endsWith(`The count stays at ${HOMES}.`)).toBe(true);
-    // B's plates draw more than the plan puts in it: said as more, never as "66 of 63" (live build 32daa61)
-    expect(reading.sentence).toBe('127 homes. The plates draw 121. A draws 55 of the 64 the plan puts in it (11 a floor, rounded up): floor 1 draws 5 of 11 '
-      + '(its ground floor holds 4 Resident amenity and 1 Leasing office), floors 2 to 6 draw 10 of 11 each. B draws 66, 3 more than the 63 the plan '
-      + 'puts in it: floors 1 to 6 draw 11 each. The count stays at 127.');
+    // the plates draw each 6-story bar's two exit stairs and elevator bank (owner, 12-11: "You have to have vertical
+    // circulation"), which take floor area from homes as real cores do: 121 drawn before, with no core, 109 now. The plan's
+    // 127 is not lowered; the 18 the plates fall short are stated, for a follow-up to draw
+    expect(reading.sentence).toBe('127 homes. The plates draw 109. A draws 50 of the 64 the plan puts in it (11 a floor, rounded up): floor 1 draws 5 of 11 '
+      + '(its ground floor holds 1 Lobby / leasing office and 3 Resident amenity), floors 2 to 6 draw 9 of 11 each. B draws 59 of the 63 the plan '
+      + 'puts in it (11 a floor, rounded up): floor 1 draws 9 of 11 (its ground floor holds 1 Lobby / mail / mechanical), floors 2 to 6 draw 10 of 11 each. '
+      + 'The count stays at 127.');
     expect(reading.sentence).not.toMatch(/draws (\d+) of (\d+):/);
     for (const m of reading.sentence.matchAll(/draws (\d+) of (?:the )?(\d+)/g)) expect(Number(m[1])).toBeLessThanOrEqual(Number(m[2]));
+  });
+
+  // owner, 12-11, on this plan's Building stack: "You have to have vertical circulation. Is this you or the engine?" The
+  // engine's code program counted each 6-story bar as 1 story with all its homes on it (no stair, no elevator), and the
+  // plates drew that. Every floor above the first has an exit stair, and a building of 4 stories and up an elevator.
+  it('draws an exit stair to every floor above the first and an elevator in each 6-story bar', () => {
+    for (const b of c.engine.buildings as Array<{ floors: number; building_code: { stories: number } }>) {
+      expect(b.floors).toBe(6);
+      expect(b.building_code.stories).toBe(1);
+    }
+    const circ = verticalCirculation(scene);
+    expect(circ.map(x => x.building)).toEqual(['A', 'B']);
+    for (const x of circ) {
+      expect(x.stories).toBe(6);
+      expect(x.stairs).toBeGreaterThanOrEqual(2);
+      expect(x.elevatorBanks).toBeGreaterThanOrEqual(1);
+      expect(x.ok).toBe(true);
+    }
+    // the stack's plates, floor by floor, above the first: each draws its stairs and its elevator bank
+    for (const b of scene.buildings.filter(x => x.use === 'apartments')) {
+      const plate = makeUnitStudy(b)!;
+      expect(plate.coreKinds.filter(k => k === 'stair').length).toBeGreaterThanOrEqual(2);
+      expect(plate.coreKinds).toContain('elevator-bank');
+      expect(b.buildingCode).toMatchObject({ exitStairs: 2, elevator: true, elevatorCars: 1, source: 'rulebook' });
+    }
+  });
+
+  it('records the engine\'s 1-story code program as a finding on the Checks list, not silently', () => {
+    const list = planChecks({ circulation: verticalCirculation(scene) });
+    const rows = list.checks.filter(x => x.id.startsWith('building.'));
+    expect(rows.map(x => [x.id, x.status])).toEqual([
+      ['building.circulation.A', 'pass'], ['building.code_program.A', 'none'], ['building.circulation.B', 'pass'], ['building.code_program.B', 'none'],
+    ]);
+    expect(rows.find(x => x.id === 'building.circulation.A')!.result).toBe('6 stories: the floor plates draw 2 exit stairs and 1 elevator bank');
+    expect(rows.find(x => x.id === 'building.code_program.A')!.result).toBe('The engine\'s code program counted 1 story; the plan draws 6. '
+      + 'The plates use 6 and draw 2 exit stairs and an elevator bank of 1 car from the interior rulebook.');
+    // a plan whose plates draw six floors and no core fails the check by name
+    const bare = planChecks({ circulation: [{ building: 'A', stories: 6, stairs: 0, elevatorBanks: 0, needsStair: true, needsElevator: true, ok: false, codeFinding: null }] });
+    expect(bare.failed.map(x => x.id)).toEqual(['building.circulation.A']);
   });
 
   it('prints the plan basis without raw JSON or unformatted figures', () => {
@@ -323,15 +368,14 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     const ledger = render(<ApartmentFitLedger fit={takeoff} countSaid schedule={fit} />).container;
     const lines = [...ledger.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
     const line = (b: string, story: number) => lines.find(t => t.startsWith(`${b} · Floor ${story} ·`)) ?? '';
-    // A's floors 2 to 6: the sentence's "10 of 11" is the evidence's "draws 10 of 11"
-    expect(reading.sentence).toContain('floors 2 to 6 draw 10 of 11 each');
-    for (const story of [2, 3, 4, 5, 6]) expect(line('A', story)).toContain('draws 10 of 11 · all 10 pass the room fit');
+    // A's floors 2 to 6: the sentence's "9 of 11" is the evidence's "draws 9 of 11"
+    expect(reading.sentence).toContain('floors 2 to 6 draw 9 of 11 each');
+    for (const story of [2, 3, 4, 5, 6]) expect(line('A', story)).toContain('draws 9 of 11 · all 9 pass the room fit');
     expect(line('A', 1)).toContain('draws 5 of 11');
-    expect(line('B', 1)).toContain('draws 11 · all 11 pass the room fit');
+    expect(line('B', 1)).toContain('draws 9 of 11 · all 9 pass the room fit');
     // each floor's figures are the schedule's: drawn and its figure a floor, from the one check the sentence reads
     for (const f of fit.floors) expect(line(f.building, f.story)).toContain(f.drawn === f.engine ? `draws ${f.drawn} ·` : `draws ${f.drawn} of ${f.engine}`);
-    // B's ground floor holds no rooms, so it is not said to give homes to them
-    expect(line('B', 1)).not.toContain('in place of the homes');
+    // B's ground floor holds a lobby beside its core, said as the rooms in place of homes, as A's are
     expect(line('A', 1)).toContain('in place of the homes');
     expect(lines.join(' ')).not.toMatch(/room fits of \d+ outlines/);
   });
@@ -346,16 +390,16 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     const ledger = render(<ApartmentFitLedger fit={takeoff} countSaid schedule={joined} />).container;
     const lines = [...ledger.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
     const line = (b: string, story: number) => lines.find(t => t.startsWith(`${b} · Floor ${story} ·`)) ?? '';
-    expect(line('A', 2)).toContain('A + B draw 21 of 22 together · the room fit reads 10 homes on A\'s part, 10 pass');
-    expect(line('A', 3)).toContain(`draws ${a2.drawn - 1} of ${a2.engine} · the room fit reads 10 homes on this floor, 10 pass`);
+    expect(line('A', 2)).toContain('A + B draw 21 of 22 together · the room fit reads 9 homes on A\'s part, 9 pass');
+    expect(line('A', 3)).toContain(`draws ${a2.drawn - 1} of ${a2.engine} · the room fit reads 9 homes on this floor, 9 pass`);
     // and with no schedule at all, each line still says what the floor draws
     const bare = render(<ApartmentFitLedger fit={takeoff} countSaid />).container;
     const bareText = [...bare.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
-    expect(bareText.find(t => t.startsWith('A · Floor 2 ·'))).toContain('draws 10 · all 10 pass the room fit');
+    expect(bareText.find(t => t.startsWith('A · Floor 2 ·'))).toContain('draws 9 · all 9 pass the room fit');
     expect([...lines, ...bareText].join(' ')).not.toMatch(/room fits of \d+ outlines/);
   });
 
-  // the Financials' unit program names its columns: the plan's homes by type (127) and what the plates draw (121)
+  // the Financials' unit program names its columns: the plan's homes by type (127) and what the plates draw (109)
   const fin32 = (financials32daa61 as unknown as { financials: FinancialsResult }).financials;
   const planMix = Object.fromEntries(reconcileUnitMix(mapped.elements.filter(el => el.type === 'building'), HOMES).rows.map(r => [r.type, r.units])) as Record<string, number>;
   const platesMix = Object.fromEntries(fit.types.map(t => [t.type, t.drawn])) as Record<string, number>;
@@ -372,8 +416,8 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     const foot = [...program.querySelectorAll('tfoot td')].map(td => td.textContent);
     expect(foot.slice(0, 4)).toEqual(['Total', String(HOMES), String(HOMES), String(reading.drawn)]);
     expect(program.querySelector('[data-testid="financials-program-columns"]')?.textContent).toBe(
-      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 121 homes the floor plates draw by type, 6 fewer; the count stays at 127.');
-    // the plates column is the sentence's 121, not the plan's 127 under another name
+      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 109 homes the floor plates draw by type, 18 fewer; the count stays at 127.');
+    // the plates column is the sentence's 109, not the plan's 127 under another name
     expect(reading.sentence).toContain(`The plates draw ${reading.drawn}.`);
     const page = render(<FinancialsPage state={{ status: 'done', data: fin32 }} options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined}
       drawnUnits={HOMES} drawnMix={planMix} platesMix={platesMix} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => undefined} />);
@@ -387,7 +431,7 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     const totalRow = [...comps.querySelectorAll('tr')].find(tr => tr.querySelector('td')?.textContent === 'Total');
     expect([...totalRow!.querySelectorAll('td')].slice(0, 4).map(td => td.textContent)).toEqual(['Total', String(HOMES), String(HOMES), String(reading.drawn)]);
     expect(within(comps).getByTestId('financials-page-program-columns').textContent).toBe(
-      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 121 homes the floor plates draw by type, 6 fewer; the count stays at 127.');
+      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 109 homes the floor plates draw by type, 18 fewer; the count stays at 127.');
     expect(comps.textContent).not.toMatch(/\bDrawn\b/);
   });
 

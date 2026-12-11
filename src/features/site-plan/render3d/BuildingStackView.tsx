@@ -14,7 +14,8 @@ import type { DrawingScene, ScenePolygons } from '../scene/types';
 import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
-import { makeGroundFloorStudy, makeUnitStudy, leasingBuildingId, scheduledHomes, RESIDENT_ROOMS } from './unitStudy';
+import { makeGroundFloorStudy, makeUnitStudy, leasingBuildingId, residentialStoryCount, scheduledHomes, RESIDENT_ROOMS } from './unitStudy';
+import { circulationDrawn } from './verticalCirculation';
 import { rectangularApartmentSchedule } from './rectangularApartmentSchedule';
 import { ordinaryIbc2024ReturnStair } from './multifamilyFloorRoutes';
 import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
@@ -210,6 +211,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     event.preventDefault();pick(l);floorButtons.current.get(l.id)?.focus();
   }
   const fit=plate?.units.find(u=>u.key===unit)?.fit;
+  // what this floor draws for stairs and elevator, said as drawn (owner, 12-11: "You have to have vertical circulation"),
+  // and, where the engine's code program counted another building, that the plates drew the rulebook's for this one
+  const circulationNote=plate?(()=>{
+    const stairs=plate.coreKinds.filter(k=>k==='stair').length, banks=plate.coreKinds.filter(k=>k==='elevator-bank').length;
+    const drawn=!stairs&&!banks?(building&&residentialStoryCount(building)>1?'No stair or elevator is drawn on this floor.':'No stair or elevator: one story, the exits are doors at grade.')
+      :`This floor draws ${circulationDrawn({stairs,elevatorBanks:banks})} (concept cores, sized to the rulebook).`;
+    return building?.buildingCode?.source==='rulebook'&&building.buildingCode.finding?`${drawn} ${building.buildingCode.finding}`:drawn;
+  })():'';
   const facility=level?.garage?.facility;
   const parkingLevel=facility?.levels.find(l=>l.id===level?.id);
   const stalls=facility?.stalls.filter(s=>s.levelId===level?.id&&!!s.footprint)??[];
@@ -785,7 +794,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 {showFacade&&<p>Elevations use the floor plans’ exact window locations. Sill and head heights are illustrative. Doors have not been designed.</p>}
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
               </div>}
-              {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray)'+(plate===groundPlate&&typicalPlate&&groundPlate.units.length<typicalPlate.units.length?`; on the ground floor the resident spaces (green: ${[...new Set(groundPlate.serviceNames.filter(n=>RESIDENT_ROOMS.has(n)))].join(', ').toLowerCase()}) take the ${typicalPlate.units.length-groundPlate.units.length} homes nearest the core, the back-of-house rooms are on this floor only, and the floors above are all homes`:'')+'. Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. '+circulationNote+' Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray)'+(plate===groundPlate&&typicalPlate&&groundPlate.units.length<typicalPlate.units.length?`; on the ground floor the resident spaces (green: ${[...new Set(groundPlate.serviceNames.filter(n=>RESIDENT_ROOMS.has(n)))].join(', ').toLowerCase()}) take the ${typicalPlate.units.length-groundPlate.units.length} homes nearest the core, the back-of-house rooms are on this floor only, and the floors above are all homes`:'')+'. Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
               {level?.kind==='housing'&&plate&&<details onToggle={event=>setShowAreaLedger(event.currentTarget.open)} data-testid="apartment-area-ledger">
                 <summary>Floor area and placement ledger</summary>
                 {floorAreaLedger?<><p>{Math.round(floorAreaLedger.grossSf).toLocaleString()} gross SF from the drawn footprint · {Math.round(floorAreaLedger.categories.unit).toLocaleString()} SF fitted modules · {Math.round(floorAreaLedger.categories.corridor).toLocaleString()} SF corridor · {Math.round(floorAreaLedger.categories.core).toLocaleString()} SF core including shaft reservations · {Math.round(floorAreaLedger.categories.service).toLocaleString()} SF common/service · {Math.round(floorAreaLedger.unassignedSf).toLocaleString()} SF unassigned.</p>

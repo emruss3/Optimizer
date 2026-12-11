@@ -9,6 +9,7 @@ import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
 import { isEntryRouteKind } from './entryRoute';
 import { garageLevelCounts } from './garageLevels';
+import { guardedCodeProgram } from './buildingCodeGuard';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, placedHome, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
@@ -382,9 +383,15 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       unitMix: mix ? mix.filter((m): m is { type: string; count: number; avgSqft: number } => typeof (m as { type?: unknown }).type === 'string' && num(m.count) != null && num((m as { avgSqft?: unknown }).avgSqft) != null) : null,
       housing,
       ...(use==='apartments'&&input.apartmentBrief?{apartmentBrief:input.apartmentBrief}:{}),
-      ...(use==='apartments'&&typeof p.engineExitStairs==='number'&&Number.isFinite(p.engineExitStairs)?{buildingCode:{
-        exitStairs:p.engineExitStairs as number, elevator:p.engineElevator===true,
-        elevatorCars:typeof p.engineElevatorCars==='number'&&Number.isFinite(p.engineElevatorCars)?p.engineElevatorCars as number:null}}:{}),
+      // the engine's code program where it describes this building, else the rulebook's for the plan's own stories
+      // (scene/buildingCodeGuard): every floor above the first has its stairs, and a 4-story building its elevator
+      ...(()=>{
+        if(use!=='apartments'||typeof p.engineExitStairs!=='number'||!Number.isFinite(p.engineExitStairs))return {};
+        const guarded=guardedCodeProgram({ exitStairs:p.engineExitStairs as number, elevator:p.engineElevator===true,
+          elevatorCars:num(p.engineElevatorCars), stories:num(p.engineCodeStories), homesPerFloor:num(p.engineCodeHomesPerFloor), homes:num(p.engineCodeHomes) },
+          Math.max(1,floorsN-parkingLevels), unitsN ?? 0, input.apartmentBrief?.rules);
+        return guarded?{buildingCode:guarded.code}:{};
+      })(),
       ...(use==='apartments'&&Array.isArray(p.buriedWall3857)&&p.buriedWall3857.length?{buriedWallFt:(p.buriedWall3857 as number[][][]).map(l=>l.map(q=>frame.toFeet(q)))}:{}),
       ...(use==='apartments'&&Array.isArray(p.entryRoute3857)&&p.entryRoute3857.length>=2&&isEntryRouteKind(p.entryRouteKind)?{entryRoute:{
         path:(p.entryRoute3857 as number[][]).map(q=>frame.toFeet(q)), kind:p.entryRouteKind,

@@ -69,7 +69,13 @@ export function engineEntryProps(b: Record<string, unknown>, plan?: { entry_grad
   // only where height and homes justify it): the floor plates draw these stairs and this elevator, not their own count
   const stairs = n(b.exit_stairs); if (stairs != null) out.engineExitStairs = stairs;
   if (typeof b.elevator === 'boolean' && stairs != null) out.engineElevator = b.elevator;
-  const cars = n((b.building_code as { elevator_cars?: unknown } | undefined)?.elevator_cars); if (cars != null && stairs != null) out.engineElevatorCars = cars;
+  const code = b.building_code as { elevator_cars?: unknown; stories?: unknown; homes_per_floor?: unknown; homes?: unknown } | undefined;
+  const cars = n(code?.elevator_cars); if (cars != null && stairs != null) out.engineElevatorCars = cars;
+  // what the program was counted for: the plates take it only where it describes the building the plan draws
+  // (scene/buildingCodeGuard; 1011 21st Ave N, 12-11: a 6-story bar counted as 1 story, no stair and no elevator)
+  const codeStories = n(code?.stories); if (codeStories != null && stairs != null) out.engineCodeStories = codeStories;
+  const codePerFloor = n(code?.homes_per_floor); if (codePerFloor != null && stairs != null) out.engineCodeHomesPerFloor = codePerFloor;
+  const codeHomes = n(code?.homes); if (codeHomes != null && stairs != null) out.engineCodeHomes = codeHomes;
   if (typeof b.entry_tied === 'boolean') out.entryTied = b.entry_tied;
   if (typeof b.entry_reachable === 'boolean') out.entryReachable = b.entry_reachable;
   const gap = n(b.entry_gap_ft); if (gap != null) out.entryGapFt = gap;

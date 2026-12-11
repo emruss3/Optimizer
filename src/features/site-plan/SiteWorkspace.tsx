@@ -4,6 +4,7 @@ import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/a
 import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
 import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
+import { verticalCirculation } from './render3d/verticalCirculation';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { feetAndInches, plainSource } from './ui/plainWords';
 import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode, schemesRailMaxGsf } from './ui/overviewLimits';
@@ -5758,6 +5759,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const checksRevision = scene?.identity.planRevision ?? null;
   const mfPlanOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
   const sfSeedOnSheet = displayElements.some(e => e.id.startsWith('sfseed-'));
+  // every apartment building's stairs and elevator as its plates draw them (owner, 12-11: "You have to have vertical circulation")
+  const circulation = useMemo(() => verticalCirculation(scene), [scene]);
   const planCheckList = useMemo(() => planChecks({
     engine: thV3OnSheet && thV3Summary ? { tests: thV3Summary.tests, fails: thV3Summary.requiredFails }
       : sfV1Summary && !sfSeedOnSheet ? { tests: sfV1Summary.tests, fails: sfV1Summary.fails }
@@ -5768,8 +5771,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       gapFt: routeBreak?.gapFt ?? null,
       parking: mfPlanOnSheet ? mfAccess : null,
       site: { terrain: !!topo, ended: takeoffMeasured === takeoffBasis, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
+      circulation: mfPlanOnSheet ? circulation : null,
     } : {}),
-  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis]);
+  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis, circulation]);
   // the project tabs' readings, from the planner's own state (2026-12-01)
   // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
   // of the user beside them (warnings, engine notes to act on, a rejected solve)
