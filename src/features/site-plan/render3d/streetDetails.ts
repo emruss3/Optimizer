@@ -667,13 +667,13 @@ export interface CurbHeights { road: number; top: number; back: number }
  * 2 in below what they meet, so no hairline opens where the mesh's edge and the section's differ by a fraction of an
  * inch between stations.
  */
-export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin): THREE.BufferGeometry | null {
+export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin, station = 0.5): THREE.BufferGeometry | null {
   const f = curbFrame(path, join);
   if (!f) return null;
   const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
   // (where the ground behind stands above the curb's shoulder the back runs up to it and 1/8 in past, so the ground's
   // edge, straight between its own points, never stands clear of the back, straight between the curb's stations)
-  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = 0.5, END_IN_M = 0.03;
+  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = station, END_IN_M = 0.03;
   const profile = (h: (d: number) => CurbHeights): Array<[number, number, number]> => {
     const front = h(0), backAt = h(CURB_BACK_M), shoulder = backAt.top - 0.015;
     return [[0, front.road - SKIRT, 0.78], [0, front.road, 0.78], [0.025, h(0.025).top - 0.013, 0.74], [0.045, h(0.045).top, 1.0], [0.15, h(0.15).top, 1.03],

@@ -1719,7 +1719,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
         const road = m.heightAt(x - ox * 0.02, y - oy * 0.02);
         return { road, top: road + CURB_HEIGHT_M, back: m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003)) };
-      }, joins[data.curbs.length + k]), CURB_CONCRETE, true);
+      // (every 4 ft: these run for miles round the neighbouring blocks, and at the plan curbs' 20 in they were 92,000
+      // triangles at 2400 W Heiman St)
+      }, joins[data.curbs.length + k], 1.25), CURB_CONCRETE, true);
     });
   } else if (real && streetPavement.length) {
     // (on the single mesh the plan's own curbs, gutter and back, count as paving here: a street's curb that ran on over a
@@ -2958,11 +2960,17 @@ export function inferredStreetCurbs(data: Pick<MassingData, 'polygons' | 'roads'
     const N = pts.length;
     if (!N) return;
     const polygon = street.map(r => r.map(p => [p[0]!, p[1]!] as [number, number]));
-    if (keep.every(Boolean)) { out.push({ owner: `streets:gap-${k}:curb`, path: [...pts, pts[0]!], paving: [polygon] }); return; }
+    // (a run's points on a straight stretch of the edge are left out: they cut the mesh and set the curb's stations)
+    const straight = (r: number[][]) => r.filter((p, i) => {
+      if (i === 0 || i === r.length - 1) return true;
+      const a = r[i - 1]!, b = r[i + 1]!;
+      return Math.abs((b[0]! - a[0]!) * (p[1]! - a[1]!) - (b[1]! - a[1]!) * (p[0]! - a[0]!)) / (Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) || 1) > 1e-4;
+    });
+    if (keep.every(Boolean)) { out.push({ owner: `streets:gap-${k}:curb`, path: [...straight([...pts, pts[0]!])], paving: [polygon] }); return; }
     // runs of kept pieces, starting after an open one so a run that wraps past the ring's first point is one run
     const start = keep.findIndex(v => !v);
     let run: number[][] = [], n = 0;
-    const flush = () => { if (run.length >= 2 && run.slice(1).reduce((l, p, i) => l + Math.hypot(p[0]! - run[i]![0]!, p[1]! - run[i]![1]!), 0) >= 0.3) out.push({ owner: `streets:gap-${k}-${n++}:curb`, path: run, paving: [polygon] }); run = []; };
+    const flush = () => { run = straight(run); if (run.length >= 2 && run.slice(1).reduce((l, p, i) => l + Math.hypot(p[0]! - run[i]![0]!, p[1]! - run[i]![1]!), 0) >= 0.3) out.push({ owner: `streets:gap-${k}-${n++}:curb`, path: run, paving: [polygon] }); run = []; };
     for (let j = 1; j <= N; j++) {
       const i = (start + j) % N;
       if (keep[i]) { if (!run.length) run.push(pts[i]!); run.push(pts[(i + 1) % N]!); } else flush();
