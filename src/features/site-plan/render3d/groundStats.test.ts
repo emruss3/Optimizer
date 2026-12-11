@@ -176,7 +176,7 @@ describe('one mesh for both looks', () => {
     } finally { review.dispose(); rendering.dispose(); }
   });
 
-  it('a basin is a region of the mesh in both looks: drawn in the plan\'s fill in Review, left out in the rendering for its rain garden', () => {
+  it('a basin is a region of the mesh in both looks: drawn in the plan\'s fill in Review, as the rain garden\'s bed in the rendering', () => {
     const data = plan();
     const [cx, cy] = openLawn(6);
     data.polygons.push({ id: 'test-basin', kind: 'pond', stormwaterRole: 'basin-footprint', polygon: [square(cx, cy, 4)] } as typeof data.polygons[number]);
@@ -207,8 +207,11 @@ describe('one mesh for both looks', () => {
       }
       expect(n).toBeGreaterThan(3);
       expect(worst).toBeLessThan(0.002);
-      // the rendering leaves the mesh's part out and lays the rain garden there
-      expect(rendering.parts.some(p => p.owner === 'stormwater:test-basin' || p.owner === 'pavement:test-basin')).toBe(false);
+      // the rendering draws it too, as the rain garden's planted bed at the plan's heights, and lays no banks, bed or
+      // channel over it: laid over it 21 in deep at most, they stood up to 41 in off the plan beside the walls in 4701
+      // Bowfield Dr's pond, and the channel's stones overhung a wall's step 63 in over the plan
+      expect(rendering.parts.some(p => p.owner === 'stormwater:test-basin')).toBe(true);
+      expect(rendering.parts.some(p => /^stormwater:test-basin:\d+:(bank|media|channel)$/.test(p.owner))).toBe(false);
     } finally { review.dispose(); rendering.dispose(); }
   });
 

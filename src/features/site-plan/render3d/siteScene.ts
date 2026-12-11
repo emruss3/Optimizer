@@ -1445,7 +1445,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         // fill was drawn up to 30 in off the ground round it at 4701 Bowfield Dr's pond, with 13,000 triangles at 2400 W
         // Heiman St)
         ...[...meshBasins].flatMap(([p, pieces]) => {
-          const fill = depictStormwater ? { owner: `stormwater:${p.id ?? p.label}`, slot: 'plain|flat', color: STORMWATER_TURF, hidden: true }
+          // (the rendering draws it as the rain garden's planted bed, at the plan's heights: the garden's illustrated
+          // banks and channel, laid over it 21 in deep at most, stood up to 41 in off the plan beside the walls in 4701
+          // Bowfield Dr's pond. Its stones and plants stand on it.)
+          const fill = depictStormwater ? { owner: `stormwater:${p.id ?? p.label}`, slot: 'mulch|flat', color: [135, 116, 103, 255] }
             : (() => { const m = SITE[p.kind ?? ''], f = m && pavingFinish(p, m); return f ? { owner: `pavement:${p.id ?? p.kind ?? 'other'}`, slot: `${f.finish}|flat`, color: f.color } : undefined; })();
           return pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon, fill }));
         }),
@@ -1943,7 +1946,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           const shape = rainGardenProfile(piece, (x, y) => {
             const atLot = nearLots.some(r => pointInPolygon(x, y, [r]));
             return groundAt(x, y) + (atLot ? yardZ : meshed ? 0 : GROUND.greenspace);
-          }, !!data.referenceGrade);
+          }, !!data.referenceGrade || !!groundMesh);
           // Tessellate before seating the surface, so the bank and channel
           // are actual shaped render geometry, not colors painted on a plane.
           const surface = (rings: ClipPolygon) => {
@@ -1961,7 +1964,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           const planted = polygonClipping.intersection(piece, shape.mulchBand);
           const stone = shape.channelBands.flatMap(band => polygonClipping.intersection(piece, band));
           const turfBanks = polygonClipping.difference(piece, shape.mulchBand);
-          for (const turf of turfBanks) {
+          // (on the single mesh the basin is the mesh's own, at the plan's heights: only the stones and plants are laid on it)
+          if (!groundMesh) for (const turf of turfBanks) {
             owner = `${base}:bank`;
             put('grass|flat', surface(turf), LAWN, true);
           }
@@ -1976,12 +1980,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
             put('plain|fringe', edge, [104, 121, 76, 255], true);
           }
           const plantingBeds = planted.flatMap(bed => polygonClipping.difference(bed, ...stone));
-          for (const bed of plantingBeds) {
+          if (!groundMesh) for (const bed of plantingBeds) {
             owner = `${base}:media`;
             put('mulch|flat', surface(bed), [135, 116, 103, 255], true);
           }
           for (const channel of stone) {
             owner = `${base}:channel`;
+            // (nor are the channel's stones: a stone 4 to 12 in across set at the plan beside a wall in the basin
+            // overhung the wall's step, 63 in over the plan at 4701 Bowfield Dr's pond)
+            if (groundMesh) continue;
             put('plain|flat', surface(channel), [114, 107, 91, 255], true);
             put('plain|solid', rainGardenStones(channel, shape.z, opts.light), [194, 184, 162, 255], true);
           }
