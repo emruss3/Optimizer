@@ -8,6 +8,7 @@ import { finishedWalkRings } from './walkGrading';
  */
 import type { MassingData } from '../ui/massingData';
 import { curbLength } from './curbLines';
+import { accessAlongDrive } from './driveAccess';
 import { serviceCorridors } from './serviceCorridor';
 import { GRADED_KINDS, holesOfPolygon, type Grade } from './terrain';
 import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
@@ -97,15 +98,27 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
     buildings: data.polygons.filter(q => q.building).map(ringOf).filter(r => r.length >= 3),
     heightAt: (x, y) => grade.terrain.heightAt(x, y),
   });
+  const homes = utilityHomes(data, grade, label, unitsOf);
+  // one-lot / infill with a drawn driveway to the public street: services follow that driveway (LIVE-8)
+  const driveways = data.polygons
+    .filter(q => !q.building && (q.kind === 'driveway' || q.kind === 'drive' || q.privateDrive) && !String(q.id ?? '').startsWith('illustration:'))
+    .map(ringOf).filter(r => r.length >= 3);
+  const accessPaths = (!profiles.length && homes.length >= 1 && driveways.length && existingStreets.length)
+    ? homes.flatMap(h => {
+      const a = accessAlongDrive({ home: h, driveways, existingStreets });
+      return a ? [{ home: a.home, path: a.path }] : [];
+    })
+    : [];
   return utilitiesPlan({
     profiles,
     streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
-    homes: utilityHomes(data, grade, label, unitsOf),
+    homes,
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
     existingStreets,
     parking: data.polygons.filter(q => !q.building && PARKING_KINDS.includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
     ...(corridors.length ? { corridors } : {}),
+    ...(accessPaths.length ? { accessPaths } : {}),
   });
 }
 

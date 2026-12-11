@@ -5,6 +5,7 @@
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
 import { extent } from './extent';
+import { drivewayCentreline, pathLengthFt, pathLengthM } from './driveAccess';
 import { conceptCourt, gradedEarthwork, gradedPaving, gradingWorkPolygons, holesOfPolygon, type Grade, type GradeWall, type Terrain } from './terrain';
 import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
 import { STREET_STANDARDS } from './streetDesign';
@@ -236,6 +237,35 @@ export function gradingReport(input: GradingInput): GradingReport {
     const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
     const house = buildings.map(b => ({ b, d: Math.min(...b.ring.map(q => Math.hypot(q[0] - cx, q[1] - cy))) })).sort((a, b) => a.d - b.d)[0];
     if (!house) return;
+    // LIVE-8: prefer the driveway centreline so a bent or long drive reports the same length Utilities uses
+    const centre = drivewayCentreline(r);
+    if (centre && centre.length >= 2 && pathLengthM(centre) >= 2) {
+      const total = pathLengthM(centre);
+      const n = Math.max(2, Math.ceil(total / .25));
+      const at = (m: number): [number, number] => {
+        let left = m;
+        for (let i = 1; i < centre.length; i++) {
+          const a = centre[i - 1]!, b = centre[i]!, seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (left <= seg || i === centre.length - 1) {
+            const u = seg ? Math.min(1, left / seg) : 0;
+            return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+          }
+          left -= seg;
+        }
+        return centre[centre.length - 1]!;
+      };
+      const stations = Array.from({ length: n + 1 }, (_, i) => {
+        const [x, y] = at((i / n) * total);
+        return { ft: round1((i / n) * total / FT), existingFt: round1(toFt(ez(x, y))), finishedFt: toFt(fz(x, y)) };
+      });
+      let maxG = 0;
+      for (let k = 3; k < stations.length; k++) maxG = Math.max(maxG, Math.abs(stations[k]!.finishedFt - stations[k - 3]!.finishedFt) / Math.max(0.1, stations[k]!.ft - stations[k - 3]!.ft));
+      if (stations.length >= 2 && stations.length < 4) maxG = Math.abs(stations[stations.length - 1]!.finishedFt - stations[0]!.finishedFt) / Math.max(0.1, stations[stations.length - 1]!.ft - stations[0]!.ft);
+      drives.push({ id: String(p.id ?? ''), label: name(house.b.id), basis: 'axis-study', lengthFt: pathLengthFt(centre),
+        riseFt: round1(stations[n]!.finishedFt - stations[0]!.finishedFt), maxGradePct: round1(maxG * 100), stations,
+        from: centre[0]!, to: centre[centre.length - 1]! });
+      return;
+    }
     const hx = house.b.ring.reduce((t, q) => t + q[0], 0) / house.b.ring.length, hy = house.b.ring.reduce((t, q) => t + q[1], 0) / house.b.ring.length;
     let ux = hx - cx, uy = hy - cy; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
     const s = r.map(q => (q[0] - cx) * ux + (q[1] - cy) * uy);

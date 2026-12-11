@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { hasSession } from './authSession';
 import { mark } from './timeline';
 import { withRpcDeadline, withRpcRetry } from './rpcRetry';
 
@@ -7,6 +8,8 @@ export interface ParcelHit {
   address: string;
   parcelNumber: string | null;
   zoning: string | null;
+  /** Deeded acres when the session can read `parcels.deeded_acres` (LIVE-10). Absent for signed-out visitors. */
+  acres?: number | null;
 }
 
 export const SEARCH_TIMEOUT_MS = 12_000;
@@ -44,19 +47,19 @@ export async function searchParcels(query: string, limit = 10, signal?: AbortSig
     signal?.throwIfAborted();
     const hit = id.status === 'fulfilled' ? id.value : null;
     if (other.status === 'rejected') {
-      if (hit) return [hit].slice(0, limit);
+      if (hit) return withAcres([hit].slice(0, limit), signal);
       throw other.reason;
     }
-    if (hit) return [hit, ...other.value.filter(row => row.ogcFid !== hit.ogcFid)].slice(0, limit);
+    if (hit) return withAcres([hit, ...other.value.filter(row => row.ogcFid !== hit.ogcFid)].slice(0, limit), signal);
     if (!other.value.length && id.status === 'rejected') throw id.reason;
-    return other.value;
+    return withAcres(other.value, signal);
   }
   let rows = await searchTerm(term, limit, signal);
   if (!rows.length) {
     const alt = assessorStyle(term);
     if (alt !== term.toUpperCase()) rows = await searchTerm(alt, limit, signal);
   }
-  return rows;
+  return withAcres(rows, signal);
 }
 
 /**
@@ -75,7 +78,10 @@ export async function nearestOnStreet(query: string, limit = 4, signal?: AbortSi
     // whole street words only: "W HEIMAN" is not "W HEIMANN ST" or "W HEIMANSVILLE RD" (audit 22f25e7, P2)
     return a && sameStreet(a[2]!, street) ? [{ hit: r, n: Number(a[1]) }] : [];
   });
-  return onStreet.sort((x, y) => Math.abs(x.n - wanted) - Math.abs(y.n - wanted) || x.n - y.n).slice(0, limit).map(x => x.hit);
+  return withAcres(
+    onStreet.sort((x, y) => Math.abs(x.n - wanted) - Math.abs(y.n - wanted) || x.n - y.n).slice(0, limit).map(x => x.hit),
+    signal,
+  );
 }
 
 /** True when an assessor address's street part is the wanted street, matched on whole words (suffix and unit may follow). */
@@ -131,6 +137,41 @@ async function searchTerm(term: string, limit: number, signal?: AbortSignal): Pr
     parcelNumber: p.parcelnumb,
     zoning: p.zoning,
   }));
+}
+
+/**
+ * LIVE-10: attach deeded acres (read-only select on `parcels`) and put the largest first so a same-address
+ * search like "0 Martingale Dr" leads with the 70.73-acre parcel. Signed-out visitors keep the RPC order
+ * with no acres (no new grant). A refused select leaves acres unset rather than failing the search.
+ */
+export async function withAcres(hits: ParcelHit[], signal?: AbortSignal): Promise<ParcelHit[]> {
+  if (!hits.length || !supabase) return hits;
+  if (!(await hasSession())) return hits;
+  const ids = hits.map(h => h.ogcFid);
+  try {
+    const client = supabase;
+    const { data, error } = await withRpcDeadline(async requestSignal => {
+      const response = await client.from('parcels').select('ogc_fid, deeded_acres').in('ogc_fid', ids).abortSignal(requestSignal);
+      return { data: response.data as Array<{ ogc_fid: number; deeded_acres: number | null }> | null, error: response.error };
+    }, SEARCH_TIMEOUT_MS, `no acres answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
+    if (error || !data?.length) return hits;
+    const acres = new Map(data.map(r => [r.ogc_fid, typeof r.deeded_acres === 'number' && Number.isFinite(r.deeded_acres) ? r.deeded_acres : null]));
+    const enriched = hits.map(h => ({ ...h, acres: acres.has(h.ogcFid) ? acres.get(h.ogcFid)! : h.acres ?? null }));
+    // largest first when any row has acres; stable among ties / missing
+    if (enriched.some(h => h.acres != null && h.acres > 0)) {
+      return [...enriched].sort((a, b) => (b.acres ?? -1) - (a.acres ?? -1) || a.ogcFid - b.ogcFid);
+    }
+    return enriched;
+  } catch {
+    return hits;
+  }
+}
+
+/** Acres as people read them: "70.73 ac", or null when unknown. */
+export function acresLabel(acres: number | null | undefined): string | null {
+  if (acres == null || !Number.isFinite(acres) || acres < 0) return null;
+  const n = acres >= 10 ? Math.round(acres * 100) / 100 : Math.round(acres * 1000) / 1000;
+  return `${n} ac`;
 }
 
 /** Open a parcel the way a map click does. `planner` goes straight to its plan. */

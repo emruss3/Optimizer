@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
+const { from, or, rpc, abortSignal, legacyAbortSignal, hasSession } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
+  hasSession: vi.fn(async () => false),
 }));
 vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
-import { nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
+vi.mock('./authSession', () => ({ hasSession }));
+import { acresLabel, nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {
   beforeEach(() => {
+    hasSession.mockReset().mockResolvedValue(false);
     from.mockReset().mockReturnValue({ select: () => ({ or }) });
     or.mockReset().mockReturnValue({ limit: () => ({ abortSignal: legacyAbortSignal }) });
     rpc.mockReset().mockReturnValue({ abortSignal });
@@ -53,6 +56,45 @@ describe('searchParcels', () => {
     const hits = await searchParcels('0 Main St');
     expect(hits.map(p => p.ogcFid)).toEqual([1, 2]);
     expect(hits[0]?.parcelNumber).toBe('012');
+  });
+
+  it('LIVE-10: signed-in search attaches acres and puts the largest first', async () => {
+    hasSession.mockResolvedValue(true);
+    abortSignal.mockResolvedValue({
+      data: [
+        { ogc_fid: 1, address: '0 MARTINGALE DR', parcelnumb: 'a', zoning: 'R10' },
+        { ogc_fid: 680719, address: '0 MARTINGALE DR', parcelnumb: 'b', zoning: 'R10' },
+        { ogc_fid: 3, address: '0 MARTINGALE DR', parcelnumb: 'c', zoning: 'AG' },
+      ],
+      error: null,
+    });
+    const acresAbort = vi.fn().mockResolvedValue({
+      data: [
+        { ogc_fid: 1, deeded_acres: 0.044 },
+        { ogc_fid: 680719, deeded_acres: 70.73 },
+        { ogc_fid: 3, deeded_acres: 1.2 },
+      ],
+      error: null,
+    });
+    from.mockReturnValue({ select: () => ({ in: () => ({ abortSignal: acresAbort }), or }) });
+    const hits = await searchParcels('0 MARTINGALE DR');
+    expect(hits.map(h => h.ogcFid)).toEqual([680719, 3, 1]);
+    expect(hits[0]).toMatchObject({ acres: 70.73 });
+    expect(acresLabel(hits[0]!.acres)).toBe('70.73 ac');
+  });
+
+  it('LIVE-10: signed-out search leaves acres off and keeps RPC order', async () => {
+    abortSignal.mockResolvedValue({
+      data: [
+        { ogc_fid: 1, address: '0 MARTINGALE DR', parcelnumb: 'a', zoning: 'R10' },
+        { ogc_fid: 680719, address: '0 MARTINGALE DR', parcelnumb: 'b', zoning: 'R10' },
+      ],
+      error: null,
+    });
+    const hits = await searchParcels('0 MARTINGALE DR');
+    expect(hits.map(h => h.ogcFid)).toEqual([1, 680719]);
+    expect(hits[0]?.acres).toBeUndefined();
+    expect(from).not.toHaveBeenCalled();
   });
 
   it('aborts the HTTP request when the search times out', async () => {
