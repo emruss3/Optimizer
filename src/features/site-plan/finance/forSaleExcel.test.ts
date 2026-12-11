@@ -85,6 +85,28 @@ it.runIf(!!soffice)('updates the supported bid when absorption is edited in the 
   expect((recalculated.getWorksheet('11 Pricing')!.getCell('B7').value as { result: number }).result).toBe(31328);
 }, 300000);
 
+it('names one basis for the site work on every sheet: the plan\'s takeoff, or an allowance, never both (site audit 12-10, NUM-6)', async () => {
+  const notes = async (fin: typeof HEIMAN_FIN) => {
+    const townhomeSpecs = forSaleSpecs(fin, HEIMAN_SRC, 32, 'th');
+    const values = Object.fromEntries(townhomeSpecs.map(sp => [sp.key, sp.value])) as unknown as ForSaleValues;
+    const wb = await buildForSaleWorkbook({ specs: townhomeSpecs, values, result: runForSale(values), address: '2622 W HEIMAN ST', zoning: null, planLine: '32 townhomes' });
+    const found: string[] = [];
+    for (const [name, key] of [['05 Budget & Basis', 'Site work'], ['07 Assumptions', 'sitework']] as const) {
+      wb.getWorksheet(name)!.eachRow(row => { if (row.getCell(1).value === key) found.push(String(row.getCell(5).value)); });
+    }
+    wb.getWorksheet('02 Inputs')?.eachRow(row => row.eachCell(c => { if (typeof c.value === 'string' && /takeoff/i.test(c.value)) found.push(c.value); }));
+    return found;
+  };
+  // the engine priced the plan's own quantities: no sheet may call it an allowance, or "the engine's takeoff"
+  const itemized = await notes({ ...HEIMAN_FIN, flags: (HEIMAN_FIN.flags ?? []).filter(flag => !/sitework_priced_per_lot/.test(flag)) } as typeof HEIMAN_FIN);
+  expect(itemized.length).toBeGreaterThanOrEqual(2);
+  for (const note of itemized) { expect(note).toMatch(/From the plan's takeoff/); expect(note).not.toMatch(/allowance|per lot|Engine site takeoff/i); }
+  // the engine fell back to its per-lot figure: every sheet says allowance
+  const allowance = await notes(HEIMAN_FIN);
+  expect(allowance.length).toBeGreaterThanOrEqual(2);
+  for (const note of allowance) { expect(note).toMatch(/Allowance per lot, not from the plan's takeoff/); expect(note).not.toMatch(/From the plan's takeoff|Engine site takeoff/); }
+});
+
 function houseWorkbook(lag: number) {
   const houseSpecs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 1, 'sf');
   const { values } = forSaleCase(houseSpecs, { land: 75000, askingPrice: 85000, home_sf: 2110,

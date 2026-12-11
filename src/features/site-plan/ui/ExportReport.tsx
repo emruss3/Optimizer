@@ -27,6 +27,8 @@ const ExportReport: React.FC<{
   violations: FeasibilityViolation[];
   lineageFlags: string[];
   acres?: number | null;
+  /** which acreage that is: mapped (the parcel polygon) or deeded (the assessor's record) */
+  acresBasis?: 'mapped' | 'deeded' | null;
   onClose: () => void;
 }> = ({
   address,
@@ -41,6 +43,7 @@ const ExportReport: React.FC<{
   violations,
   lineageFlags,
   acres,
+  acresBasis,
   onClose,
 }) => {
   return (
@@ -73,7 +76,7 @@ const ExportReport: React.FC<{
           <h1 className="text-xl font-bold">{address}</h1>
           <div className="text-sm text-gray-600">
             {zoning ? `Zoning ${zoning}` : ''}
-            {acres != null ? ` · ${acres.toFixed(2)} ac` : ''}
+            {acres != null ? ` · ${acres.toFixed(2)} ac${acresBasis ? ` ${acresBasis}` : ''}` : ''}
             {' · '}
             {new Date().toLocaleDateString()} — generated site scheme
           </div>

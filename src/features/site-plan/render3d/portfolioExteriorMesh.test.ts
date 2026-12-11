@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PORTFOLIO_PLACEMENT_DESIGNS } from '../housing/portfolioPlacement';
+import { portfolioExteriorUrl, PORTFOLIO_PLACEMENT_DESIGNS } from '../housing/portfolioPlacement';
+import { isVerifiedWarwick, WARWICK_SOURCE } from '../housing/warwickVerifiedSource';
 import { loadPortfolioMesh, orientPortfolioMesh } from './portfolioExteriorMesh';
 
 describe('authored Middle Tennessee exterior meshes', () => {
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('ships the matched, self-contained mesh for $name', ({ exteriorAsset, modelRevision }) => {
     const source = exteriorAsset!;
-    const file = readFileSync(`public/home-designs/middle-tennessee/placement/${source.slug}-v${modelRevision ?? '1'}.glb`);
+    const file = readFileSync('public' + portfolioExteriorUrl(source.slug,modelRevision));
     expect(createHash('sha256').update(file).digest('hex')).toBe(source.sha256);
     expect(file.toString('ascii', 0, 4)).toBe('glTF');
     expect(file.readUInt32LE(8)).toBe(file.length);
@@ -20,9 +21,15 @@ describe('authored Middle Tennessee exterior meshes', () => {
     // Read local metre bounds from glTF's mesh accessors, respecting node transforms.
     const bounds = new THREE.Box3();
     const modelAxis = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    const registered=isVerifiedWarwick(source.slug,modelRevision);
+    if (registered) {
+      const [front,left] = WARWICK_SOURCE.datumFt;
+      modelAxis.multiply(new THREE.Matrix4().makeRotationY(-Math.PI/2).setPosition(-left*.3048,0,-front*.3048));
+    }
     const vertex = (v: number[]) => new THREE.Vector3().fromArray(v);
     const visit = (index: number, parent: THREE.Matrix4) => {
       const n = json.nodes[index];
+      if (registered && WARWICK_SOURCE.omittedSiteNodes.includes(n.name)) return;
       const local = n.matrix ? new THREE.Matrix4().fromArray(n.matrix) :
         new THREE.Matrix4().compose(vertex(n.translation ?? [0, 0, 0]),
           new THREE.Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]), vertex(n.scale ?? [1, 1, 1]));

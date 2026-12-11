@@ -25,6 +25,12 @@ export function buildStackParking(scene: DrawingScene, elements: Element[], metr
   };
 }
 export type StackParking = ReturnType<typeof buildStackParking>;
+/** The level a garage review opens on: the first parking level at grade (P1), else the lowest one listed. */
+export function firstParkingLevelId(parking: Pick<StackParking, 'garages'>): string | null {
+  const levels = parking.garages.flatMap(g => g.facility.levels);
+  const atGrade = levels.filter(l => l.index > 0).sort((a, b) => a.index - b.index)[0];
+  return (atGrade ?? levels[0])?.id ?? null;
+}
 export type StackGarage = StackParking['garages'][number];
 
 function contains(ring: Pt[], [x, y]: Pt) {

@@ -57,7 +57,7 @@ export function unregisteredPlanOpenings(openings: readonly StudyOpening[], wall
 
 export function measureStudyFloor(floor: StudyFloor) {
   const outdoor=floor.porch ?? [];
-  const garage=floor.rooms.filter(([,,kind]) => kind==='garage').map(([,box]) => box);
+  const garage=floor.garage ?? floor.rooms.filter(([,,kind]) => kind==='garage').map(([,box]) => box);
   const nonconditioned=[...garage,...(floor.unconditioned ?? [])];
   const enclosedSf=planArea(floor.shell,outdoor);
   const conditionedSf=planArea(floor.shell,[...outdoor,...nonconditioned]);
@@ -104,7 +104,7 @@ function measurePortfolio(home: HomeDesign) {
     conditionedSf:sum('conditionedSf'), enclosedHouseSf:sum('enclosedSf'),
     attachedGarageSf:sum('garageSf'), otherUnconditionedSf:sum('otherUnconditionedSf'), outdoorSf:sum('outdoorSf'),
     totalEnclosedSf:rounded(sum('enclosedSf')+detachedGarageSf),
-    beds:study.floors.flatMap(f=>f.rooms).filter(([,,kind])=>kind==='sleep').length,
+    beds:study.beds ?? study.floors.flatMap(f=>f.rooms).filter(([,,kind])=>kind==='sleep').length,
     mainEnclosedSf:first!.enclosedSf,
   };
 }

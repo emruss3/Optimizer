@@ -1,7 +1,7 @@
 {
   "warwick": {
     "name": "Warwick Tudor",
-    "catalog": "gh01-v7",
+    "catalog": "gh01-v8",
     "source": "warwick-source/warwick-source-annotations.json",
     "intake": "warwick-source/intake.py",
     "renderOptions": [
@@ -22,13 +22,14 @@
       "checkedFloorPlans",
       "checkedOpenings"
     ],
-    "catalogIsSourceOutput": false,
+    "catalogIsSourceOutput": true,
     "stages": [
       "warwick-source/glazing_layout.py",
       "warwick-source/model.py",
       "warwick-source/verify.py",
       "warwick-source/render_warwick.py",
-      "warwick-source/warwick_finish.py"
+      "warwick-source/warwick_finish.py",
+      "warwick-source/placement_registration.py"
     ],
     "regressions": [
       "plan-controlled return entry",
@@ -36,7 +37,8 @@
       "independent projecting sashes",
       "divided lights",
       "roof, material, and driveway continuity"
-    ]
+    ],
+    "catalogAsset": "generator-reviews/gh01/source-b6bf47c4359d-708929e0c56f/Warwick-generated.glb"
   },
   "gladeview": {
     "name": "Gladeview Colonial",
@@ -64,7 +66,10 @@
       "roundtripHostedOpenings"
     ],
     "catalogIsSourceOutput": false,
-    "sharedSourceCode": ["plan-photo-source/roof_seams.py","plan-photo-source/wall_join.py"],
+    "sharedSourceCode": [
+      "plan-photo-source/roof_seams.py",
+      "plan-photo-source/wall_join.py"
+    ],
     "stages": [
       "gladeview-source/roof_edges.py",
       "gladeview-source/model.py",

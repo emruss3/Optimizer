@@ -18,4 +18,14 @@ describe('proposed hillside material contact', () => {
     expect(gradeContactTriangles(ring, 3, () => 4)).toEqual([]);
     expect(gradeContactTriangles(ring, 3, () => NaN)).toEqual([]);
   });
+  it('reads the ground outside the footprint when asked (the single ground mesh: the pad level is inside the line)', () => {
+    // A pad 3 m up on the square, its own line included (as the mesh draws it: the line is the pad's edge, and a point
+    // on it falls in the pad's pieces), the ground at 0 outside it. Read on the line, the plinth found the pad's own
+    // level and drew nothing; read 1 in outside, it finds the ground.
+    const ground = (x: number, y: number) => (x >= 0 && x <= 6 && y >= 0 && y <= 6 ? 3 : 0);
+    expect(gradeContactTriangles(ring, 3, ground)).toEqual([]);
+    expect(gradeContactTriangles(ring, 3, ground, 0.025).filter((_, i) => i % 3 === 2).some(z => z < 0)).toBe(true);
+    const cw = [...ring].reverse();
+    expect(gradeContactTriangles(cw, 3, ground, 0.025).filter((_, i) => i % 3 === 2).some(z => z < 0)).toBe(true);
+  });
 });

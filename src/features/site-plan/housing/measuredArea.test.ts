@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
 import { measuredHeatedSf } from './measuredArea';
+import { portfolioMeasurement } from './portfolioMeasurement';
+import { findAuthoredHome } from '../scene/homeRenderIdentity';
 
 describe('heated area measured from each released home model', () => {
   it('has a measurement for every current Middle Tennessee model, taken from that exact file', () => {
@@ -19,7 +21,9 @@ describe('heated area measured from each released home model', () => {
   it('measures both coordinated estates from their own released mesh', () => {
     const area = (name: string) => measuredHeatedSf(PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.name === name)!)!;
     expect(area('Belmont Terrace')).toBe(4682.84);
-    expect(area('Warwick Tudor')).toBe(5391.58);
-    expect(area('Warwick Tudor')).toBeGreaterThan(area('Belmont Terrace'));
+    const warwick=PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.name==='Warwick Tudor')!;
+    expect(area('Warwick Tudor')).toBe(portfolioMeasurement(warwick)?.conditionedSf);
+    expect(area('Warwick Tudor')).toBeCloseTo(4086.7,0);
+    expect(measuredHeatedSf(findAuthoredHome(warwick.id,'7')!)).toBe(5391.58);
   });
 });

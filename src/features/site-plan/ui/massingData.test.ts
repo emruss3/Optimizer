@@ -56,7 +56,7 @@ describe('buildMassingData', () => {
     expect(lane.polygon).toEqual(rear.geometry.coordinates.map(r => r.map(data.toLocal)));
     expect(data.polygons.filter(p => p.mappedAlley)).toEqual([lane]);
     expect(data.walks).toHaveLength(0);
-    expect(data.curbs.find(c => c.id === 'Rear access:0')?.guideOnly).toBe(true);
+    expect(data.curbs).toEqual([]);
     const standard = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
     const preview = buildSiteModel(data, { keepParts: true, noContext: true, light: true, alleyPavers: true });
     const review = buildSiteModel(data, { keepParts: true, noContext: true, light: true, alleyPavers: true, review: true });
@@ -77,7 +77,8 @@ describe('buildMassingData', () => {
       expect([...changed.geometry.getAttribute('position').array]).toEqual([...original.geometry.getAttribute('position').array]);
       expect(changed.geometry.getAttribute('uv').array).toEqual(original.geometry.getAttribute('uv').array);
       expect(standard.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(0);
-      expect(review.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(1);
+      // no orange access overlay in 3D, in any look (owner, 12-09: "We don't need the orange or blue in the 3d view")
+      expect(review.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(0);
     } finally {
       standard.dispose(); preview.dispose(); review.dispose();
     }

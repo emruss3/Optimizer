@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import polygonClipping, { type Polygon } from 'polygon-clipping';
 import type { RenderSlab, RGBA } from '../ui/renderModel';
 import { GROUND } from './groundLayers';
+import { CURB_BACK_M, curbFrame, type CurbJoin } from './curbLines';
 
 type XYZ = [number, number, number];
 type HeightAt = (x: number, y: number) => number;
@@ -10,6 +11,8 @@ type Covered = (x: number, y: number) => boolean;
 export type SurfaceCut = {
   x0: number; x1: number; y0: number; y1: number;
   edges: Array<(x: number, y: number) => number>;
+  /** The same shape as a closed ring, where the cut is a rectangle: a lawn can be cut open by it before it is triangulated. */
+  ring?: Array<[number, number]>;
 };
 
 /** Remove the lawn directly under a paved strip so a walk can descend below the adjacent grade. */
@@ -20,10 +23,12 @@ export function approachCut({ start, end, width }: NonNullable<RenderSlab['appro
   const half = width / 2 - inset;
   const along = (x: number, y: number) => (x - start[0]) * ux + (y - start[1]) * uy;
   const across = (x: number, y: number) => (y - start[1]) * ux - (x - start[0]) * uy;
+  const corner = (t: number, d: number): [number, number] => [start[0] + ux * t - uy * d, start[1] + uy * t + ux * d];
   return {
     x0: Math.min(start[0], end[0]) - half, x1: Math.max(start[0], end[0]) + half,
     y0: Math.min(start[1], end[1]) - half, y1: Math.max(start[1], end[1]) + half,
     edges: [(x, y) => along(x, y), (x, y) => length - along(x, y), (x, y) => half + across(x, y), (x, y) => half - across(x, y)],
+    ring: [corner(0, -half), corner(length, -half), corner(length, half), corner(0, half), corner(0, -half)],
   };
 }
 
@@ -206,6 +211,12 @@ export function approachGeometry(
   heightAt: HeightAt,
   residential?: { lawnOffset: number },
   pavingLattice?: number,
+  /** How far the lawn beside the slab is drawn over `heightAt`, where that is not the lawn's usual lift: 0 on the single
+   *  ground mesh, whose lawn is the ground itself (a slab below the lawn is edged up to this height and no higher). */
+  lawnOver?: number,
+  /** The joints are gaps in the slab's top, filled level with it, not strips laid 1/16 in over it (on the single ground
+   *  mesh): two tops 1/16 in apart flicker in the browser, 46 sq ft of them at 2622 W Heiman St's aprons. */
+  flushJoints?: boolean,
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -222,7 +233,7 @@ export function approachGeometry(
   const nx = -y / length, ny = x / length, half = width / 2;
   const top = (s: number, d: number, z: number): XYZ => [start[0] + x * s + nx * d, start[1] + y * s + ny * d, z];
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
-  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (residential?.lawnOffset ?? GROUND.lotLawn))];
+  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (lawnOver ?? residential?.lawnOffset ?? GROUND.lotLawn))];
   const concrete = new Faces(true), joints = new Faces();
   // Split the contact at the same x, y and x+y lines as the draped
   // paving. The straight edges between the samples then match exactly.
@@ -260,7 +271,12 @@ export function approachGeometry(
       if (shoulder(right)[2] > right[2] || rightShoulder[2] > farRight[2]) concrete.quad(right, farRight, rightShoulder, shoulder(right));
     };
     if (transition > a + 1e-7) {
-      concrete.quad(al, ar, br, bl, tones);
+      // (with flush joints the top stops short of each joint by its half width, and the joint fills the gap)
+      const jointGap = 0.007 / length, atA = flushJoints && !stepped && i > 0, atB = flushJoints && !stepped && i < steps - 1 && transition === b;
+      if (atA || atB) {
+        const s0 = atA ? a + jointGap : a, s1 = atB ? transition - jointGap : transition, z0 = first + rise * s0, z1 = first + rise * s1;
+        if (s1 > s0) concrete.quad(top(s0, half, z0), top(s0, -half, z0), top(s1, -half, z1), top(s1, half, z1), tones);
+      } else concrete.quad(al, ar, br, bl, tones);
       sides(al, ar, bl, br);
     }
     if (i === 0) concrete.quad(ar, al, below(al), below(ar));
@@ -283,9 +299,9 @@ export function approachGeometry(
       if (rise > 0) concrete.quad(br, bl, tl, tr, [.87,.87,.95,.95]);
       else concrete.quad(bl, br, tr, tl, [.95,.95,.87,.87]);
     } else if (i > 0 && !stepped) {
-      const gap = 0.007 / length;
-      joints.quad(top(a - gap, half, z - rise * gap + 0.002), top(a - gap, -half, z - rise * gap + 0.002),
-        top(a + gap, -half, z + rise * gap + 0.002), top(a + gap, half, z + rise * gap + 0.002));
+      const gap = 0.007 / length, lift = flushJoints ? 0 : 0.002;
+      joints.quad(top(a - gap, half, z - rise * gap + lift), top(a - gap, -half, z - rise * gap + lift),
+        top(a + gap, -half, z + rise * gap + lift), top(a + gap, half, z + rise * gap + lift));
     }
   }
   return { concrete: concrete.done(), joints: joints.done(), anchor };
@@ -492,22 +508,42 @@ export function civilCurbSection(
   return strip.done();
 }
 
-/** Raise curb sections only along the boundary of the paved area. */
+/** A curb stands this far above the paving it edges, m: 6 in. */
+export const CURB_HEIGHT_M = 6 * INCH;
 /**
- * A curb and gutter along a road edge (the side where `paved` is true is the road): a 24-in concrete gutter pan
- * at the road's surface, a 6-in battered face, a rounded top and the back edge down to the lawn. The heights are
- * those of the surfaces it meets: `road` the road's top and `back` the lawn behind it (owner, 12-07: "The curb /
- * gutters still aren't real": the curb was a bar standing 30 cm above the inferred streets, with no gutter).
+ * The top of a curb laid on the single ground mesh: `road` is the mesh's paving at the curb's line and `line` the ground
+ * just behind the line. A court's or a drive's curb stands 6 in over the paving whatever the ground behind it does: there
+ * the plan has no curb step, and the ground behind is whatever the tie-in made it (where it happened to stand 5 1/2 in to
+ * 8 in over the paving the curb took that height, 5.5 to 6.4 in at 468 Ponder Pl). A designed street's curb (`street`)
+ * is the plan's own step where that step is a curb's, 5 1/2 in to 8 in (6 1/2 to 6 3/4 in in the plan): the curb is that
+ * step. Anything else is no curb's step, and the curb keeps 6 in.
+ */
+export function curbTopOnMesh(road: number, line: number, street: boolean): number {
+  const step = line - road;
+  return road + (street && step > CURB_HEIGHT_M - 0.5 * INCH && step < CURB_HEIGHT_M + 2 * INCH ? step : CURB_HEIGHT_M);
+}
+/**
+ * The curb-and-gutter section, as offsets from the paving's edge (negative: into the paving) and heights, with a shade
+ * for each face: a 24-in concrete gutter pan, a battered face, a rounded top 6 in above the paving and the back edge
+ * down to the lawn. `road` is the top of the paving the curb edges and `back` the lawn behind it. The pan lies 5/8 in
+ * proud of the paving at its lowest, so it is never within 1/4 in of the asphalt under it or of a stall stripe painted
+ * on that asphalt: it lay 1/8 in over a parking court and flickered against it.
+ */
+const curbSection = (road: number, back: number) => [
+  [-0.61, road + 0.019, 0.9], [-0.03, road + 0.016, 0.84], [0, road + 0.016, 0.78],
+  [0.025, road + CURB_HEIGHT_M - 0.013, 0.74], [0.045, road + CURB_HEIGHT_M, 1.0], [0.15, road + CURB_HEIGHT_M, 1.03],
+  [0.165, road + CURB_HEIGHT_M - 0.013, 0.92], [0.175, Math.min(back, road + CURB_HEIGHT_M - 0.015), 0.8],
+] as const;
+
+/**
+ * A curb and gutter along a road edge (the side where `paved` is true is the road), found by reading the ground to
+ * each side of `path`: for a street laid between parcels, whose edges are not the plan's. The heights are those of the
+ * surfaces it meets (owner, 12-07: "The curb / gutters still aren't real": the curb was a bar standing 30 cm above the
+ * inferred streets, with no gutter).
  */
 export function planCurb(path: number[][], paved: Covered, heights: { road?: number; back?: number } = {}): THREE.BufferGeometry | null {
-  const road = heights.road ?? 0.304, back = heights.back ?? 0.265;
+  const profile = curbSection(heights.road ?? GROUND.pavement, heights.back ?? GROUND.parcelLawn);
   const curb = new Faces(true);
-  // offset from the edge (negative: into the road) and height, with a shade for the face
-  const profile = [
-    [-0.61, road + 0.008, 0.9], [-0.03, road + 0.003, 0.84], [0, road + 0.003, 0.78],
-    [0.025, road + 0.152, 0.74], [0.045, road + 0.165, 1.0], [0.15, road + 0.165, 1.03],
-    [0.165, road + 0.152, 0.92], [0.175, Math.min(back, road + 0.15), 0.8],
-  ] as const;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!;
     const ax = a[0] ?? 0, ay = a[1] ?? 0;
@@ -535,6 +571,165 @@ export function planCurb(path: number[][], paved: Covered, heights: { road?: num
   return curb.done();
 }
 
+/**
+ * The same curb and gutter swept along one of the plan's curb lines (render3d/curbLines), the paving on the left of
+ * the line: 6 in above that paving (owner, 12-10: "The streets need to have curbs/gutters"; at 2400 W Heiman the curb
+ * stood 12.7 in over the street, set from a road height the street was not drawn at). Corners are mitred, so the curb
+ * and its gutter turn with a parking court's edge and close round an island.
+ */
+export function curbAndGutter(path: ReadonlyArray<readonly number[]>, heights: { road: number; back: number }): THREE.BufferGeometry | null {
+  const profile = curbSection(heights.road, heights.back);
+  const pts = path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]).filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) > 1e-4);
+  const closed = pts.length > 3 && Math.hypot(pts[0]![0] - pts[pts.length - 1]![0], pts[0]![1] - pts[pts.length - 1]![1]) < 1e-3;
+  if (closed) pts.pop();
+  const n = pts.length, edges = closed ? n : n - 1;
+  if (edges < 1) return null;
+  // each edge's unit normal away from the paving (the paving is on the left)
+  const out = Array.from({ length: edges }, (_, i) => {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[1] - a[1]) / length, -(b[0] - a[0]) / length] as [number, number];
+  });
+  // at a corner the section runs along the mitre, so the two edges' curbs meet in one line; at a hairpin, and at the
+  // line's two ends, each edge is cut square to itself (one shared direction at a hairpin twisted the edge before it
+  // across its own line: the wedge island at 451 Ponder Pl lost the curb down one side)
+  const mitre = pts.map((_, i) => {
+    const before = closed || i > 0 ? out[(i + edges - 1) % edges] : undefined, after = closed || i < edges ? out[i % edges] : undefined;
+    if (!before || !after) return null;
+    const k = 1 + before[0] * after[0] + before[1] * after[1];
+    return k < 0.3 ? null : [(before[0] + after[0]) / k, (before[1] + after[1]) / k] as [number, number];
+  });
+  const curb = new Faces(true);
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i] ?? out[i]!, mb = mitre[(i + 1) % n] ?? out[i]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const div = Math.max(1, Math.ceil(length / 1.25));
+    const p = (s: number, d: number, z: number): XYZ => [
+      a[0] + ma[0] * d + (b[0] + mb[0] * d - a[0] - ma[0] * d) * s,
+      a[1] + ma[1] * d + (b[1] + mb[1] * d - a[1] - ma[1] * d) * s, z];
+    for (let j = 0; j < div; j++) {
+      const l = j / div, r = (j + 1) / div;
+      for (let k = 1; k < profile.length; k++) {
+        const [da, za, ta] = profile[k - 1]!, [db, zb, tb] = profile[k]!;
+        curb.quad(p(l, db, zb), p(r, db, zb), p(r, da, za), p(l, da, za), [tb, tb, ta, ta]);
+      }
+    }
+  }
+  return curb.done();
+}
+
+/**
+ * The ground a curb on `path` is laid over, read from `heightAt`: under the gutter pan the paving's own, and for the
+ * face, top and back, which stand just outside the paving, the paving's at its edge. The ground beside a paved edge is
+ * not the paving's: a bank, a wall, a building's apron, the court's plane beside a drive that ramps down to the street
+ * (the Dec 8 Meharry drive, cut into the hill: its curb stood up to 51 in over the paving along the building and 15 in
+ * under it on the downhill side; 1023 21st Ave N: 1.7 in over the entry drive at the street).
+ */
+export function curbSeat(path: ReadonlyArray<readonly number[]>, heightAt: (x: number, y: number) => number): (x: number, y: number) => number {
+  // read this far inside the paving's edge, and this far short of a corner or an end of the line, m
+  const inside = 0.03;
+  const edges = path.slice(1).flatMap((b, i) => {
+    const a = path[i]!, ax = a[0] ?? 0, ay = a[1] ?? 0, dx = (b[0] ?? 0) - ax, dy = (b[1] ?? 0) - ay, length = Math.hypot(dx, dy);
+    if (length < 1e-4) return [];
+    const bx = ax + dx, by = ay + dy;
+    // the unit normal toward the paving, which is on the line's left
+    return [{ ax, ay, dx, dy, length, nx: -dy / length, ny: dx / length, x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) }];
+  });
+  return (x, y) => {
+    let best = Infinity, at: [number, number] | null = null;
+    for (const e of edges) {
+      const gx = Math.max(e.x0 - x, 0, x - e.x1), gy = Math.max(e.y0 - y, 0, y - e.y1);
+      if (gx * gx + gy * gy >= best) continue;
+      const t = Math.max(0, Math.min(1, ((x - e.ax) * e.dx + (y - e.ay) * e.dy) / (e.length * e.length)));
+      const d = (x - e.ax - e.dx * t) ** 2 + (y - e.ay - e.dy * t) ** 2;
+      if (d >= best) continue;
+      best = d;
+      // on the paving, as far in as the edge is read: its own ground
+      if ((x - e.ax) * e.nx + (y - e.ay) * e.ny >= inside - 1e-6) { at = null; continue; }
+      const short = Math.min(0.5, inside / e.length), s = Math.max(short, Math.min(1 - short, t));
+      at = [e.ax + e.dx * s + e.nx * inside, e.ay + e.dy * s + e.ny * inside];
+    }
+    return at ? heightAt(at[0], at[1]) : heightAt(x, y);
+  };
+}
+
+
+/** The heights a curb on the single ground mesh is built to at one station: the paving at its line, its top, and the
+ *  ground behind its back edge. Absolute metres. */
+export interface CurbHeights { road: number; top: number; back: number }
+
+/**
+ * The curb on the single ground mesh: the swept section, built to three heights at every station instead of laid over
+ * the ground (owner, 12-10: "the grading plane and the 3d model need ot match"). The gutter is no longer part of it:
+ * the mesh draws the gutter as a concrete finish of the paving, at the paving's own height, so nothing lies 5/8 in over
+ * the paving to flicker against it. The mesh leaves the strip under the curb's top and back out (curbStrip, 0 to 7 in
+ * behind the line) and this closes it: the face from the paving up, the rounded top, the back down to the ground behind
+ * (or up to it, where the ground stands above the top), and each end of a line that is not closed. Face and back run
+ * 2 in below what they meet, so no hairline opens where the mesh's edge and the section's differ by a fraction of an
+ * inch between stations.
+ */
+export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin): THREE.BufferGeometry | null {
+  const f = curbFrame(path, join);
+  if (!f) return null;
+  const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
+  // (where the ground behind stands above the curb's shoulder the back runs up to it and 1/8 in past, so the ground's
+  // edge, straight between its own points, never stands clear of the back, straight between the curb's stations)
+  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = 0.5, END_IN_M = 0.03;
+  const profile = (h: (d: number) => CurbHeights): Array<[number, number, number]> => {
+    const front = h(0), backAt = h(CURB_BACK_M), shoulder = backAt.top - 0.015;
+    return [[0, front.road - SKIRT, 0.78], [0, front.road, 0.78], [0.025, h(0.025).top - 0.013, 0.74], [0.045, h(0.045).top, 1.0], [0.15, h(0.15).top, 1.03],
+      [0.165, h(0.165).top - 0.013, 0.92], [CURB_BACK_M, shoulder, 0.8], [CURB_BACK_M, backAt.back > shoulder ? backAt.back + LAP : backAt.back - SKIRT, 0.8]];
+  };
+  const curb = new Faces(true);
+  const cap = (pos: (d: number, z: number) => XYZ, prof: Array<[number, number, number]>, bottom: number) => {
+    for (let k = 1; k < prof.length; k++) {
+      const [da, za] = prof[k - 1]!, [db, zb] = prof[k]!;
+      if (db - da < 1e-6) continue;
+      const q = [pos(da, bottom), pos(db, bottom), pos(db, zb), pos(da, za)] as const;
+      curb.quad(q[0], q[1], q[2], q[3], [0.8, 0.8, 0.8, 0.8]);
+      curb.quad(q[3], q[2], q[1], q[0], [0.8, 0.8, 0.8, 0.8]);
+    }
+  };
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i] ?? out[i]!, mb = mitre[(i + 1) % n] ?? out[i]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-3) continue;
+    const div = Math.max(1, Math.ceil(length / STATION));
+    const dirAt = (s: number): [number, number] => [ma[0] + (mb[0] - ma[0]) * s, ma[1] + (mb[1] - ma[1]) * s];
+    const p = (s: number, d: number, z: number): XYZ => { const m = dirAt(s); return [a[0] + (b[0] - a[0]) * s + m[0] * d, a[1] + (b[1] - a[1]) * s + m[1] * d, z]; };
+    // Near a corner the section runs along the mitre, askew to the line: each point of it takes the heights of the
+    // line where it lies square off the line, so the top is 6 in over the paving beside it and not over the paving a
+    // few inches along (0.1 in out on a 3% drive). The section at a joint itself reads the corner, which both edges share.
+    const tx = (b[0] - a[0]) / length, ty = (b[1] - a[1]) / length;
+    const station = (s: number) => {
+      const m = dirAt(s), l = Math.hypot(m[0], m[1]) || 1, along = s > 0 && s < 1 ? (m[0] * tx + m[1] * ty) / length : 0;
+      const memo = new Map<number, CurbHeights>();
+      // (at a line's free end, a driveway's mouth most often, the ground behind is read 1 1/4 in back from the end:
+      // read at the end itself it was the mouth's apron below, the back ran down to it, and between that station and
+      // the next the lawn's corner stood clear above the curb, a wedge of sky, 4701 Bowfield Dr)
+      const free = (s === 0 && !closed && i === 0 && !mitre[0]) || (s === 1 && !closed && i === edges - 1 && !mitre[n - 1]);
+      return profile(d => {
+        const t = free && d >= CURB_BACK_M ? (s === 0 ? Math.min(0.5, END_IN_M / length) : Math.max(0.5, 1 - END_IN_M / length)) : Math.max(0, Math.min(1, s + along * d));
+        let h = memo.get(t);
+        if (!h) { h = at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, m[0] / l, m[1] / l); memo.set(t, h); }
+        return h;
+      });
+    };
+    let left = station(0);
+    // (an end another curb runs on from is no end: the two sections meet on the mitre)
+    if (!closed && i === 0 && !mitre[0]) cap((d, z) => p(0, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+    for (let j = 0; j < div; j++) {
+      const l = j / div, r = (j + 1) / div, right = station(r);
+      for (let k = 1; k < left.length; k++) {
+        const [da, zla, ta] = left[k - 1]!, [db, zlb, tb] = left[k]!, zra = right[k - 1]![1], zrb = right[k]![1];
+        if (Math.abs(zlb - zla) < 1e-6 && Math.abs(zrb - zra) < 1e-6 && db - da < 1e-6) continue;
+        curb.quad(p(l, db, zlb), p(r, db, zrb), p(r, da, zra), p(l, da, zla), [tb, tb, ta, ta]);
+      }
+      left = right;
+    }
+    if (!closed && i === edges - 1 && !mitre[n - 1]) cap((d, z) => p(1, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+  }
+  return curb.done();
+}
 
 /** Seat the street-end vertices of an existing driveway on the road crown.
  * This is a rendering join, not a change to the plan footprint or civil grading. */

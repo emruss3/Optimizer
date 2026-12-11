@@ -18,6 +18,7 @@ describe('stock reference screening', () => {
     expect(houseEligibility).not.toHaveBeenCalled();
     expect(stockEligibility).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByTestId('home-browse-all'));
     fireEvent.click(screen.getByTestId('home-tab-stock'));
     const target = screen.getByTestId('home-target-lot') as HTMLSelectElement;
     expect(houseEligibility).toHaveBeenCalledTimes(1);

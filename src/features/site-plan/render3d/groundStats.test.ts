@@ -1,0 +1,174 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { MultiPolygon, Polygon } from 'geojson';
+import capture from './__fixtures__/mt-view-dec08-court.json';
+import { buildMassingData } from '../ui/massingData';
+import { ringIn3857 } from '../ui/parcelRing';
+import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import type { ParcelTopo } from '../api/parcelTopo';
+import { buildSiteModel, groundMeshOn, groundMeshSwitch, type SiteModel } from './siteScene';
+import { gradeMassingSite, type Grade } from './terrain';
+
+// the textures draw on a 2D canvas, which the test DOM lacks: a stand-in that accepts every call
+beforeAll(() => {
+  const image = (w = 1, h = 1) => ({ width: w, height: h, data: new Uint8ClampedArray(Math.max(1, w * h) * 4) });
+  const ctx: object = new Proxy({}, {
+    get: (_t, k) => k === 'createImageData' || k === 'getImageData' ? (a: number, b: number, c?: number, d?: number) => image(c ?? a, d ?? b)
+      : k === 'measureText' ? () => ({ width: 1 })
+      : k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern' ? () => ({ addColorStop: () => {} })
+      : k === 'canvas' ? undefined : () => {},
+    set: () => true,
+  });
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as HTMLCanvasElement['getContext'];
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const plan = () => {
+  const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon)!;
+  const { elements } = seedFamilyPlanToElements(capture.plan as unknown as SeedFamilyResponse, { parcelRing });
+  const data = buildMassingData(elements, { topo: capture.topo as unknown as ParcelTopo, parcelRing, contextRoads: [] });
+  data.trees = [];
+  return data;
+};
+
+describe('the ground is measured where it is built, before it is rebuilt as one mesh (owner, 12-10: "the grading plane and the 3d model need ot match")', () => {
+  it('counts every triangle that is kept, by kind, and times the laying and the cutting', () => {
+    const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon)!;
+    const { elements } = seedFamilyPlanToElements(capture.plan as unknown as SeedFamilyResponse, { parcelRing });
+    const data = buildMassingData(elements, { topo: capture.topo as unknown as ParcelTopo, parcelRing, contextRoads: [] });
+    data.trees = [];
+    // (on the ground it had before the single mesh, which this plan now draws by default)
+    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true, groundMesh: false });
+    try {
+      const stats = model.groundStats;
+      const kept: Record<string, number> = {};
+      for (const p of model.parts) {
+        const kind = `${p.owner.split(':')[0]}|${p.slot}`;
+        kept[kind] = (kept[kind] ?? 0) + (p.geometry.index ?? p.geometry.getAttribute('position')).count / 3;
+      }
+      expect(model.parts.length).toBeGreaterThan(20);
+      expect(stats.triangles).toEqual(kept);
+      expect(stats.triangles['site|grass']).toBeGreaterThan(100);
+      // this plan is graded, so its parts are laid on the ground; whether anything is cut depends on the plan
+      expect(Number.isFinite(stats.layMs) && stats.layMs > 0).toBe(true);
+      expect(Number.isFinite(stats.cutMs) && stats.cutMs >= 0).toBe(true);
+      expect(stats.fallbacks).toBe(0);
+      expect(stats.mesh).toBeUndefined();
+    } finally { model.dispose(); }
+  });
+
+  it('the single ground mesh is on by default for a plan graded on its pads, off for one with designed streets, and can be forced either way', () => {
+    vi.stubEnv('GROUND_MESH', '');
+    vi.stubEnv('VITE_GROUND_MESH', '');
+    const site = { gradedBy: 'site' } as Grade, designed = { gradedBy: 'designed' } as Grade;
+    expect(groundMeshSwitch({})).toBe('by-plan');
+    expect(groundMeshOn({}, site)).toBe(true);
+    expect(groundMeshOn({}, designed)).toBe(false);
+    expect(groundMeshOn({}, null)).toBe(false);
+    expect(groundMeshOn({})).toBe(false);
+    expect(groundMeshOn({ groundMesh: true }, designed)).toBe(true);
+    expect(groundMeshOn({ groundMesh: false }, site)).toBe(false);
+    // the owner's way back: GROUND_MESH=0, or in a browser groundMesh=0 in the page's address (or VITE_GROUND_MESH=0 in the build)
+    vi.stubEnv('GROUND_MESH', '0');
+    expect(groundMeshSwitch({})).toBe('off');
+    expect(groundMeshOn({}, site)).toBe(false);
+    vi.stubEnv('GROUND_MESH', '1');
+    expect(groundMeshOn({}, designed)).toBe(true);
+    // the option wins over the environment, so one test can build both ways
+    expect(groundMeshOn({ groundMesh: false }, site)).toBe(false);
+    // and in a browser, from the page's address
+    vi.stubEnv('GROUND_MESH', '');
+    window.history.replaceState(null, '', '?groundMesh=0');
+    try { expect(groundMeshOn({}, site)).toBe(false); } finally { window.history.replaceState(null, '', '/'); }
+    expect(groundMeshOn({}, site)).toBe(true);
+  });
+
+  it('draws a court plan on the single mesh with no switch set, and on the ground it had with GROUND_MESH=0', () => {
+    vi.stubEnv('GROUND_MESH', '');
+    vi.stubEnv('VITE_GROUND_MESH', '');
+    const data = plan();
+    expect(gradeMassingSite(data)!.gradedBy).toBe('site');
+    const on = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try { expect(on.groundMesh).toBeTruthy(); } finally { on.dispose(); }
+    vi.stubEnv('GROUND_MESH', '0');
+    const off = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try { expect(off.groundMesh).toBeNull(); expect(off.groundStats.mesh).toBeUndefined(); } finally { off.dispose(); }
+  });
+});
+
+describe('one mesh for both looks', () => {
+  /** each ground part of the mesh: its triangles and the sum of its coordinates, by owner, slot and face */
+  const parts = (model: SiteModel) => new Map(model.groundMesh!.mesh.groups.map(g => [`${g.owner}|${g.slot}|${g.face}`,
+    { tris: g.index.length / 3, sum: g.position.reduce((a, v) => a + v, 0), color: g.color.join() }]));
+
+  it('the second look of a plan takes the ground as the first cut it, in its own finishes, and builds it in under 0.1 s', () => {
+    const data = plan();
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    // the same look of a fresh copy of the plan cuts its own ground: what the second look must equal
+    const fresh = buildSiteModel(plan(), { keepParts: true, light: true, noContext: true });
+    try {
+      expect(review.groundStats.mesh!.ms.reused).toBeUndefined();
+      expect(fresh.groundStats.mesh!.ms.reused).toBeUndefined();
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      // the same mesh: its heights, its arrays and its stats
+      expect(rendering.groundMesh!.mesh.heightAt).toBe(review.groundMesh!.mesh.heightAt);
+      expect(rendering.groundMesh!.mesh.groups[0]!.position).toBe(review.groundMesh!.mesh.groups[0]!.position);
+      // in the rendering's finishes, part for part as a rendering cut on its own
+      expect(parts(rendering)).toEqual(parts(fresh));
+      expect(rendering.groundMesh!.regions.map(r => [r.owner, r.slot, r.color.join()])).toEqual(fresh.groundMesh!.regions.map(r => [r.owner, r.slot, r.color.join()]));
+      expect(parts(review)).not.toEqual(parts(fresh));
+      const kept = (m: SiteModel) => m.parts.filter(p => p.owner === 'site' || p.owner.startsWith('court-pavement:')).map(p => `${p.owner}|${p.slot}|${p.geometry.getAttribute('position').count}`).sort();
+      expect(kept(rendering)).toEqual(kept(fresh));
+      expect(rendering.groundStats.mesh!.ms.ground).toBeLessThan(100);
+    } finally { review.dispose(); rendering.dispose(); fresh.dispose(); }
+  });
+
+  it('a hazard is the same region in both looks: under its hatch in Review it is the parcel\'s lawn, and the rendering takes the mesh as Review cut it', () => {
+    const data = plan();
+    // a held-out floodplain on the parcel, 33 ft square, as a plan draws one
+    const [cx, cy] = data.lawn[0]!.polygon[0]!.reduce((a, p) => [a[0]! + p[0]! / data.lawn[0]!.polygon[0]!.length, a[1]! + p[1]! / data.lawn[0]!.polygon[0]!.length], [0, 0]);
+    const sq = [[cx! - 5, cy! - 5], [cx! + 5, cy! - 5], [cx! + 5, cy! + 5], [cx! - 5, cy! + 5], [cx! - 5, cy! - 5]];
+    data.polygons.push({ id: 'test-flood', kind: 'greenspace', hazard: 'floodplain', polygon: [sq] } as typeof data.polygons[number]);
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const flood = (m: SiteModel) => m.groundMesh!.regions.find(r => r.owner === 'pavement:test-flood');
+      expect(flood(review)).toBeTruthy();
+      expect(flood(review)!.color).toEqual(review.groundMesh!.regions.find(r => r.owner === 'site')!.color);
+      expect(review.parts.some(p => p.owner === 'hazard:test-flood')).toBe(true);
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      expect(flood(rendering)!.color).not.toEqual(flood(review)!.color);
+    } finally { review.dispose(); rendering.dispose(); }
+  });
+
+  it('a stormwater reservation is the same region in both looks: in the plan\'s own colour in Review, as turf in the rendering', () => {
+    const data = plan();
+    // an open stretch of the parcel's own lawn, 40 ft square, as a first model of the plan draws it
+    const first = buildSiteModel(plan(), { keepParts: true, light: true, noContext: true, review: true });
+    const lawnAt = (x: number, y: number) => first.groundMesh!.regions[first.groundMesh!.mesh.finishAt(x, y)]?.owner === 'site';
+    const [wx0, wx1, wy0, wy1] = first.groundMesh!.mesh.window;
+    let spot: [number, number] | null = null;
+    for (let x = wx0; !spot && x < wx1; x += 2) for (let y = wy0; !spot && y < wy1; y += 2) {
+      if ([-6, 0, 6].every(dx => [-6, 0, 6].every(dy => lawnAt(x + dx, y + dy)))) spot = [x, y];
+    }
+    first.dispose();
+    expect(spot).toBeTruthy();
+    const [cx, cy] = spot!;
+    const sq = [[cx - 2.5, cy - 2.5], [cx + 2.5, cy - 2.5], [cx + 2.5, cy + 2.5], [cx - 2.5, cy + 2.5], [cx - 2.5, cy - 2.5]];
+    data.polygons.push({ id: 'test-pond', kind: 'pond', stormwaterRole: 'reservation', polygon: [sq] } as typeof data.polygons[number]);
+    // and a greenspace round it, listed before it, as the held-out area round the pond is at 2622 W Heiman St
+    const round = [[cx - 5, cy - 5], [cx + 5, cy - 5], [cx + 5, cy + 5], [cx - 5, cy + 5], [cx - 5, cy - 5]];
+    data.polygons.unshift({ id: 'test-green', kind: 'greenspace', polygon: [round] } as typeof data.polygons[number]);
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const pond = (m: SiteModel) => m.groundMesh!.regions.find(r => r.owner === 'stormwater:test-pond:0');
+      expect(pond(review)).toBeTruthy();
+      expect(pond(review)!.priority).toBe(pond(rendering)!.priority);
+      expect(pond(review)!.color).not.toEqual(pond(rendering)!.color);
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      // the pond is drawn over the greenspace round it, in both looks
+      for (const m of [review, rendering]) expect(m.groundMesh!.regions[m.groundMesh!.mesh.finishAt(cx, cy)]!.owner).toBe('stormwater:test-pond:0');
+    } finally { review.dispose(); rendering.dispose(); }
+  });
+});

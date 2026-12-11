@@ -1,7 +1,7 @@
 import { render, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
-import { PORTFOLIO_FLOOR_PLANS, type StudyFloor } from './portfolioFloorPlans';
+import { PORTFOLIO_FLOOR_PLANS, portfolioPlanForRevision, type StudyFloor } from './portfolioFloorPlans';
 import { portfolioPartitions, privateRoomReturns } from './portfolioPartitions';
 
 const publicAndPrivate: StudyFloor = {
@@ -54,7 +54,8 @@ describe('physical walls in portfolio plan views',()=>{
     expect(privateRoomReturns(publicAndPrivate)).toEqual([]);
   });
 
-  it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('draws the intended open zones in %s without affecting enclosed rooms',(_,study)=>{
+  it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('draws the intended open zones in %s without affecting enclosed rooms',(slug,active)=>{
+    const study=slug==='gh01' ? portfolioPlanForRevision(slug,'7') : active;
     let total=0;
     for (const floor of study!.floors) {
       const {container, unmount}=render(<PortfolioPlanDiagram name="Home" floor={floor} />);

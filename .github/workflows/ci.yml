@@ -49,8 +49,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
         
-      - name: TypeScript type check
-        run: npm run typecheck
+      # `npm run typecheck` (tsc --noEmit on the root tsconfig, "files": [])
+      # checks no files. This runs the real check (tsconfig.app.json) and fails
+      # only on errors that are not in scripts/typecheck-baseline.txt. It sits
+      # here because the install is already paid for: about 35-60 s added.
+      - name: TypeScript type check (no new errors vs baseline)
+        run: npm run typecheck:gate
         
       - name: ESLint
         run: npm run lint
@@ -86,11 +90,16 @@ jobs:
 
   # Solver floors as their OWN named check so its red is legible: build-test
   # red = this diff is broken; solver-floors red = the LIVE solver is broken.
-  # POLICY: a solver-affecting PR never merges over a red here (and must
-  # refresh fixtures + ratchet floors when it improves things). A PR whose
-  # diff cannot affect solver outcomes MAY merge over a PRE-EXISTING red with
-  # the red acknowledged in the merge commit — blocking bookkeeping and
-  # instrumentation on live solver state is a deadlock, not a gate.
+  # POLICY (owner, 2026-12-10, CLAUDE.md): a red solver-floors is a max-units
+  # regression, not noise. It is reported on the pull request with its numbers
+  # and fixed or explained there before merge. It is never merged past in
+  # silence, whatever the diff touches. A pull request that improves the
+  # solver refreshes fixtures and ratchets floors up in the same pull request.
+  # The run's summary page carries the numbers (capture, homes, the app plan's
+  # time, whether a retry was used): read it on every pull request and report
+  # a change in them, pass or fail. A retry shows as a warning on the run.
+  # Whether this check is REQUIRED in branch protection is the owner's GitHub
+  # setting; this file does not decide it.
   solver-floors:
     runs-on: ubuntu-latest
     steps:
@@ -105,6 +114,7 @@ jobs:
         run: |
           if [ -z "$BATTERY_SUPABASE_URL" ] || [ -z "$BATTERY_SUPABASE_ANON_KEY" ]; then
             echo "::warning::DB battery SKIPPED — add BATTERY_SUPABASE_URL / BATTERY_SUPABASE_ANON_KEY repo secrets to enforce solver floors on every PR."
+            echo "**solver-floors did not run:** the battery's secrets are not set for this run, so no floor was checked. A green here is not a pass." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           node scripts/db-battery/run.mjs

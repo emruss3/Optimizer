@@ -191,10 +191,21 @@ export interface Earthwork {
   streetFillCy: number;
   /** ground changed by more than the threshold, acres */
   disturbedAcres: number;
+  /** with a property line: that disturbed ground by where it lies, sq ft. The three add up to the whole of it. */
+  disturbedSf?: { property: number; rightOfWay: number; offProperty: number };
   cellFt: number;
 }
 
+/** Where the plan may disturb ground: its property, and the street right-of-way it builds in. */
+export interface EarthworkSite {
+  /** the property line */
+  ring: Array<[number, number]>;
+  /** true for a point off the property that lies in a street right-of-way the plan builds in */
+  rightOfWay?: (x: number, y: number) => boolean;
+}
+
 const CY = 0.764554857984; // m³ per cubic yard
+const SQFT_PER_M2 = 10.7639104167;
 
 /**
  * Earthwork from the grading itself (audit 99ebcc9, item 3: "prove matching sections/export and quantities"): the
@@ -210,6 +221,9 @@ export function earthworkTakeoff(
   sections: Array<{ ring: Array<[number, number]>; depthM: number; holes?: Array<Array<[number, number]>> }> = [],
   /** each street's holes, by index (the island inside a loop is not street) */
   streetHoles: Array<Array<Array<[number, number]>>> = [],
+  /** the property line: the disturbed ground is then also reported by where it lies (site audit 12-10: 4.65 acres
+   *  disturbed on a 2.88-acre site, the sod and the grading permit priced on all of it). Cut and fill are unchanged. */
+  site?: EarthworkSite,
 ): Earthwork {
   const pts = rings.flat();
   if (!pts.length) return { cutCy: 0, fillCy: 0, netCy: 0, streetCutCy: 0, streetFillCy: 0, disturbedAcres: 0, cellFt: Math.round(cellM / FT) };
@@ -225,8 +239,9 @@ export function earthworkTakeoff(
     return c;
   };
   const sbox = streets.map(r => [Math.min(...r.map(p => p[0])), Math.max(...r.map(p => p[0])), Math.min(...r.map(p => p[1])), Math.max(...r.map(p => p[1]))] as const);
-  let cut = 0, fill = 0, sCut = 0, sFill = 0, changed = 0;
+  let cut = 0, fill = 0, sCut = 0, sFill = 0, changed = 0, onProperty = 0, inRightOfWay = 0;
   const a = cellM * cellM;
+  const [bx0, bx1] = site ? extent(site.ring.map(p => p[0])) : [0, 0], [by0, by1] = site ? extent(site.ring.map(p => p[1])) : [0, 0];
   const secBox = sections.map(s => { const [a, b] = extent(s.ring.map(p => p[0])), [c, e] = extent(s.ring.map(p => p[1])); return [a, b, c, e] as const; });
   for (let x = x0 + cellM / 2; x < x1; x += cellM) for (let y = y0 + cellM / 2; y < y1; y += cellM) {
     // under paving the ground is cut to the subgrade, the pavement section below the finished surface
@@ -234,10 +249,17 @@ export function earthworkTakeoff(
     const d = graded.heightAt(x, y) - existing.heightAt(x, y) - (k >= 0 ? sections[k]!.depthM : 0);
     if (Math.abs(d) < minM) continue;
     changed++;
+    if (site) {
+      if (x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside(x, y, site.ring)) onProperty++;
+      else if (site.rightOfWay?.(x, y)) inRightOfWay++;
+    }
     const inStreet = streets.some((r, i) => { const b = sbox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, r) && !(streetHoles[i] ?? []).some(h => inside(x, y, h)); });
     if (d > 0) { fill += d * a; if (inStreet) sFill += d * a; } else { cut -= d * a; if (inStreet) sCut -= d * a; }
   }
   const cy = (m3: number) => Math.round(m3 / CY);
+  const sf = (cells: number) => Math.round(cells * a * SQFT_PER_M2);
   return { cutCy: cy(cut), fillCy: cy(fill), netCy: cy(fill) - cy(cut), streetCutCy: cy(sCut), streetFillCy: cy(sFill),
-    disturbedAcres: Math.round(((changed * a) / 4046.8564224) * 100) / 100, cellFt: Math.round(cellM / FT) };
+    disturbedAcres: Math.round(((changed * a) / 4046.8564224) * 100) / 100,
+    ...(site ? { disturbedSf: { property: sf(onProperty), rightOfWay: sf(inRightOfWay), offProperty: sf(changed - onProperty - inRightOfWay) } } : {}),
+    cellFt: Math.round(cellM / FT) };
 }

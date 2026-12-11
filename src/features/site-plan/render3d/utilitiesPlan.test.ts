@@ -2,6 +2,7 @@
  *  and sewer."). */
 import { describe, expect, it } from 'vitest';
 import { serviceSizes, utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, SEWER_MIN_SLOPE, type UtilityHome } from './utilitiesPlan';
+import type { ServiceCorridor } from './serviceCorridor';
 import type { StreetProfile } from './streetDesign';
 
 const FT = 0.3048;
@@ -178,5 +179,80 @@ describe('the utilities plan', () => {
     const deep: StreetProfile = { ...street, id: 'deep', design: pts.map(p => Math.abs(p[0] - 100) * 0.1) };
     const q = utilitiesPlan({ profiles: [deep], streets: [pavement], zeroFt: 500, homes: [] });
     expect(q.checks.find(c => c.id === 'sewer.sags')!.pass).toBe(false);
+  });
+});
+
+describe('mains along an alley, on a plan with no designed street (site audit 12-10, NUM-6)', () => {
+  // a 120 m alley running east at y = 20, falling 1%, 7 m wide; the public street runs along y = 0
+  const run = (id: string, from: number, to: number, extra: Partial<ServiceCorridor> = {}): ServiceCorridor => {
+    const xs = Array.from({ length: Math.round(Math.abs(to - from) / 5) + 1 }, (_, i) => from + Math.sign(to - from) * i * 5);
+    return { id, pts: xs.map(x => [x, 20] as [number, number]), z: xs.map(x => 3 - x * 0.01), halfM: 3.5, court: true, ...extra };
+  };
+  const tie: ServiceCorridor = { id: 'alley:tie', pts: [[0, 20], [0, 10], [0, 0]], z: [3, 3, 3], halfM: 1.5, court: true, tie: true };
+  const alleyRing: Array<[number, number]> = [[0, 16.5], [120, 16.5], [120, 23.5], [0, 23.5]];
+  const homes = [house('t1', 20, 24, 3.4), house('t2', 60, 24, 3.0), house('t3', 100, 24, 2.6)];
+  const plan = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, parking: [alleyRing], existingStreets: [[[-50, 0], [200, 0]]],
+    corridors: [run('alley:run0', 0, 60), run('alley:run1', 60, 120), tie] });
+
+  it('lays sewer, water and conduit down the alley and out to the public street, in feet', () => {
+    const ft = Math.round((120 + 20) / FT);
+    expect(plan.quantities.sewerMainLf).toBe(ft);
+    expect(plan.quantities.waterMainLf).toBe(ft);
+    expect(plan.quantities.conduitLf).toBe(ft);
+    expect(plan.existingMains).toHaveLength(1);
+    const check = plan.checks.find(c => c.id === 'mains.connection')!;
+    expect(check.value).toMatch(new RegExp(`^${Math.round(20 / FT)} ft of sewer, water and electric`));
+    expect(check.pass).toBe(true);
+  });
+
+  it('serves every home from the alley main, by gravity at the grading plan\'s heights', () => {
+    expect(plan.sewer.laterals.map(l => l.home)).toEqual(['t1', 't2', 't3']);
+    expect(plan.sewer.laterals.every(l => l.gravity === true && !l.existing)).toBe(true);
+    expect(plan.water.services).toHaveLength(3);
+    expect(plan.electric.services).toHaveLength(3);
+    expect(plan.checks.find(c => c.id === 'sewer.existing')).toBeUndefined();
+    // the main under t2 (x = 65, where the alley is 2.35 m up) is the standard depth under the alley or deeper
+    const t2 = plan.sewer.laterals.find(l => l.home === 't2')!;
+    expect(t2.mainInvertFt).toBeLessThanOrEqual(500 + 2.4 / FT - SEWER_DEPTH_FT + 0.5);
+  });
+
+  it('keeps the hydrant spacing over the alley network as a whole, not one hydrant a run', () => {
+    // 394 ft of alley in two runs: one hydrant at 500 ft spacing
+    expect(plan.water.hydrants).toHaveLength(1);
+    expect(plan.checks.find(c => c.id === 'water.hydrants')!.pass).toBe(true);
+    const long = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, corridors: [run('a:run0', 0, 150), run('a:run1', 150, 320)] });
+    expect(long.water.hydrants).toHaveLength(3);
+  });
+
+  it('drains and lights the alley as a paved court, with no street trunk, curb inlets or street lights of its own', () => {
+    const bare = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, corridors: [run('alley:run0', 0, 120), tie] });
+    expect(bare.storm.trunks).toHaveLength(0);
+    expect(bare.quantities.inlets).toBe(0);
+    expect(bare.quantities.lights).toBe(0);
+    expect(bare.checks.find(c => c.id === 'storm.outfall')!.pass).toBe(true);
+    // the alley's own basins and poles come from the paved-court rule, once
+    expect(plan.quantities.inlets).toBeGreaterThan(0);
+    expect(plan.quantities.lights).toBeGreaterThan(0);
+  });
+
+  it('says so when there is no public street on record to connect the alley mains to', () => {
+    const alone = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, corridors: [run('alley:run0', 0, 120)] });
+    const check = alone.checks.find(c => c.id === 'mains.connection')!;
+    expect(check.value).toBe('no public street on record to connect to');
+    expect(check.pass).toBe(false);
+    expect(check.detail).toMatch(/follow the plan's alleys, at the grading plan's heights/);
+  });
+
+  it('drains and lights a street drawn without a profile as a street', () => {
+    const street = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, corridors: [run('st:run0', 0, 120, { court: false, halfM: 4 })] });
+    expect(street.storm.trunks).toHaveLength(1);
+    expect(street.quantities.inlets).toBeGreaterThanOrEqual(2);
+    expect(street.quantities.lights).toBeGreaterThanOrEqual(2);
+  });
+
+  it('leaves a plan with designed streets exactly as it was: the alleys are read only where no street is designed', () => {
+    const base = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('above', 40, 15, 4.5)] });
+    const withRuns = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('above', 40, 15, 4.5)], corridors: [run('alley:run0', 0, 120), tie] });
+    expect(withRuns).toEqual(base);
   });
 });

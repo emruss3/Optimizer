@@ -10,9 +10,14 @@ describe('original home portfolio', () => {
     expect(cards).toHaveLength(10);
     for (const card of cards) {
       const id=card.getAttribute('data-testid')!.replace('original-home-','');
-      expect(card.querySelector('img')).toHaveAttribute('src',expect.stringContaining(`/edited-reference/thumb/${id}.webp`));
-      expect(card.querySelector('a[aria-label^="Open edited reference"]')).toHaveAttribute('href', expect.stringContaining(`/edited-reference/full/${id}.webp`));
-      expect(card.querySelector('a[aria-label^="View 3D render"]')).toHaveAttribute('href', expect.stringContaining(`/4k/${id}.webp`));
+      if (id === 'gh01') {
+        expect(card.querySelector('img')).toHaveAttribute('src',expect.stringContaining('/Warwick-generated.jpg'));
+        expect(card.querySelector('a[aria-label^="View 3D render"]')).toHaveAttribute('href',expect.stringContaining('/Warwick-generated.jpg'));
+      } else {
+        expect(card.querySelector('img')).toHaveAttribute('src',expect.stringContaining(`/edited-reference/thumb/${id}.webp`));
+        expect(card.querySelector('a[aria-label^="Open edited reference"]')).toHaveAttribute('href', expect.stringContaining(`/edited-reference/full/${id}.webp`));
+        expect(card.querySelector('a[aria-label^="View 3D render"]')).toHaveAttribute('href', expect.stringContaining(`/4k/${id}.webp`));
+      }
       expect(card.querySelector('a[aria-label^="Original source"]')).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
       expect(card.querySelector('img')).toHaveAttribute('loading','lazy');
     }
@@ -46,15 +51,15 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Warwick Tudor'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v7-front.webp'));
-    expect(screen.getByText('Original Warwick Tudor layout study')).toBeInTheDocument();
-    expect(screen.getByText(/inward-facing door inside the right gabled mass/)).toBeInTheDocument();
+      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v8-front.webp'));
+    expect(screen.getByRole('region',{name:'Warwick verified placement floor plans'})).toBeInTheDocument();
+    expect(screen.getByText(/side-return entry open inward to the front court/)).toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
   });
   it.each([
     ['Warwick', 'Warwick Tudor', 'gh01', 'Warwick-generated.jpg', 'Warwick-model.ifc', 'gh01-v7'],
     ['Gladeview', 'Gladeview Colonial', 'mj02', 'Gladeview-render.jpg', 'Gladeview.ifc', 'mj02-v4'],
-  ])('opens one verified generator revision for %s without changing placement', (query,name,slug,renderFile,ifc,legacy) => {
+  ])('opens one verified generator revision for %s with the correct placement status', (query,name,slug,renderFile,ifc,legacy) => {
     const {container} = render(<OriginalHomePortfolio query={query} />);
     const dialog=container.querySelector('dialog')!;
     dialog.showModal=vi.fn(() => dialog.setAttribute('open',''));
@@ -67,7 +72,8 @@ describe('original home portfolio', () => {
     for(const floor of ['main','upper']) {
       expect(screen.getByRole('img',{name:`${name} ${floor} floor plan from the source generator`}).getAttribute('src')).toContain(prefix);
     }
-    expect(screen.getByText(new RegExp(`lot placement still uses ${legacy}`))).toBeInTheDocument();
+    const status = slug === 'gh01' ? /planner uses this verified building/ : new RegExp(`lot placement still uses ${legacy}`);
+    expect(screen.getByText(status)).toBeInTheDocument();
   });
   it('replaces the Hazel different-lot variant with both Hardeman listing drawings', () => {
     render(<OriginalHomePortfolio query="Hardeman" />);

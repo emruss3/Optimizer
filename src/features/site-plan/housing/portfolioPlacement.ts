@@ -1,7 +1,8 @@
 import { DOGWOOD_COORDINATED_PLAN } from './dogwoodCoordinatedFloorPlan';
 import { BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
-import type { HomeDesign, Point, Rect } from './originalDesigns';
+import { generatorOutputUrl, isVerifiedWarwick, WARWICK_SOURCE } from './warwickVerifiedSource';
+import type { Face, HomeDesign, Point, Rect } from './originalDesigns';
 
 export type PortfolioExterior = {
   slug: string;
@@ -9,9 +10,12 @@ export type PortfolioExterior = {
   heightFt: number;
   screen: Rect;
   entry: Point;
+  /** Actual outward normal from the built entry landing, independent of plan frontage. */
+  entryFace?: Face;
+  builtEntryLanding?: boolean;
   garage: Array<{ at: Point; width: number; face?: 'front' | 'back' | 'right' | 'left' }>;
   /** Width-checked turn pad and drive centre for a side-facing vehicle door. */
-  court?: { apron: Rect; driveStart: Point; driveWidth: number };
+  court?: { apron: Rect; driveStart: Point; driveWidth: number; driveFace?: Face };
   revisionNote?: string;
   detachedGarage?: true;
 };
@@ -559,6 +563,10 @@ export const WARWICK_V6: HomeDesign = {
     sha256: '3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0',
   },
 };
+/** What revision 7 of the Belmont model is called wherever it stands on a lot. The catalogue's Belmont Terrace is now
+ *  revision 8, a three-story, five-bedroom house; revision 7 is the two-story compact home the starter keeps for narrow
+ *  lots. They share one design id, so the name follows the revision (scene/homeRenderIdentity authoredHomeName). */
+export const COMPACT_TERRACE_NAME = 'Compact Terrace (two-story)';
 export const BELMONT_V7: HomeDesign = {
   ...BELMONT_V6,
   modelRevision: '7',
@@ -589,7 +597,7 @@ const BELMONT_V8: HomeDesign = {
     sha256:'0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc',
   },
 };
-const WARWICK_V7: HomeDesign = {
+export const WARWICK_V7: HomeDesign = {
   ...WARWICK_V6,
   modelRevision: '7',
   heights: [10.6,10],
@@ -601,6 +609,28 @@ const WARWICK_V7: HomeDesign = {
     screen: [-.86,-18.09,82.34,76.3],
     revisionNote: 'Revision 7 builds the larger west wing and two-storey rear connector from the floor plans. The east gable has no occupied upper floor. The inward 18-foot garage and separate entry keep their original thresholds.',
     sha256: 'de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c',
+  },
+};
+export const WARWICK_V8: HomeDesign = {
+  ...WARWICK_V7,
+  modelRevision: WARWICK_SOURCE.revision,
+  description: 'Warwick rebuilt from the original listing photo and both plan sheets. The attached garage and side-return entrance open onto the front court.',
+  access: 'An 18-ft inward-facing garage door meets a front-connected motor court. The side-return entry has its own walk and existing modeled landing.',
+  heights: [10, 10.05],
+  volumes: WARWICK_SOURCE.plan.floors[0]!.shell.map(([x,y,X,Y]) => ({
+    ...WARWICK_V7.volumes[0]!, rect: [x,y,X-x,Y-y],
+  })),
+  exteriorAsset: {
+    ...WARWICK_V7.exteriorAsset!,
+    sha256: WARWICK_SOURCE.meshSha256,
+    screen: WARWICK_SOURCE.screen,
+    heightFt: WARWICK_SOURCE.heightFt,
+    entry: WARWICK_SOURCE.entry,
+    entryFace: 'left',
+    builtEntryLanding: true,
+    garage: WARWICK_SOURCE.garage,
+    court: WARWICK_SOURCE.court,
+    revisionNote: 'Verified source BIM, façade and both generated floor plans. Garage and entry open inward to the front court. Actual lot grades determine the pavement.',
   },
 };
 export const DOGWOOD_V7: HomeDesign = {
@@ -641,7 +671,7 @@ const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARPETH_V1, HARPETH_V9],
   [PADDOCK_V1, PADDOCK_V4],
   [LOCKWOOD_V1, LOCKWOOD_V6],
-  [WARWICK_V1, WARWICK_V7],
+  [WARWICK_V1, WARWICK_V8],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 
@@ -651,4 +681,5 @@ export const portfolioPlacementId = (slug: string) =>
 export const portfolioPlacementRevisionNote = (slug: string) => PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.exteriorAsset?.revisionNote;
 
 export const portfolioExteriorUrl = (slug: string, revision = '1') =>
-  `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/${slug}-v${revision}.glb`;
+  isVerifiedWarwick(slug, revision) ? generatorOutputUrl('gh01', 'model')
+    : `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/${slug}-v${revision}.glb`;

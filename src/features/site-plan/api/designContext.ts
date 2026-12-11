@@ -10,6 +10,7 @@
  *     the UI can badge "estimated" anything that didn't come from zoning.
  */
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 
 export type Confidence = 'high' | 'medium' | 'low' | 'review_required';
 
@@ -358,18 +359,20 @@ export function defaultUseFromZoningBase(base: string | null | undefined): strin
 // ── Fetchers (all fail-soft: null on any error) ─────────────────────────────
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T | null> {
-  try {
-    if (!supabase) return null;
-    const { data, error } = await supabase.rpc(fn, args);
-    if (error) {
-      console.warn(`[designContext] ${fn} failed:`, error.message ?? error);
+  if (!supabase) return null;
+  return shareCall(`rpc:${fn}:${JSON.stringify(args)}`, async () => {
+    try {
+      const { data, error } = await supabase!.rpc(fn, args);
+      if (error) {
+        console.warn(`[designContext] ${fn} failed:`, error.message ?? error);
+        return null;
+      }
+      return (data as T) ?? null;
+    } catch (err) {
+      console.warn(`[designContext] ${fn} threw:`, err);
       return null;
     }
-    return (data as T) ?? null;
-  } catch (err) {
-    console.warn(`[designContext] ${fn} threw:`, err);
-    return null;
-  }
+  });
 }
 
 export function fetchDesignContext(ogcFid: number, use: string) {

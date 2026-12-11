@@ -5,6 +5,7 @@ import { roofHeight } from './drawings';
 import { findHome, OFFERED_HOME_IDS } from './originalDesigns';
 import { BELMONT_V7 } from './portfolioPlacement';
 import { placeHome, residentialHomes } from './placement';
+import { authoredHomeName } from '../scene/homeRenderIdentity';
 
 // These are authored, dimensioned-in-the-model concepts, NOT architect-issued plans. Keep the automatic
 // solver independent of stock listings, the project's proposed studies and any geometry that hasn't cleared the
@@ -26,7 +27,8 @@ const tierOf = (id: string) => STARTER_TIERS.findIndex(t => t.includes(id));
 // about 50 ms a lot on a laptop: up to 24 lots are screened at solve time; larger plans in the background
 const MAX_PILOT_LOTS = 24;
 
-export const PROVISIONAL_PAD = 'Provisional building pad';
+/** A lot with no home on it, in the homes schedule: the engine's pad is drawn, no home is chosen. */
+export const PROVISIONAL_PAD = 'Empty · building pad only';
 
 export function isProvisionalPad(element: Element): boolean {
   const p = element.properties;
@@ -61,7 +63,7 @@ export const hasHeightLimit = (l: HeightLimit): boolean => { const p = limitPart
 
 /** What the screening needs, or why it cannot run. */
 function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, limit: HeightLimit, mode: ScreeningMode):
-  { houses: Element[]; height: number | null; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
+  { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
   const { ft: height, stories } = limitParts(limit);
   if (!siteBoundary) return { skipped: 'the parcel boundary is not a single polygon, so no lot could be screened' };
   // the height limit is required data: without it nothing is suggested (manual choice still works)
@@ -76,12 +78,12 @@ function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, 
   // screened fallback, after trying every current design. Its ID stays pinned
   // to revision 7 so placement, drawings and pricing cannot jump to the estate.
   if (fitsHeight(BELMONT_V7)) candidates.push(BELMONT_V7);
-  return { houses: residentialHomes(elements), height, candidates };
+  return { houses: residentialHomes(elements), height, stories, candidates };
 }
 
 /** The screening, one lot at a time: yields after each lot so a long plan can run in slices. */
-function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: { houses: Element[]; height: number | null; candidates: ReturnType<typeof findHome>[] }, mode: ScreeningMode): Generator<StarterResult | undefined, StarterResult> {
-  const { houses, height } = prep;
+function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] }, mode: ScreeningMode): Generator<StarterResult | undefined, StarterResult> {
+  const { houses, height, stories } = prep;
   const candidates = prep.candidates.filter((d): d is NonNullable<typeof d> => !!d);
   const lotName = (h: Element, plan: Element[]) => parentLotOf(h, plan)?.name ?? h.name ?? h.id;
   let plan = elements;
@@ -102,9 +104,10 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
       || (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0)
       || STARTERS.indexOf(a.id) - STARTERS.indexOf(b.id));
     for (const design of order) {
-      const compact=design===BELMONT_V7;
-      const designName=compact?'Compact Terrace (two-story)':design.name;
-      const fit = placeHome(design, house, plan, siteBoundary, height);
+      // the name follows the release placed (the compact fallback is the Belmont model's revision 7, not the catalogue's
+      // three-story Belmont Terrace); placeHome writes the same name on the lot
+      const designName=authoredHomeName(design);
+      const fit = placeHome(design, house, plan, siteBoundary, height, stories);
       if (!fit.placement) { first ??= `${designName}: ${fit.reason}`; continue; }
       // placeHome requires a mapped approach; the permit gate alone requires explicit frontage evidence.
       const evidence = fit.placement.evidence;
@@ -116,7 +119,6 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
         ...e,
         properties: {
           ...e.properties,
-          ...(compact ? {housePlan:designName} : {}),
           housingAssignmentSource: mode === 'preview' ? 'preview' : 'starter',
           ...(mode === 'preview' ? { housingAssignmentIntent: 'study' } : {}),
           housingFitReason: mode === 'preview'

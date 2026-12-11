@@ -1,0 +1,1319 @@
+From b8034b6d4a3743a788dee8cce9fb3b2c32c4bffe Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:00:42 +0000
+Subject: [PATCH 1/2] Checks: one list of a plan's checks, read by every tab
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+On 2400 W Heiman St the KPI bar read "1 of 14 checks fail" (a block 2,020 ft
+long against a 1,600 ft limit) while Code Compliance read "No failing check
+reported" and "Grading plan: Not drawn", the Checks tab listed one generator
+note and Grading read "all pass". On 5525 Mt View Rd a plan with 44 stalls and
+no drive to the street read "Checks · all pass" on Utilities.
+
+planChecks (api/planChecks.ts) now returns the plan's checks: the engine's own
+tests, failed and passed, and the app's four: street access, parking a car can
+reach, whether a grading plan is drawn, and whether the utilities reach a
+building. The workspace builds the list once and every surface reads it:
+
+- KPI bar: counts the list and names the failing checks ("2 of 16 checks fail:
+  Street access, Block length"); the numbers are in its title, and pressing it
+  opens the Checks tab. A failing check leads the apartment badge too.
+- Checks tab: the count, then each failing check by name with its numbers in
+  feet, then the passing ones and the ones with no verdict behind a count.
+- Code Compliance: the "Plan checks" row names the failing checks, and the
+  terrain row reads the grading the Grading view draws.
+- Grading and Utilities headers: "all pass" is said of their own checks only,
+  never on a plan with no street access, and the plan's failing checks are
+  listed under the header.
+
+A parcel with no street on record fails street access, so it can no longer
+read "all checks pass". A measurement, or an access the engine assumed, is
+listed with no verdict and is not counted as a pass.
+
+The visual battery's Delk verdict moves from 15 to 18 checks: the engine's 15
+and the app's three.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ scripts/visual-battery/expectations.json      |   4 +-
+ src/features/site-plan/SiteWorkspace.tsx      |  67 +++--
+ src/features/site-plan/api/accessFinding.ts   |   4 +-
+ .../site-plan/api/complianceSummary.ts        |  28 +-
+ src/features/site-plan/api/planChecks.ts      | 252 ++++++++++++++++++
+ src/features/site-plan/planChecks.test.tsx    | 229 ++++++++++++++++
+ src/features/site-plan/projectShell.test.tsx  |   9 +-
+ .../render3d/meharryDec08Frontage.test.ts     |   3 +-
+ src/features/site-plan/ui/FlagsPanel.tsx      |  47 +++-
+ src/features/site-plan/ui/GradingPanel.tsx    |  23 +-
+ src/features/site-plan/ui/KpiStrip.tsx        |  65 +++--
+ src/features/site-plan/ui/UtilitiesPanel.tsx  |  14 +-
+ 12 files changed, 688 insertions(+), 57 deletions(-)
+ create mode 100644 src/features/site-plan/api/planChecks.ts
+ create mode 100644 src/features/site-plan/planChecks.test.tsx
+
+diff --git a/scripts/visual-battery/expectations.json b/scripts/visual-battery/expectations.json
+index b2cbb17..77870f4 100644
+--- a/scripts/visual-battery/expectations.json
++++ b/scripts/visual-battery/expectations.json
+@@ -411,7 +411,7 @@
+   },
+   "675423": {
+     "mode": "server-plan",
+-    "_basis": "0 Delk Ave (RS5), the live audit of 2026-11-22, captured 2026-11-23. Default 3 lots (frontage, no new street); the comparison's best is the shared private drive at 4; the deep search (15 layouts, replayed call by call from seq:fn_sf_v1_deep_search:675423) finds 5 on a 300 ft private lane, 16 ft of pavement in a 24 ft easement, 0 ft of new public street. 16 checks listed: 15 graded and passing, yield.vs_arithmetic a measurement with no verdict. The comparison's sentence is gone once the search takes the sheet.",
++    "_basis": "0 Delk Ave (RS5), the live audit of 2026-11-22, captured 2026-11-23. Default 3 lots (frontage, no new street); the comparison's best is the shared private drive at 4; the deep search (15 layouts, replayed call by call from seq:fn_sf_v1_deep_search:675423) finds 5 on a 300 ft private lane, 16 ft of pavement in a 24 ft easement, 0 ft of new public street. 16 checks listed: 15 graded and passing, yield.vs_arithmetic a measurement with no verdict. The comparison's sentence is gone once the search takes the sheet. 2026-12-10: the verdict counts the plan's one list of checks (api/planChecks), the engine's 15 and the app's own three (street access, the grading plan, the utilities reaching the homes): 18.",
+     "requireSfV1": {
+       "status": "done",
+       "basis": "by_right",
+@@ -420,7 +420,7 @@
+       "pattern": "shared private drive",
+       "minTests": 16,
+       "says": {
+-        "_domVerdict": "All 15 checks pass",
++        "_domVerdict": "All 18 checks pass",
+         "_domDriveLength": "300 ft",
+         "_domStreetLength": "0 ft",
+         "_domDeepSearch": "Found 5 lots, up from 4",
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index bf734de..3861623 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -188,6 +188,7 @@ import { ProgressRing } from './ui/ProgressRing';
+ import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
+ import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
+ import { complianceFindings } from './api/complianceSummary';
++import { planChecks } from './api/planChecks';
+ import { renderSitePlanSheet, sheetLayout } from './scene/sheetSvg';
+ import type { ExportChoice } from './ui/ExportMenu';
+ import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild';
+@@ -780,6 +781,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   // and the earth moved on that same graded surface: the Grading view, the 3D and the proforma read one takeoff (owner,
+   // 12-08: "All of these things need to communicate. The grading plan, 2d design, 3d design, and financials.")
+   const [retainingWallTakeoffQty, setRetainingWallTakeoffQty] = useState<{ revision: string | null; face_sf: number; length_ft: number; earthwork_cy?: number; cut_cy?: number; fill_cy?: number; site?: import('./render3d/siteTakeoff').SiteTakeoff | null } | null>(null);
++  // what the grading of this plan revision knows for the plan's checks list (api/planChecks): the earth it moves and how
++  // many buildings the utilities reach, on the same graded surface the Grading and Utilities views draw
++  const [siteChecks, setSiteChecks] = useState<{ revision: string | null; cutCy: number; fillCy: number; served: number | null; buildings: number } | null>(null);
+   const [solverReady, setSolverReady] = useState(false);
+   const hasAutoGeneratedRef = useRef(false);
+   const lastParcelIdRef = useRef<string | number | null>(null);
+@@ -4633,7 +4637,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   }, [dockTab, scene, topo, readDesignedStreets]);
+   // Same gradeSite walls the 3D mesh draws → face SF for sitework retaining-wall construction
+   useEffect(() => {
+-    if (!scene || !topo) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); return; }
++    if (!scene || !topo) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setSiteChecks(null); return; }
+     let live = true;
+     (async () => {
+       try {
+@@ -4667,7 +4671,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
+         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
+         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
+-        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null)) : null;
++        const utilities = grade ? planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null) : null;
++        const siteQ = grade ? siteTakeoff(data, grade, utilities) : null;
++        // the plan's checks list reads the same grading: is anything graded, and does a service reach a building
++        if (live) setSiteChecks({ revision: scene.identity.planRevision ?? null, cutCy: earth?.cutCy ?? 0, fillCy: earth?.fillCy ?? 0,
++          served: utilities ? utilities.sewer.laterals.length : null, buildings: data.polygons.filter(q => q.building).length });
+         // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
+         const disturbedSf = earth ? Math.round(earth.disturbedAcres * 43560) : null;
+         // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
+@@ -4678,7 +4686,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
+       } catch (err) {
+         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
+-        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); }
++        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setSiteChecks(null); }
+       }
+     })();
+     return () => { live = false; };
+@@ -5656,10 +5664,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   useEffect(() => { const t = window.setTimeout(() => setFirstPassDone(true), 120000); return () => window.clearTimeout(t); }, []);
+   const projectThinking = displayElements.length === 0 && (kpiEmpty.state === 'none' || kpiEmpty.state === 'generating') && (working || !firstPassDone);
+   const thinkingLabel = plannerLoading ? `Compiling context${parcel.address ? ` for ${parcel.address}` : ''}` : isGenerating || isGeneratingLots || autoMfDrawing ? 'Drawing the plan' : 'Reading the parcel';
++  // The plan's one list of checks (api/planChecks), read by the KPI bar, Code Compliance, the Checks tab and the Grading
++  // and Utilities headers, so no surface can report none where another counts one (site audit, 12-10: 2400 W Heiman St).
++  // The engine's tests are the ones of the plan the KPI bar counts; the grading and the utilities are this revision's.
++  const checksRevision = scene?.identity.planRevision ?? null;
++  const mfPlanOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
++  const sfSeedOnSheet = displayElements.some(e => e.id.startsWith('sfseed-'));
++  const planCheckList = useMemo(() => planChecks({
++    engine: thV3OnSheet && thV3Summary ? { tests: thV3Summary.tests, fails: thV3Summary.requiredFails }
++      : sfV1Summary && !sfSeedOnSheet ? { tests: sfV1Summary.tests, fails: sfV1Summary.fails }
++      : null,
++    violations,
++    ...(displayElements.length > 0 ? {
++      access,
++      gapFt: routeBreak?.gapFt ?? null,
++      parking: mfPlanOnSheet ? mfAccess : null,
++      site: { terrain: !!topo, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
++    } : {}),
++  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision]);
+   // the project tabs' readings, from the planner's own state (2026-12-01)
+-  const openChecksCount = violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
++  // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
++  // of the user beside them (warnings, engine notes to act on, a rejected solve)
++  const openChecksCount = planCheckList.failed.length + violations.filter(v => v.severity !== 'error').length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
+   const complianceList = useMemo(() => complianceFindings({
+     contextState,
++    checks: planCheckList,
+     violations,
+     actionableFlags: (planLineage?.flags ?? []).filter(isActionableFlag).length,
+     rejected: solveRejected ? 1 : 0,
+@@ -5672,7 +5701,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     ...(currentPedestrian ? { pedestrian: { total: entryCount, connected: connectedEntries, frontageGaps } } : {}),
+     planDrawn: displayElements.length > 0,
+     hasUpperBound: !!metrics?.totalBuiltSF && (maxBuildout?.max_gsf ?? 0) > 0,
+-  }), [contextState, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
++  }), [contextState, planCheckList, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
+   // the plan alone, as the site plan sheet draws it but without its title block, while a page that shows it is open
+   const shellPlanSvg = useMemo(() => {
+     if ((projectTab !== 'overview' && projectTab !== 'compliance' && projectTab !== 'documents') || !scene || classicDrawing) return null;
+@@ -6055,25 +6084,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+         action: { label: 'Inspect parking on the plan', onClick: goChecksOnPlan },
+       };
+     }
+-    const errors = violations.filter(v => v.severity === 'error').length;
++    // the same list the KPI bar counts: each failing check by name with its numbers, then the tally of the rest
++    const failRow = (c: (typeof planCheckList.failed)[number]) => ({ label: `Fails: ${c.label}`, value: [c.result, c.standard].filter(Boolean).join(' · ') });
+     out.checks = {
+       rows: [
+-        { label: 'Failing checks', value: String(errors) },
+-        { label: 'Warnings', value: String(violations.length - errors) },
++        ...planCheckList.failed.map(failRow),
++        { label: 'Failing checks', value: String(planCheckList.failed.length) },
++        { label: 'Passing checks', value: String(planCheckList.graded - planCheckList.failed.length) },
++        { label: 'Warnings', value: String(violations.filter(v => v.severity !== 'error').length) },
+         { label: 'Engine notes to act on', value: String((planLineage?.flags ?? []).filter(isActionableFlag).length) },
+         ...(solveRejected ? [{ label: 'Solve rejected', value: 'Yes' }] : []),
+       ],
+       action: { label: 'Open checks on the plan', onClick: goChecksOnPlan },
+     };
+     out.capacity = { rows: layoutDecision.rows.filter(r => /floor|program|capacity|units|homes/i.test(r.label)) };
++    // the grading as the Grading view draws it (this row read "Not drawn" over a plan the Grading view had graded)
++    const gradingPlan = planCheckList.checks.find(c => c.id === 'grading.plan');
+     out.terrain = {
+-      rows: [{ label: 'Existing contours', value: topo ? 'Loaded' : 'Not loaded' }, { label: 'Grading plan', value: 'Not drawn' }],
++      rows: [{ label: 'Existing contours', value: topo ? 'Loaded' : 'Not loaded' },
++        { label: 'Grading plan', value: gradingPlan ? gradingPlan.result.charAt(0).toUpperCase() + gradingPlan.result.slice(1) : 'No plan on the sheet' }],
+       action: { label: 'Street and grade profiles', onClick: goProfileOnPlan },
+     };
+     out.context = { rows: [{ label: 'Zoning', value: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? '—' }, { label: 'Ordinance context', value: contextStateLabel(contextState) }] };
+     return out;
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [metrics, accessAwareMetrics, violations, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
++  }, [metrics, accessAwareMetrics, violations, planCheckList, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
+   const packageParts: PackagePart[] = [
+     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
+     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th'
+@@ -7018,9 +7053,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+             </div>
+           )}
+           {viewMode === 'utilities' ? (
+-            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
++            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
+           ) : viewMode === 'grading' ? (
+-            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null,
++            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null,
+               pricingBasis: selectedModel?.kind === 'rental'
+                 ? `Cost basis · ${selectedModel.selected.basis.costLedger.basis}. Compare quantities and separate construction rates in Financials.`
+                 : 'Confirm the priced earthwork quantities and rates in Financials before relying on costs.' }} /></div>
+@@ -7182,6 +7217,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+           {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{planHeadline}</p>}
+         <KpiStrip
+           metrics={accessAwareMetrics}
++          checks={displayElements.length > 0 ? planCheckList : null}
+           openItems={planOpenItems}
+           investment={investmentAnalysis}
+           money={serverMoney}
+@@ -7278,9 +7314,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+                   key: 'flags',
+                   label: 'Checks',
+                   // only what asks something of the user is counted: engine notes sit in the panel, uncounted
+-                  badge:
+-                    (violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0)) || null,
+-                  alert: violations.some(v => v.severity === 'error'),
++                  badge: openChecksCount || null,
++                  alert: planCheckList.failed.length > 0,
+                 },
+                 { key: 'results', label: 'Results', badge: null, alert: false },
+                 { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
+@@ -7337,6 +7372,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+               )}
+               {dockTab === 'flags' && (
+                 <FlagsPanel
++                  checks={planCheckList}
+                   violations={violations}
+                   lineageFlags={planLineage?.flags ?? []}
+                   rejected={solveRejected}
+@@ -7406,6 +7442,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+               uses={permittedUses}
+               checks={(
+                 <FlagsPanel
++                  checks={planCheckList}
+                   violations={violations}
+                   lineageFlags={planLineage?.flags ?? []}
+                   rejected={solveRejected}
+diff --git a/src/features/site-plan/api/accessFinding.ts b/src/features/site-plan/api/accessFinding.ts
+index 2cd1e75..909cdbb 100644
+--- a/src/features/site-plan/api/accessFinding.ts
++++ b/src/features/site-plan/api/accessFinding.ts
+@@ -19,6 +19,8 @@ export interface AccessFinding {
+   frontageLabel: string | null;
+ }
+ 
++/** No street, right-of-way or mapped lane on the parcel boundary: the plan's checks list fails street access on it. */
++export const NO_STREET_ACCESS = 'No street access on record';
+ export const NO_DRIVE_TO_STREET = 'The drive does not reach the street';
+ /** Drawn parking exists, but some bays have no traversable trip to the curb. */
+ export const PARKING_NOT_REACHABLE = 'Parking is drawn without a route to the street';
+@@ -63,7 +65,7 @@ export function accessFinding(input: {
+     return {
+       ...base, frontageLine: null, frontageLabel: null,
+       state: 'needs_verification',
+-      headline: 'No street access on record',
++      headline: NO_STREET_ACCESS,
+       why: engineAccess?.message ?? 'The parcel map shows no boundary on a street, right-of-way or mapped lane. The plan assumes access by easement.',
+       clears: [EASEMENT, SURVEY],
+     };
+diff --git a/src/features/site-plan/api/complianceSummary.ts b/src/features/site-plan/api/complianceSummary.ts
+index b83380f..edab976 100644
+--- a/src/features/site-plan/api/complianceSummary.ts
++++ b/src/features/site-plan/api/complianceSummary.ts
+@@ -6,6 +6,7 @@
+  */
+ import type { ParkingCounts } from '../ui/parkingCounts';
+ import type { ContextApplicationState } from '../ui/ContextLineage';
++import { checksCount, failingLine, type PlanChecks } from './planChecks';
+ 
+ export type ComplianceStatus = 'met' | 'review' | 'unresolved' | 'not-verified';
+ export const COMPLIANCE_LABEL: Record<ComplianceStatus, string> = {
+@@ -24,7 +25,11 @@ export interface ComplianceFinding {
+ 
+ export function complianceFindings(input: {
+   contextState: ContextApplicationState;
+-  /** the planner's own checks: errors and warnings */
++  /** The plan's one list of checks (api/planChecks), the same the KPI bar and the Checks tab read: the "Plan checks"
++   *  row names its failing checks and the terrain row reads its grading, so this page cannot report none where the
++   *  planner counts one (site audit, 12-10: 2400 W Heiman St, "No failing check reported" beside "1 of 14 checks fail"). */
++  checks: PlanChecks;
++  /** the planner's own violations: the warnings are counted here (the errors are failing checks of the list) */
+   violations: Array<{ severity?: string; message?: string }>;
+   /** engine flags that ask something of the user */
+   actionableFlags: number;
+@@ -62,16 +67,18 @@ export function complianceFindings(input: {
+       : 'not-verified',
+   });
+   if (input.planDrawn) {
+-    const errors = input.violations.filter(v => v.severity === 'error').length;
+-    const warnings = input.violations.length - errors;
++    const fails = input.checks.failed.length;
++    const warnings = input.violations.filter(v => v.severity !== 'error').length;
+     const asks = input.actionableFlags + input.rejected;
+     out.push({
+       key: 'checks',
+-      label: 'Plan geometry checks',
+-      finding: errors ? `${errors} failing check${errors === 1 ? '' : 's'}${warnings ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}`
++      label: 'Plan checks',
++      // the failing checks by name with their numbers: "2 failing checks: Block length: 2,020 ft (limit 1,600 ft); …"
++      finding: fails ? `${fails} failing check${fails === 1 ? '' : 's'}: ${failingLine(input.checks)}${warnings ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}`
+         : warnings || asks ? `${warnings + asks} item${warnings + asks === 1 ? '' : 's'} to review`
+-        : 'No failing check reported in this group',
+-      status: errors ? 'unresolved' : warnings || asks ? 'review' : 'met',
++        : checksCount(input.checks),
++      // a list with no verdict in it is not a pass
++      status: fails ? 'unresolved' : warnings || asks ? 'review' : input.checks.graded ? 'met' : 'not-verified',
+     });
+     const p = input.parking;
+     const surface = p?.eligibleSurface;
+@@ -117,10 +124,15 @@ export function complianceFindings(input: {
+       status: over ? 'review' : 'met',
+     });
+   }
++  // The grading the Grading view draws, read from the same list (the page said "Grading plan: Not drawn" over a plan
++  // with 10,724 CY of cut on the Grading view). A concept grading plan is never met: no civil plan is verified.
++  const grading = input.planDrawn ? input.checks.checks.find(c => c.id === 'grading.plan') : undefined;
+   out.push({
+     key: 'terrain',
+     label: 'Terrain & grading',
+-    finding: input.conceptGrade ? 'Existing terrain and concept grading modeled; no civil grading plan verified' : input.hasTopo ? 'Existing contours loaded; no concept grading evaluated' : 'Contours unavailable',
++    finding: grading?.status === 'pass' ? `Concept grading plan ${grading.result}; no civil grading plan verified`
++      : grading && input.hasTopo ? `Existing contours loaded; grading: ${grading.result}`
++      : input.conceptGrade ? 'Existing terrain and concept grading modeled; no civil grading plan verified' : input.hasTopo ? 'Existing contours loaded; no concept grading evaluated' : 'Contours unavailable',
+     status: input.hasTopo ? 'review' : 'not-verified',
+   });
+   return out;
+diff --git a/src/features/site-plan/api/planChecks.ts b/src/features/site-plan/api/planChecks.ts
+new file mode 100644
+index 0000000..1b8be36
+--- /dev/null
++++ b/src/features/site-plan/api/planChecks.ts
+@@ -0,0 +1,252 @@
++/**
++ * One list of checks for the plan on the sheet, read by every surface that states a verdict: the KPI bar, Code
++ * Compliance, the Checks tab, and the headers of the Grading and Utilities views (site audit, 12-10: on 2400 W Heiman
++ * St the KPI bar read "1 of 14 checks fail", a block 2,020 ft long against a 1,600 ft limit, while Code Compliance read
++ * "No failing check reported", the Checks tab listed one generator note and Grading read "all pass"; on 5525 Mt View
++ * Rd a plan with 44 stalls and no drive to the street read "Checks · all pass" on Utilities).
++ *
++ * The list holds the engine's own tests, failed and passed, and the app's: street access, parking a car can reach,
++ * whether a grading plan is drawn, and whether the utilities reach a building. It invents no check and no figure:
++ * every row is read from state the planner already holds. The Grading and Utilities views keep their own design
++ * checks; what their headers may say of them is decided here (sectionVerdict).
++ */
++import { NO_DRIVE_TO_STREET, NO_STREET_ACCESS, PARKING_NOT_REACHABLE } from './accessFinding';
++
++export type CheckStatus = 'fail' | 'pass' | 'none';
++export type CheckGroup = 'engine' | 'access' | 'grading' | 'utilities';
++
++export interface PlanCheck {
++  id: string;
++  group: CheckGroup;
++  /** the check by name, in plain words */
++  label: string;
++  /** 'none': listed with no verdict (a measurement, an assumption, a check that has not run). Never counted as a pass. */
++  status: CheckStatus;
++  /** what was found, with its number and unit */
++  result: string;
++  /** what it is held to; empty when the check states no limit */
++  standard: string;
++  detail?: string;
++}
++
++export interface PlanChecks {
++  /** every check, the failing ones first */
++  checks: PlanCheck[];
++  failed: PlanCheck[];
++  /** checks with a verdict, pass or fail: what "N of M checks fail" counts */
++  graded: number;
++  /** the failure that leaves the other checks without meaning: no street access, or parking no car can reach */
++  noAccess: PlanCheck | null;
++}
++
++/** An engine test as the plan answer carries it: the subdivision engine's `pass`, the townhome engine's `ok`, and
++ *  whatever figures the test brings (value, limit, threshold, acres…). */
++export interface EngineTest { id: string; pass?: boolean | null; ok?: boolean | null }
++
++export interface PlanChecksInput {
++  /** the engine's self-graded tests and its own list of the ones that fail (the engine's list is the list) */
++  engine?: { tests: ReadonlyArray<EngineTest>; fails: ReadonlyArray<string> } | null;
++  /** the apartment engines' violations: an error is a failed check. A warning is not a check with a verdict: the
++   *  Checks tab and Code Compliance list it as a warning, as before. */
++  violations?: ReadonlyArray<{ code?: string; message?: string; severity?: string }>;
++  /** the street access finding (api/accessFinding); null before the frontage or the engine's access reading is in */
++  access?: { state: string; headline: string; why: string; frontageLabel?: string | null } | null;
++  /** how far short of the street the drive stops, in feet, when the plan marks the break */
++  gapFt?: number | null;
++  /** the surface parking bays traced to the street (api/mfAccess); null on a plan with none to trace */
++  parking?: { evaluated?: boolean; bays: number; served: number; stallsServed: number | null; stallsStriped: number | null } | null;
++  /** the graded surface of this plan revision: `terrain` false while the parcel has no terrain data (not loaded yet,
++   *  or unavailable), `measured` null while the grading is still being measured */
++  site?: { terrain: boolean; measured: { cutCy: number; fillCy: number;
++    /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
++    served: number | null; buildings: number } | null } | null;
++}
++
++const n = (v: number) => (Number.isInteger(v) ? v : Math.round(v * 100) / 100).toLocaleString();
++const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
++const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
++
++/** The engines' tests by name, with the unit their value and limit are in. `min`: the limit is a floor. */
++const ENGINE_TESTS: Record<string, { label: string; unit?: string; min?: boolean }> = {
++  'block.length': { label: 'Block length', unit: 'ft' },
++  'street.dead_end_max': { label: 'Dead-end street length', unit: 'ft' },
++  'street.grade_max': { label: 'Street grade on existing ground', unit: '%' },
++  'street.row_on_site': { label: 'Right-of-way on the parcel' },
++  'lot.min_area': { label: 'Smallest lot', unit: 'sq ft', min: true },
++  'density.max_homes': { label: 'Homes against the density cap', unit: 'homes' },
++  'storm.low_point': { label: 'Stormwater pond at the low point' },
++  'open.unassigned': { label: 'Open land with no use' },
++  'access.landlocked': { label: 'Street access as the engine reads it' },
++  'access.second_connection': { label: 'Street connections', min: true },
++  'access.exterior_driveways': { label: 'Driveways onto the existing street' },
++  'access.private_drive_length': { label: 'Shared private drive length', unit: 'ft' },
++  'access.private_drive_max_lots': { label: 'Lots on a shared private drive', unit: 'lots' },
++  'access.lane_on_held_land': { label: 'Lane on held land' },
++  'cost.street_ft_per_lot': { label: 'New street per lot', unit: 'ft' },
++  'yield.vs_arithmetic': { label: 'Lot yield against a 62% estimate' },
++  'flood.freeboard': { label: 'Pads above the base flood elevation' },
++  'flood.cut_fill_balance': { label: 'Flood fill balanced by cut' },
++  'alley.run_max': { label: 'Alley run', unit: 'ft' },
++  'hazard.crossing_too_long': { label: 'Crossing of held land', unit: 'ft' },
++};
++
++/** `street.row_on_site` reads "Street · row on site" when the table has no name for it. */
++const nameOf = (id: string) => {
++  const words = id.replace(/\./g, ' · ').replace(/_/g, ' ');
++  return words.charAt(0).toUpperCase() + words.slice(1);
++};
++
++function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
++  const t = test as EngineTest & Record<string, unknown>;
++  const meta = ENGINE_TESTS[t.id];
++  const unit = meta?.unit;
++  const withUnit = (v: number) => (unit === '%' ? `${n(v)}%` : unit ? `${n(v)} ${unit}` : n(v));
++  const value = num(t.value);
++  const result = value != null ? withUnit(value)
++    : typeof t.value === 'string' && t.value ? t.value
++    : num(t.area_sf) != null ? `${n(num(t.area_sf)!)} sq ft`
++    : num(t.acres) != null ? `${n(num(t.acres)!)} ac`
++    : num(t.value_sf_outside) != null ? `${n(num(t.value_sf_outside)!)} sq ft outside`
++    : num(t.lots) != null && num(t.arithmetic_at_62pct) != null ? `${plural(num(t.lots)!, 'lot')}; the estimate would say ${n(num(t.arithmetic_at_62pct)!)}`
++    : num(t.fill_cy) != null ? `${n(num(t.fill_cy)!)} CY of fill`
++    : num(t.pad_target_ft) != null ? `pads at ${n(num(t.pad_target_ft)!)} ft`
++    // the engine sends the row with no value where the plan has none of the thing (a shared drive on a street plan)
++    : 'value' in t && t.value === null ? 'none on this plan'
++    : '';
++  const limit = num(t.limit) ?? num(t.threshold);
++  // the townhome engine says which way its threshold runs; the subdivision engine's limits are ceilings but for a few
++  const floor = t.op === '>=' || (t.op == null && meta?.min === true);
++  const standard = limit != null ? (limit >= 1e8 ? 'no limit here' : `${floor ? 'minimum' : 'limit'} ${withUnit(limit)}`)
++    : num(t.needed) != null ? `needs ${n(num(t.needed)!)}`
++    : num(t.needed_sf) != null ? `needs ${n(num(t.needed_sf)!)} sq ft`
++    : num(t.limit_sf) != null ? `limit ${n(num(t.limit_sf)!)} sq ft`
++    : '';
++  const verdict = typeof t.pass === 'boolean' ? t.pass : typeof t.ok === 'boolean' ? t.ok : null;
++  // a pass the engine reached by assuming access (2400 W Heiman St: "access assumed through adjoining vacant land") is
++  // an assumption, not a pass; a row that reads false and is not in the engine's fails is a figure, not a failed check
++  const status: CheckStatus = failed ? 'fail' : verdict === true && t.access_assumed !== true ? 'pass' : 'none';
++  const over = status === 'pass' && value != null && limit != null && limit < 1e8 && !floor && value > limit;
++  const overFt = num(t.ft_over_limit);
++  const detail = over ? `over the limit${overFt != null && overFt > 0 ? ` for ${n(overFt)} ft` : ''}, within the engine's allowance`
++    : status === 'none' && verdict === false ? 'a figure over its limit: a flag, not a failed check'
++    : typeof t.rule === 'string' ? t.rule : undefined;
++  return { id: t.id, group: 'engine', label: meta?.label ?? nameOf(t.id), status, result, standard, ...(detail ? { detail } : {}) };
++}
++
++function accessCheck(access: NonNullable<PlanChecksInput['access']>, gapFt: number | null | undefined): PlanCheck {
++  const base = { id: 'access.street', group: 'access' as const, label: 'Street access' };
++  if (access.headline === NO_STREET_ACCESS) return { ...base, status: 'fail', result: 'none on record', standard: 'a street, right-of-way or mapped lane on the boundary', detail: access.why };
++  if (access.headline === NO_DRIVE_TO_STREET) {
++    return { ...base, status: 'fail', result: gapFt != null ? `the drive stops ${gapFt < 10 ? gapFt.toFixed(1) : Math.round(gapFt)} ft short of the street` : 'the drive does not reach the street',
++      standard: 'a drawn drive to the street', detail: access.why };
++  }
++  // a drive meets the street edge and bays are stranded behind it: the failure is the parking check's, and the access
++  // is not called a pass on the strength of a stub
++  if (access.headline === PARKING_NOT_REACHABLE) return { ...base, status: 'none', result: 'a drive meets the street; parking bays are not joined to it', standard: '', detail: access.why };
++  if (access.state === 'verified') return { ...base, status: 'pass', result: access.frontageLabel ? access.frontageLabel.replace(/^Street frontage · /, '').concat(' of street frontage') : 'a street on the boundary', standard: '', detail: access.why };
++  // a private lane, or a street edge that is an estimate: to verify, neither a pass nor a failure
++  const open = access.headline.replace(/^Street access /, '');
++  return { ...base, status: 'none', result: open.charAt(0).toLowerCase() + open.slice(1), standard: '', detail: access.why };
++}
++
++function parkingCheck(p: NonNullable<PlanChecksInput['parking']>): PlanCheck | null {
++  if (p.bays <= 0) return null;
++  const base = { id: 'parking.reachable', group: 'access' as const, label: 'Parking a car can reach', standard: 'every stall on a drive to the street' };
++  if (p.evaluated === false) return { ...base, status: 'none', result: `${plural(p.bays, 'parking bay')} drawn; no street edge to trace them to` };
++  const counted = p.stallsServed != null && p.stallsStriped != null;
++  const result = counted ? `${n(p.stallsServed!)} of ${plural(p.stallsStriped!, 'stall')} reached from the street` : `${n(p.served)} of ${plural(p.bays, 'parking bay')} reached from the street`;
++  return { ...base, status: p.served >= p.bays ? 'pass' : 'fail', result };
++}
++
++function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
++  const grading = { id: 'grading.plan', group: 'grading' as const, label: 'Grading plan', standard: 'concept grading on the terrain model, not a civil plan' };
++  const utilities = { id: 'utilities.served', group: 'utilities' as const, label: 'Utilities reach the buildings', standard: 'a water and sewer service to each building' };
++  if (!site.terrain) return [
++    { ...grading, status: 'none', result: 'not drawn: no terrain data on hand for this parcel' },
++    { ...utilities, status: 'none', result: 'not laid out: no terrain data on hand for this parcel' },
++  ];
++  const m = site.measured;
++  if (!m) return [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
++  return [
++    m.cutCy > 0 || m.fillCy > 0
++      ? { ...grading, status: 'pass', result: `drawn: ${n(Math.round(m.cutCy))} CY of cut, ${n(Math.round(m.fillCy))} CY of fill` }
++      : { ...grading, status: 'none', result: 'nothing is graded on this plan' },
++    m.served == null ? { ...utilities, status: 'none', result: 'not laid out: the plan has no graded surface' }
++      : m.buildings <= 0 ? { ...utilities, status: 'none', result: 'no building on the plan' }
++      // a takeoff that reaches no building is not a pass (site audit, 12-10: a townhome plan read 0 homes and "all pass")
++      : m.served <= 0 ? { ...utilities, status: 'fail', result: `0 of ${plural(m.buildings, 'building')} served` }
++      : { ...utilities, status: 'pass', result: `${plural(m.served, 'building')} served` },
++  ];
++}
++
++export function planChecks(input: PlanChecksInput): PlanChecks {
++  const rows: PlanCheck[] = [];
++  if (input.engine) {
++    const fails = new Set(input.engine.fails);
++    for (const t of input.engine.tests) rows.push(engineCheck(t, fails.has(t.id)));
++    // a fail the engine lists without a test row is still a failing check
++    for (const id of input.engine.fails) if (!input.engine.tests.some(t => t.id === id)) rows.push(engineCheck({ id }, true));
++  }
++  (input.violations ?? []).filter(v => v.severity === 'error').forEach((v, i) => rows.push({
++    // the engines' codes are words run together (farExceeded, geometry-overlap): said as words
++    id: v.code ?? `violation-${i}`, group: 'engine', label: v.code ? nameOf(v.code.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/-/g, ' ').toLowerCase()) : 'Plan check',
++    status: 'fail', result: v.message ?? '', standard: '',
++  }));
++  const street = input.access ? accessCheck(input.access, input.gapFt) : null;
++  const parking = input.parking ? parkingCheck(input.parking) : null;
++  if (street) rows.push(street);
++  if (parking) rows.push(parking);
++  if (input.site) rows.push(...siteChecks(input.site));
++
++  const noAccess = street?.status === 'fail' ? street
++    : parking?.status === 'fail' && input.parking!.served === 0 ? parking
++    : null;
++  const failed = rows.filter(c => c.status === 'fail').sort((a, b) => Number(b === noAccess) - Number(a === noAccess));
++  return {
++    checks: [...failed, ...rows.filter(c => c.status !== 'fail')],
++    failed,
++    graded: rows.filter(c => c.status !== 'none').length,
++    noAccess,
++  };
++}
++
++/** A check in one line, by name with its numbers: "Block length: 2,020 ft (limit 1,600 ft)". */
++export function checkLine(c: PlanCheck): string {
++  const body = [c.result, c.status === 'fail' && c.standard ? `(${c.standard})` : ''].filter(Boolean).join(' ');
++  return body ? `${c.label}: ${body}` : c.label;
++}
++
++/** The failing checks in a sentence, the first `show` by name with their numbers. */
++export function failingLine(list: PlanChecks, show = 2): string {
++  const more = list.failed.length - show;
++  return list.failed.slice(0, show).map(checkLine).join('; ') + (more > 0 ? `; and ${more} more` : '');
++}
++
++/** The count the KPI bar and the Checks tab lead with: "2 of 16 checks fail", "All 16 checks pass". */
++export function checksCount(list: PlanChecks): string {
++  if (list.failed.length) return list.graded === 1 ? 'The 1 check fails' : `${list.failed.length} of ${list.graded} checks fail`;
++  return list.graded === 1 ? 'The 1 check passes' : list.graded ? `All ${list.graded} checks pass` : 'No check has a verdict yet';
++}
++
++/**
++ * What the header over a view's own design checks may say (the Grading view's, the Utilities view's). "All pass" is
++ * said only of the checks that belong to the view, and only when the plan has street access: a design check on a site
++ * no street reaches is not a pass. `plan`: the plan's failing checks, to list under the header so none is hidden.
++ */
++export function sectionVerdict(own: ReadonlyArray<{ pass: boolean; notEvaluated?: boolean }>, group: 'grading' | 'utilities', list: PlanChecks | null | undefined): { text: string; plan: PlanCheck[] } {
++  const graded = own.filter(c => !c.notEvaluated);
++  const review = graded.filter(c => !c.pass).length;
++  const noAccess = list?.noAccess ?? null;
++  // the plan's check of the same subject (no building served by the utilities) stands against the header too
++  const subject = list?.failed.find(c => c.group === group) ?? null;
++  const parts = [
++    review ? `${review} to review` : null,
++    subject ? subject.result : null,
++    noAccess ? (noAccess.id === 'access.street' ? `no street access: ${noAccess.result}` : `no parking a car can reach: ${noAccess.result}`) : null,
++  ].filter(Boolean);
++  const text = parts.length ? parts.join(' · ')
++    : graded.length === 1 ? `the 1 ${group} check passes`
++    : graded.length ? `all ${graded.length} ${group} checks pass`
++    : 'not evaluated';
++  return { text, plan: list?.failed ?? [] };
++}
+diff --git a/src/features/site-plan/planChecks.test.tsx b/src/features/site-plan/planChecks.test.tsx
+new file mode 100644
+index 0000000..7b83fef
+--- /dev/null
++++ b/src/features/site-plan/planChecks.test.tsx
+@@ -0,0 +1,229 @@
++/**
++ * One list of checks, read by every surface (site audit, 12-10). On 2400 W Heiman St the KPI bar read "1 of 14 checks
++ * fail" (a block 2,020 ft long against a 1,600 ft limit) while Code Compliance read "No failing check reported", the
++ * Checks tab listed one generator note and Grading read "all pass"; on 5525 Mt View Rd a plan with 44 stalls and no
++ * drive to the street read "Checks · all pass" on Utilities. These tests hold each surface to the one list.
++ */
++import { describe, expect, it } from 'vitest';
++import { render, screen } from '@testing-library/react';
++import { checkLine, checksCount, planChecks, sectionVerdict, type PlanChecks } from './api/planChecks';
++import { accessFinding, NO_DRIVE_TO_STREET } from './api/accessFinding';
++import { complianceFindings } from './api/complianceSummary';
++import KpiStrip from './ui/KpiStrip';
++import FlagsPanel from './ui/FlagsPanel';
++import GradingPanel from './ui/GradingPanel';
++import UtilitiesPanel from './ui/UtilitiesPanel';
++import { CompliancePage } from './ui/ProjectPages';
++import type { GradingReport } from './render3d/gradingReport';
++import type { UtilitiesPlan } from './render3d/utilitiesPlan';
++import type { SiteMetrics } from '../../engine/types';
++
++// the engine's own tests on the 43-lot plan of 2400 W Heiman St (fid 550510), as its answer carries them
++const heimanTests = [
++  { id: 'block.length', pass: false, limit: 1600, value: 2020 },
++  { id: 'lot.min_area', pass: true, limit: 6000, value: 6015, lots_under: 0 },
++  { id: 'storm.low_point', pass: true, area_sf: 7963, needed_sf: 7475 },
++  { id: 'street.grade_max', pass: true, limit: 10, value: 13.4, ft_over_limit: 100 },
++  { id: 'access.landlocked', pass: true, value: 'no mapped street edge; access assumed through adjoining vacant land', access_assumed: true },
++  { id: 'street.dead_end_max', pass: true, limit: 750, value: 0 },
++  { id: 'yield.vs_arithmetic', pass: null, lots: 43, ratio: 0.7, arithmetic_at_62pct: 61 },
++  { id: 'access.second_connection', pass: true, value: 3, needed: 2 },
++];
++const heimanEngine = { tests: heimanTests, fails: ['block.length'] };
++// the engine reads no street on the parcel's boundary (fn_parcel_access: type none)
++const noStreet = accessFinding({ frontage: null, engineAccess: { type: 'none', message: 'no boundary on a mapped street, no unparcelled right-of-way beside it and no mapped lane reaching it' }, flags: [], drives: null });
++const onStreet = accessFinding({ frontage: null, engineAccess: { type: 'public_street', message: null }, flags: [], drives: null });
++const graded = { terrain: true, measured: { cutCy: 10724, fillCy: 12059, served: 43, buildings: 43 } };
++
++/** 2400 W Heiman St as the engine answers it: the block fails, and no street is on record. */
++const heiman = planChecks({ engine: heimanEngine, access: noStreet, site: graded });
++/** The same plan on a parcel a street reaches: the block failure alone. */
++const blockOnly = planChecks({ engine: heimanEngine, access: onStreet, site: graded });
++/** 5525 Mt View Rd: 44 stalls drawn, no drive to the street. */
++const mtView = planChecks({
++  access: { state: 'needs_verification', headline: NO_DRIVE_TO_STREET, why: 'No drive on this plan reaches the street edge, so the parking has no drawn way out.' },
++  gapFt: 14, parking: { evaluated: true, bays: 4, served: 0, stallsServed: 0, stallsStriped: 44 }, site: { terrain: true, measured: { cutCy: 4222, fillCy: 8403, served: 1, buildings: 1 } },
++});
++
++const gradingReport: GradingReport = {
++  map: { x0: 0, y0: 0, cellM: 2, nx: 2, ny: 2, depthM: new Float32Array([-1, 0.5, 0, 2]), existingFt: new Float32Array([500, 501, 502, 503]), finishedFt: new Float32Array([499, 501.5, 502, 505]) },
++  streetArrows: [], earthwork: { cutCy: 10724, fillCy: 12059, netCy: 1335, streetCutCy: 2275, streetFillCy: 420, disturbedAcres: 9.1, cellFt: 7 },
++  pads: [], drives: [], walks: [], walls: [], wallGroups: [], tieIn: { maxSlopePct: 30, steepShare: 0 }, streets: [],
++  checks: [{ id: 'street.grade', label: 'Street grade', value: '6.8% steepest', limit: '10% max', pass: true }, { id: 'drive.grade', label: 'Driveway grade', value: '12% steepest of 34 modeled segments', limit: '12% max', pass: true }],
++  reconciliation: [], costs: { earthwork: null, walls: null }, outlines: [],
++};
++const utilitiesPlan = {
++  sewer: { mains: [], manholes: [], laterals: [] }, water: { mains: [], hydrants: [], services: [] }, electric: { conduit: [], services: [], lights: [] },
++  storm: { trunks: [], inlets: [], crossings: [], outfall: null },
++  quantities: { sewerMainLf: 27, sewerLateralLf: 0, manholes: 0, waterMainLf: 54, waterServiceLf: 0, hydrants: 0, conduitLf: 0, electricServiceLf: 0, stormPipeLf: 0, inlets: 0, lights: 0 },
++  checks: [{ id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: '1 of 1', limit: 'drain below the floor', pass: true }], sags: [],
++} as unknown as UtilitiesPlan;
++
++const sub = { totalBuiltSF: 0, openSpacePct: 19, totalUnits: 43, violations: [], zoningCompliant: true } as unknown as SiteMetrics;
++const apartments = { totalBuiltSF: 45279, totalUnits: 32, stallsProvided: 44, stallsRequired: 44, violations: [], zoningCompliant: true, openSpacePct: 0 } as unknown as SiteMetrics;
++const complianceBase = { contextState: 'standards-direct' as const, violations: [], actionableFlags: 0, rejected: 0, openItems: [], parking: null, routeUnresolved: false, hasTopo: true, planDrawn: true };
++const allPass = /\ball\b[^.]*\bpass|checks? pass(es|ed)?\b/i;
++
++describe('the plan\'s one list of checks', () => {
++  it('lists the failing check by name with its numbers in feet, and the app\'s own checks beside the engine\'s', () => {
++    const block = heiman.failed.find(c => c.id === 'block.length')!;
++    expect(checkLine(block)).toBe('Block length: 2,020 ft (limit 1,600 ft)');
++    expect(heiman.failed.map(c => c.id)).toEqual(['access.street', 'block.length']);
++    expect(heiman.noAccess?.id).toBe('access.street');
++    expect(heiman.checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'pass', result: 'drawn: 10,724 CY of cut, 12,059 CY of fill' });
++    expect(heiman.checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'pass', result: '43 buildings served' });
++  });
++
++  it('counts a verdict only where there is one: a measurement and an assumed access are not passes', () => {
++    expect(heiman.checks.find(c => c.id === 'yield.vs_arithmetic')!.status).toBe('none');
++    expect(heiman.checks.find(c => c.id === 'access.landlocked')!.status).toBe('none');
++    // 6 engine tests with a verdict, street access, the grading plan and the utilities
++    expect(heiman.graded).toBe(9);
++    expect(checksCount(heiman)).toBe('2 of 9 checks fail');
++    expect(checksCount(planChecks({ engine: { tests: heimanTests.filter(t => t.id !== 'block.length'), fails: [] }, access: onStreet, site: graded }))).toBe('All 8 checks pass');
++  });
++
++  it('a pass over its limit says so, in feet', () => {
++    expect(heiman.checks.find(c => c.id === 'street.grade_max')).toMatchObject({ status: 'pass', result: '13.4%', standard: 'limit 10%', detail: 'over the limit for 100 ft, within the engine\'s allowance' });
++  });
++
++  it('a takeoff that reaches no building is a failing check, not a pass', () => {
++    const none = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 900, fillCy: 400, served: 0, buildings: 32 } } });
++    expect(none.failed.map(checkLine)).toEqual(['Utilities reach the buildings: 0 of 32 buildings served (a water and sewer service to each building)']);
++    expect(sectionVerdict(utilitiesPlan.checks, 'utilities', none).text).toBe('0 of 32 buildings served');
++  });
++
++  it('says what is not known yet instead of passing it: no terrain data, a grading still being measured', () => {
++    const noTerrain = planChecks({ access: onStreet, site: { terrain: false, measured: null } });
++    expect(noTerrain.checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'not drawn: no terrain data on hand for this parcel' });
++    expect(planChecks({ access: onStreet, site: { terrain: true, measured: null } }).checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'none', result: 'being laid out' });
++    // street access is the one verdict: the two unknowns are not counted as passes
++    expect(checksCount(noTerrain)).toBe('The 1 check passes');
++  });
++});
++
++describe('the Heiman block-length failure shows on every surface', () => {
++  const shows = (text: string | null | undefined) => { expect(text ?? '').toContain('Block length'); return text ?? ''; };
++
++  it('the KPI bar counts the list and names the failing checks', () => {
++    render(<KpiStrip metrics={sub} investment={null} checks={heiman} subdivision={{ lots: 43, densityDuAc: 3.91, fails: ['block.length'], status: 'done', tests: heimanTests.map(t => t.id), measuredOnly: 1 }} />);
++    const chip = screen.getByTestId('kpi-subdivision-verdict');
++    expect(shows(chip.textContent)).toBe('2 of 9 checks fail: Street access, Block length');
++    expect(chip.getAttribute('title')).toContain('Block length: 2,020 ft (limit 1,600 ft)');
++  });
++
++  it('Code Compliance names it instead of "No failing check reported", and reads the grading the Grading view draws', () => {
++    const findings = complianceFindings({ ...complianceBase, checks: heiman });
++    const row = findings.find(f => f.key === 'checks')!;
++    expect(row.status).toBe('unresolved');
++    expect(shows(row.finding)).toContain('2,020 ft (limit 1,600 ft)');
++    const terrain = findings.find(f => f.key === 'terrain')!;
++    expect(terrain.finding).toContain('Concept grading plan drawn: 10,724 CY of cut, 12,059 CY of fill');
++    expect(terrain.status).toBe('review');
++    render(<CompliancePage findings={findings} evidence={{}} planSvg={null} planState={{ state: 'none' }} decisionRows={[]} rules={null} contextLabel="R6" uses={[]}
++      checks={<FlagsPanel checks={heiman} violations={[]} lineageFlags={['precedent_set_from_district']} />} onShowOnPlan={() => {}} onOpenProfile={() => {}} />);
++    // the findings row and the "Checks and engine notes" card share the test id: both show it
++    const [findingRow, checksCard] = screen.getAllByTestId('compliance-checks');
++    expect(shows(findingRow!.textContent)).toContain('Unresolved');
++    expect(shows(checksCard!.textContent)).toContain('Block length · 2,020 ft · limit 1,600 ft');
++    expect(screen.getByTestId('compliance-findings').textContent).not.toMatch(/No failing check/);
++    expect(screen.getByTestId('compliance-findings').textContent).not.toMatch(/Not drawn/);
++  });
++
++  it('the Checks tab lists it first, above the generator notes', () => {
++    render(<FlagsPanel checks={heiman} violations={[]} lineageFlags={['precedent_set_from_district']} />);
++    expect(screen.getByTestId('plan-checks-count').textContent).toBe('2 of 9 checks fail');
++    const failing = screen.getAllByTestId('plan-check').filter(r => r.getAttribute('data-status') === 'fail');
++    expect(failing.map(r => r.getAttribute('data-check'))).toEqual(['access.street', 'block.length']);
++    expect(failing[1]!.textContent).toBe('Block length · 2,020 ft · limit 1,600 ft');
++    // the passing checks and the generator note are still there, behind the failing ones
++    expect(screen.getByTestId('plan-checks-pass').querySelector('summary')?.textContent).toBe('7 pass');
++    expect(screen.getByTestId('flag-notes')).toBeTruthy();
++  });
++
++  it('the Grading header says "all pass" of its own checks only, and lists the plan\'s failing check under it', () => {
++    render(<GradingPanel state={{ status: 'done', report: gradingReport }} planChecks={blockOnly} />);
++    const section = screen.getByTestId('grading-checks-section');
++    expect(section.querySelector('h4')?.textContent).toBe('Design checks · all 2 grading checks pass');
++    expect(shows(screen.getByTestId('grading-plan-fails').textContent)).toContain('2,020 ft (limit 1,600 ft)');
++  });
++
++  it('the Utilities header does the same', () => {
++    render(<UtilitiesPanel state={{ status: 'done', report: gradingReport, plan: utilitiesPlan, rates: null }} planChecks={blockOnly} />);
++    expect(screen.getByTestId('utilities-checks-section').querySelector('h4')?.textContent).toBe('Checks · the 1 utilities check passes');
++    shows(screen.getByTestId('utilities-plan-fails').textContent);
++  });
++});
++
++describe('a plan with no street access never reads "all pass"', () => {
++  const plans: Array<[string, PlanChecks]> = [['2400 W Heiman St (no street on record)', heiman], ['5525 Mt View Rd (the drive stops short of the street)', mtView]];
++
++  it('Mt View: the drive and the stalls it does not reach are failing checks, in feet', () => {
++    expect(mtView.failed.map(checkLine)).toEqual([
++      'Street access: the drive stops 14 ft short of the street (a drawn drive to the street)',
++      'Parking a car can reach: 0 of 44 stalls reached from the street (every stall on a drive to the street)',
++    ]);
++  });
++
++  it('stalls stranded behind a drive that meets the street fail the parking check, and nothing reads as a pass', () => {
++    const stranded = planChecks({
++      access: accessFinding({ frontage: null, engineAccess: { type: 'public_street', message: null }, flags: [], drives: { curb: true, bays: 4, served: 0, drives: 2, stallsServed: 0, stallsStriped: 44, evaluated: true } }),
++      parking: { evaluated: true, bays: 4, served: 0, stallsServed: 0, stallsStriped: 44 },
++    });
++    expect(stranded.failed.map(c => c.id)).toEqual(['parking.reachable']);
++    expect(stranded.checks.find(c => c.id === 'access.street')!.status).toBe('none');
++    expect(stranded.noAccess?.id).toBe('parking.reachable');
++    expect(sectionVerdict(utilitiesPlan.checks, 'utilities', stranded).text).toBe('no parking a car can reach: 0 of 44 stalls reached from the street');
++  });
++
++  it.each(plans)('%s: the KPI bar', (_name, list) => {
++    // a rental plan whose own arithmetic passes: the badge read "Plan checks pass · open: the drive does not reach the street"
++    const { container } = render(<KpiStrip metrics={apartments} investment={null} checks={list} openItems={['the drive does not reach the street']} />);
++    expect(screen.getByTestId('kpi-verdict').textContent).toMatch(/checks fail: Street access/);
++    expect(container.textContent).not.toMatch(allPass);
++  });
++
++  it.each(plans)('%s: the subdivision badge', (_name, list) => {
++    const { rerender } = render(<KpiStrip metrics={sub} investment={null} checks={list} subdivision={{ lots: 43, densityDuAc: 3.91, fails: [], status: 'done', tests: ['lot.min_area'] }} />);
++    expect(screen.getByTestId('kpi-subdivision-verdict').textContent).toMatch(/checks fail: Street access/);
++    expect(screen.getByTestId('kpi-subdivision-verdict').textContent).not.toMatch(allPass);
++    // a legacy generator's plan ran no code tests: the app's street access check still shows on its badge
++    rerender(<KpiStrip metrics={sub} investment={null} checks={list} subdivision={{ lots: 6, densityDuAc: 2, fails: [], status: 'done', legacy: true }} />);
++    expect(screen.getByTestId('kpi-subdivision-verdict').textContent).toMatch(/^Legacy generator · provisional · .*checks fail: Street access/);
++  });
++
++  it.each(plans)('%s: Code Compliance', (_name, list) => {
++    const row = complianceFindings({ ...complianceBase, checks: list }).find(f => f.key === 'checks')!;
++    expect(row.status).toBe('unresolved');
++    expect(row.finding).toContain('Street access');
++    expect(row.finding).not.toMatch(allPass);
++  });
++
++  it.each(plans)('%s: the Checks tab', (_name, list) => {
++    const { container } = render(<FlagsPanel checks={list} violations={[]} lineageFlags={[]} />);
++    expect(screen.getAllByTestId('plan-check')[0]!.getAttribute('data-check')).toBe('access.street');
++    expect(container.textContent).not.toMatch(allPass);
++    expect(container.textContent).not.toMatch(/Nothing to check/);
++  });
++
++  it.each(plans)('%s: the Grading and Utilities headers', (_name, list) => {
++    render(<><GradingPanel state={{ status: 'done', report: gradingReport }} planChecks={list} />
++      <UtilitiesPanel state={{ status: 'done', report: gradingReport, plan: utilitiesPlan, rates: null }} planChecks={list} /></>);
++    for (const id of ['grading-checks-section', 'utilities-checks-section']) {
++      const header = screen.getByTestId(id).querySelector('h4')?.textContent ?? '';
++      expect(header).toContain('no street access');
++      expect(header).not.toMatch(allPass);
++    }
++    expect(screen.getByTestId('utilities-plan-fails').textContent).toContain('Street access');
++  });
++
++  it('with a street on the boundary and nothing failing, the surfaces may say so', () => {
++    const clean = planChecks({ engine: { tests: heimanTests.filter(t => t.id !== 'block.length'), fails: [] }, access: onStreet, site: graded });
++    render(<><KpiStrip metrics={sub} investment={null} checks={clean} subdivision={{ lots: 43, densityDuAc: 3.91, fails: [], status: 'done', tests: ['lot.min_area'] }} />
++      <GradingPanel state={{ status: 'done', report: gradingReport }} planChecks={clean} /></>);
++    expect(screen.getByTestId('kpi-subdivision-verdict').textContent).toBe('All 8 checks pass');
++    expect(screen.getByTestId('grading-checks-section').querySelector('h4')?.textContent).toBe('Design checks · all 2 grading checks pass');
++    expect(screen.queryByTestId('grading-plan-fails')).toBeNull();
++    expect(complianceFindings({ ...complianceBase, checks: clean }).find(f => f.key === 'checks')).toMatchObject({ status: 'met', finding: 'All 8 checks pass' });
++  });
++});
+diff --git a/src/features/site-plan/projectShell.test.tsx b/src/features/site-plan/projectShell.test.tsx
+index cfcfca1..0cd47b2 100644
+--- a/src/features/site-plan/projectShell.test.tsx
++++ b/src/features/site-plan/projectShell.test.tsx
+@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+ import { initialProjectTab, nextProjectTab, parseProjectTab, serializeProjectTab } from './projectTabs';
+ import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sameSheet, writeBaseline, type ImpactBaseline } from './api/financialImpact';
+ import { complianceFindings } from './api/complianceSummary';
++import { planChecks } from './api/planChecks';
+ import type { FinancialsResult } from './api/planFinancials';
+ import FinancialImpact from './ui/FinancialImpact';
+ import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, type LandState, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
+@@ -84,7 +85,7 @@ const parking = (p: Partial<ParkingCounts>): ParkingCounts => ({
+ });
+ 
+ describe('code compliance summary', () => {
+-  const base = { contextState: 'applied' as const, violations: [], actionableFlags: 0, rejected: 0, openItems: [], parking: null, routeUnresolved: false, hasTopo: false, planDrawn: true };
++  const base = { contextState: 'applied' as const, checks: planChecks({}), violations: [], actionableFlags: 0, rejected: 0, openItems: [], parking: null, routeUnresolved: false, hasTopo: false, planDrawn: true };
+   it('never shows an unchecked item as met', () => {
+     const f = complianceFindings({ ...base, contextState: 'unavailable' });
+     expect(f.find(x => x.key === 'context')!.status).toBe('not-verified');
+@@ -100,8 +101,10 @@ describe('code compliance summary', () => {
+     expect(untraced.find(x => x.key === 'parking')!.status).toBe('review');
+   });
+   it('holds failing checks, a broken drive and an exceeded bound against the plan', () => {
+-    const f = complianceFindings({ ...base, violations: [{ severity: 'error' }, { severity: 'warning' }], routeUnresolved: true, openItems: ['12,000 GSF over the 200,000 GSF ordinance cap'] });
+-    expect(f.find(x => x.key === 'checks')).toMatchObject({ status: 'unresolved', finding: '1 failing check, 1 warning' });
++    const violations = [{ code: 'farExceeded', message: 'FAR 2.4 over the 2.0 cap', severity: 'error' }, { code: 'SETBACK', message: 'close to the side setback', severity: 'warning' }];
++    const f = complianceFindings({ ...base, checks: planChecks({ violations }), violations, routeUnresolved: true, openItems: ['12,000 GSF over the 200,000 GSF ordinance cap'] });
++    // the failing check by name, as the KPI bar and the Checks tab list it
++    expect(f.find(x => x.key === 'checks')).toMatchObject({ status: 'unresolved', finding: '1 failing check: Far exceeded: FAR 2.4 over the 2.0 cap, 1 warning' });
+     expect(f.find(x => x.key === 'parking')!.status).toBe('unresolved');
+     expect(f.find(x => x.key === 'capacity')!.status).toBe('review');
+   });
+diff --git a/src/features/site-plan/render3d/meharryDec08Frontage.test.ts b/src/features/site-plan/render3d/meharryDec08Frontage.test.ts
+index 0b8a7b8..b817e38 100644
+--- a/src/features/site-plan/render3d/meharryDec08Frontage.test.ts
++++ b/src/features/site-plan/render3d/meharryDec08Frontage.test.ts
+@@ -9,6 +9,7 @@ import { buildMassingData } from '../ui/massingData';
+ import { gradeMassingSite } from './terrain';
+ import { gradingReport } from './gradingReport';
+ import { complianceFindings } from '../api/complianceSummary';
++import { planChecks } from '../api/planChecks';
+ import { buildSiteModel } from './siteScene';
+ import { FRONTAGE_EDGE_M, FRONTAGE_WALK_NEAR_M, FRONTAGE_WALK_FAR_M } from './frontageGrade';
+ import { Ray, Vector3 } from 'three';
+@@ -59,7 +60,7 @@ it('runs the shared frontage and parking rules on the 35 home Meharry capture wi
+     }
+   } finally { model.dispose(); }
+   const parking = complianceFindings({
+-    contextState:'idle',violations:[],actionableFlags:0,rejected:0,openItems:[],
++    contextState:'idle',checks:planChecks({}),violations:[],actionableFlags:0,rejected:0,openItems:[],
+     parking:{drawn:56,reachable:56,fitted:50,eligibleSurface:1,required:49} as Parameters<typeof complianceFindings>[0]['parking'],
+     routeUnresolved:false,hasTopo:true,planDrawn:true,
+   }).find(c=>c.key==='parking');
+diff --git a/src/features/site-plan/ui/FlagsPanel.tsx b/src/features/site-plan/ui/FlagsPanel.tsx
+index 2a2fe64..29850f0 100644
+--- a/src/features/site-plan/ui/FlagsPanel.tsx
++++ b/src/features/site-plan/ui/FlagsPanel.tsx
+@@ -1,6 +1,7 @@
+ import React from 'react';
+ import type { FeasibilityViolation } from '../../../engine/types';
+ import { describeContextFlag } from '../api/plannerContext';
++import { checksCount, type PlanCheck, type PlanChecks } from '../api/planChecks';
+ 
+ const SEVERITY_STYLE: Record<string, string> = {
+   error: 'bg-red-50 border-red-200 text-red-800',
+@@ -52,7 +53,21 @@ const REGIME_LABELS: Record<string, string> = {
+   basis: 'Comparison basis',
+ };
+ 
++/** One check of the plan's list: its name, what was found and what it is held to. */
++const CheckRow: React.FC<{ c: PlanCheck }> = ({ c }) => (
++  <div data-testid="plan-check" data-check={c.id} data-status={c.status}
++    className={c.status === 'fail' ? 'border border-red-200 bg-red-50 rounded px-2.5 py-1.5 text-xs text-red-800' : 'text-xs text-slate-700'}>
++    <span className="font-semibold">{c.label}</span>
++    {c.result ? <span> · {c.result}</span> : null}
++    {c.standard ? <span className={c.status === 'fail' ? 'text-red-700' : 'text-slate-500'}> · {c.standard}</span> : null}
++    {c.detail ? <div className={c.status === 'fail' ? 'mt-0.5 text-red-700' : 'text-slate-500'}>{c.detail}</div> : null}
++  </div>
++);
++
+ const FlagsPanel: React.FC<{
++  /** The plan's one list of checks (api/planChecks): its count leads the tab and its failing checks follow, by name
++   *  with their numbers; the passing ones and the ones with no verdict wait behind a count. */
++  checks?: PlanChecks | null;
+   violations: FeasibilityViolation[];
+   /** Clamp/derivation flags reported by the generator for THIS plan */
+   lineageFlags: string[];
+@@ -61,11 +76,17 @@ const FlagsPanel: React.FC<{
+   proof?: Record<string, unknown> | null;
+   /** Dispatcher's regime-comparison receipts (both complete solves). */
+   regimeComparison?: Record<string, unknown> | null;
+-}> = ({ violations, lineageFlags, rejected, proof, regimeComparison }) => {
++}> = ({ checks = null, violations, lineageFlags, rejected, proof, regimeComparison }) => {
+   const attention = lineageFlags.filter(isActionableFlag);
+   const notes = lineageFlags.filter(f => !isActionableFlag(f));
++  const listed = checks?.checks ?? [];
++  // a failing violation keeps its own red row just below the count, with its code: it is not listed a second time
++  const violationCodes = new Set(violations.map(v => v.code));
++  const failing = (checks?.failed ?? []).filter(c => !(c.group === 'engine' && violationCodes.has(c.id)));
++  const passing = listed.filter(c => c.status === 'pass');
++  const unsettled = listed.filter(c => c.status === 'none');
+   const empty =
+-    violations.length === 0 && lineageFlags.length === 0 && !rejected && !proof && !regimeComparison;
++    listed.length === 0 && violations.length === 0 && lineageFlags.length === 0 && !rejected && !proof && !regimeComparison;
+   if (empty) {
+     return (
+       <div className="p-4 text-sm text-gray-500">
+@@ -75,6 +96,11 @@ const FlagsPanel: React.FC<{
+   }
+   return (
+     <div className="p-3 space-y-2">
++      {checks && listed.length > 0 && (
++        // the failing check was missing from this tab while the KPI bar counted it (site audit, 12-10: 2400 W Heiman
++        // St listed "1 generator note" under "1 of 14 checks fail"): the list the KPI bar counts is listed here
++        <div data-testid="plan-checks-count" className={`text-xs font-semibold ${checks.failed.length ? 'text-red-700' : 'text-slate-700'}`}>{checksCount(checks)}</div>
++      )}
+       {violations.map((v, i) => (
+         <div
+           key={`v-${i}`}
+@@ -84,6 +110,23 @@ const FlagsPanel: React.FC<{
+           {v.message}
+         </div>
+       ))}
++      {checks && listed.length > 0 && (
++        <div data-testid="plan-checks" className="space-y-1.5">
++          {failing.map(c => <CheckRow key={c.id} c={c} />)}
++          {passing.length > 0 && (
++            <details data-testid="plan-checks-pass" className="border border-slate-200 rounded px-2.5 py-1.5 text-xs text-slate-700">
++              <summary className="cursor-pointer select-none font-medium text-slate-600">{passing.length} pass</summary>
++              <div className="mt-1.5 space-y-1">{passing.map(c => <CheckRow key={c.id} c={c} />)}</div>
++            </details>
++          )}
++          {unsettled.length > 0 && (
++            <details data-testid="plan-checks-none" className="border border-slate-200 rounded px-2.5 py-1.5 text-xs text-slate-700">
++              <summary className="cursor-pointer select-none font-medium text-slate-600">{unsettled.length} with no verdict (a measurement, an assumption or not run yet)</summary>
++              <div className="mt-1.5 space-y-1">{unsettled.map(c => <CheckRow key={c.id} c={c} />)}</div>
++            </details>
++          )}
++        </div>
++      )}
+       {attention.map(flag => (
+         <div key={`f-${flag}`} data-testid="flag-attention" className="border border-amber-200 bg-amber-50 rounded px-2.5 py-1.5 text-xs text-amber-900">
+           <span className="font-mono font-semibold uppercase tracking-wide mr-2 text-amber-700">{flag}</span>
+diff --git a/src/features/site-plan/ui/GradingPanel.tsx b/src/features/site-plan/ui/GradingPanel.tsx
+index 72bf6f6..9418146 100644
+--- a/src/features/site-plan/ui/GradingPanel.tsx
++++ b/src/features/site-plan/ui/GradingPanel.tsx
+@@ -7,11 +7,23 @@ import { extent } from '../render3d/extent';
+ import { useEffect, useRef, useState, type ReactNode } from 'react';
+ import type { GradingReport } from '../render3d/gradingReport';
+ import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
++import { checkLine, sectionVerdict, type PlanChecks } from '../api/planChecks';
+ 
+ export { contourSegments };
+ 
+ export type GradingState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string } | { status: 'done'; report: GradingReport };
+ 
++/** The plan's failing checks, under a view's own checks header: a header that reads "all pass" of its own checks does
++ *  not hide a failure of the plan (site audit, 12-10: "Design checks · all pass" beside "1 of 14 checks fail"). */
++export function PlanFailingChecks({ checks, testid }: { checks: ReturnType<typeof sectionVerdict>['plan']; testid: string }) {
++  if (!checks.length) return null;
++  return (
++    <p className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={testid}>
++      <span className="font-semibold">Failing on this plan: </span>{checks.map(checkLine).join('; ')}.
++    </p>
++  );
++}
++
+ const FT = 0.3048;
+ // cut in reds, fill in blues, by depth in feet
+ const BANDS: Array<{ upTo: number; cut: string; fill: string; label: string }> = [
+@@ -238,14 +250,18 @@ export interface GradingSheet {
+   pricingBasis?: string | null;
+ }
+ 
+-export function GradingPanel({ state, wide = false, sheet }: { state: GradingState; wide?: boolean; sheet?: GradingSheet }) {
++export function GradingPanel({ state, wide = false, sheet, planChecks = null }: { state: GradingState; wide?: boolean; sheet?: GradingSheet;
++  /** the plan's one list of checks (api/planChecks): what the header over these design checks may say */
++  planChecks?: PlanChecks | null }) {
+   const [drive, setDrive] = useState<string | null>(null);
+   const [mode, setMode] = useState<'plan' | 'cutfill'>('plan');
+   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="grading-error">The grading could not be measured: {state.reason}</p>;
+   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
+   const r = state.report;
+   const ew = r.earthwork;
+-  const failed = r.checks.filter(c => !c.pass && !c.notEvaluated);
++  // "all pass" is said of the grading checks alone, and not on a plan no street reaches (the header read "Design
++  // checks · all pass" beside "1 of 14 checks fail" on 2400 W Heiman St: site audit, 12-10)
++  const verdict = sectionVerdict(r.checks, 'grading', planChecks);
+   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
+   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
+   // one row per lot: its pad and its driveway
+@@ -333,7 +349,8 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
+                 : <>The cut and fill balance on the site.</>}</p>
+             <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Site cut and fill use a {ew.cellFt}-ft grid. The modeled frontage tie is not a surveyed right-of-way or permission to grade outside the parcel.</p>
+           </Section>
+-          <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
++          <Section title={`Design checks · ${verdict.text}`} testid="grading-checks-section">
++            <PlanFailingChecks checks={verdict.plan} testid="grading-plan-fails" />
+             <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
+               {r.checks.map(c => (
+                 <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.notEvaluated ? undefined : c.pass ? 'true' : 'false'}>
+diff --git a/src/features/site-plan/ui/KpiStrip.tsx b/src/features/site-plan/ui/KpiStrip.tsx
+index 8a782e7..6508ba0 100644
+--- a/src/features/site-plan/ui/KpiStrip.tsx
++++ b/src/features/site-plan/ui/KpiStrip.tsx
+@@ -4,6 +4,7 @@ import type { SiteMetrics } from '../../../engine/types';
+ import type { InvestmentAnalysis } from '../../../types/parcel';
+ import type { MfMoney } from '../api/generateMfPlan';
+ import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingSupplyParts } from './parkingCounts';
++import { checkLine, checksCount, type PlanChecks } from '../api/planChecks';
+ 
+ /** Financial UI parked by directive — computation dormant, not deleted. */
+ const SHOW_YIELD_CHIP = false;
+@@ -96,7 +97,23 @@ const KpiStrip: React.FC<{
+   openItems?: string[];
+   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
+   onOpenChecks?: () => void;
+-}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit }) => {
++  /**
++   * The plan's one list of checks (api/planChecks): the engine's tests and the app's own (street access, parking a
++   * car can reach, grading, utilities). With it the badge counts and names the failing checks of that list, the same
++   * ones Code Compliance and the Checks tab show, and a plan with no street access cannot read as passing (site audit,
++   * 12-10: "1 of 14 checks fail" here beside "No failing check reported" on Code Compliance).
++   */
++  checks?: PlanChecks | null;
++}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit, checks = null }) => {
++  // the failing checks by name ("2 of 16 checks fail: Street access, Block length"); their numbers are in the title
++  const failing = checks && checks.failed.length > 0 ? checks.failed : null;
++  const failText = failing ? `${checksCount(checks!)}: ${failing.slice(0, 2).map(c => c.label).join(', ')}${failing.length > 2 ? ` +${failing.length - 2}` : ''}` : null;
++  const failTitle = failing ? `Fails: ${failing.map(checkLine).join('; ')}` : undefined;
++  const door = onOpenChecks ? {
++    role: 'button', tabIndex: 0,
++    onClick: onOpenChecks,
++    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenChecks(); } },
++  } : {};
+   if (!metrics) {
+     const state = empty?.state ?? 'generating';
+     const text = state === 'context'
+@@ -116,19 +133,21 @@ const KpiStrip: React.FC<{
+   }
+ 
+   if (subdivision) {
+-    const n = subdivision.fails.length;
+-    const checks = subdivision.tests ?? [];
++    const testIds = subdivision.tests ?? [];
++    // the list's count when the list is given: the engine's fails and the app's own failing checks
++    const n = checks ? checks.failed.length : subdivision.fails.length;
+     // a measurement with no verdict is not a passing check (0 Delk Ave: 16 listed, 15 graded)
+-    const graded = Math.max(0, checks.length - Math.max(0, subdivision.measuredOnly ?? 0));
++    const graded = checks ? checks.graded : Math.max(0, testIds.length - Math.max(0, subdivision.measuredOnly ?? 0));
+     const offParcel = subdivision.offParcelLots ?? 0;
+     const unplanned = subdivision.unplannedAcres != null && subdivision.unplannedAcres >= 1 ? Math.round(subdivision.unplannedAcres * 10) / 10 : null;
+     const chip =
+-      subdivision.legacy ? { tone: 'bg-amber-50 text-amber-700', text: 'Legacy generator · provisional', ok: false }
++      // a legacy plan ran no code tests; the app's own checks still stand against it (no street access)
++      subdivision.legacy ? { tone: 'bg-amber-50 text-amber-700', text: `Legacy generator · provisional${failText ? ` · ${failText}` : ''}`, ok: false }
+       : subdivision.status === 'error' ? { tone: 'bg-red-50 text-red-700', text: 'Generator error · no plan', ok: false }
+       : subdivision.status === 'skipped' ? { tone: 'bg-amber-50 text-amber-700', text: 'Skipped by the generator', ok: false }
+       : subdivision.lots === 0 ? { tone: 'bg-slate-100 text-slate-700', text: 'No new lots by right', ok: false }
+       : offParcel > 0 ? { tone: 'bg-red-50 text-red-700', text: `Cannot be built as drawn · ${offParcel} lot${offParcel === 1 ? '' : 's'} off the parcel`, ok: false }
+-      : n > 0 ? { tone: 'bg-red-50 text-red-700', text: graded > 0 ? `${n} of ${graded} check${graded === 1 ? '' : 's'} fail` : `${n} test${n === 1 ? '' : 's'} fail`, ok: false }
++      : n > 0 ? { tone: 'bg-red-50 text-red-700', text: failText ?? (graded > 0 ? `${n} of ${graded} check${graded === 1 ? '' : 's'} fail` : `${n} test${n === 1 ? '' : 's'} fail`), ok: false }
+       // "All tests pass" named no scope (4727 Post Rd): the count and the list travel with it
+       // every check passes and most of the land is not planned: say both (0 Brittany Park Dr, 13 lots on 29 ac)
+       : unplanned != null ? { tone: 'bg-amber-50 text-amber-700', text: `${graded > 0 ? `All ${graded} checks pass` : 'All tests pass'} · ${unplanned} ac not planned`, ok: false }
+@@ -136,13 +155,15 @@ const KpiStrip: React.FC<{
+     // the amber "passes, and part of the land is not planned" chip carries a warning, not a cross
+     const passesUnplanned = unplanned != null && !chip.ok && chip.text.endsWith('not planned');
+     const title = offParcel > 0
+-      ? `${offParcel} of ${subdivision.lots} lots lie partly on land inside the outline that is not this parcel (other owners' lots). The generator planned on the outer boundary.${n > 0 ? ` Also fails: ${subdivision.fails.join(', ')}.` : ''}`
++      ? `${offParcel} of ${subdivision.lots} lots lie partly on land inside the outline that is not this parcel (other owners' lots). The generator planned on the outer boundary.${n > 0 ? ` Also fails: ${failing ? failing.map(checkLine).join('; ') : subdivision.fails.join(', ')}.` : ''}`
+       : n > 0
+-      ? `Fails: ${subdivision.fails.join(', ')}`
++      ? failTitle ?? `Fails: ${subdivision.fails.join(', ')}`
+       : subdivision.legacy
+         ? 'Drawn by the legacy generator while the by-right generator was unreachable: no code tests ran on this plan.'
+-        : checks.length > 0
+-          ? `Checks covered: ${checks.join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
++        : checks && checks.graded > 0
++          ? `Checks covered: ${checks.checks.filter(c => c.status === 'pass').map(c => c.label).join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
++        : testIds.length > 0
++          ? `Checks covered: ${testIds.join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
+           : undefined;
+     return (
+       <div data-testid="kpi-subdivision" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+@@ -153,7 +174,8 @@ const KpiStrip: React.FC<{
+         <div
+           data-testid="kpi-subdivision-verdict"
+           title={title}
+-          className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full ${chip.tone}`}
++          {...door}
++          className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full ${chip.tone}${onOpenChecks ? ' cursor-pointer focus-ring' : ''}`}
+         >
+           {chip.ok ? <CheckCircle className="w-3.5 h-3.5" /> : passesUnplanned ? <AlertTriangle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+           {chip.text}
+@@ -293,14 +315,21 @@ const KpiStrip: React.FC<{
+           chip says so instead of letting the green chip imply optimality. */}
+       <div
+         data-testid="kpi-status"
+-        {...(onOpenChecks ? {
+-          role: 'button', tabIndex: 0, title: 'Open the checks behind this status',
+-          onClick: onOpenChecks,
+-          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenChecks(); } },
+-          className: 'cursor-pointer rounded-full focus-ring min-w-0',
+-        } : {})}
++        {...(onOpenChecks ? { ...door, title: 'Open the checks behind this status', className: 'cursor-pointer rounded-full focus-ring min-w-0' } : {})}
+       >
+-      {parkingUnverified && !metrics.conditional ? (
++      {failText ? (
++        // A failing check leads the badge, whatever else is open: "Plan checks pass · open: the drive does not reach
++        // the street" read as a pass on a plan no car can enter (site audit, 12-10: 5525 Mt View Rd).
++        <div
++          data-testid="kpi-verdict"
++          data-failing={failing!.length}
++          title={failTitle}
++          className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full bg-red-50 text-red-700 whitespace-nowrap min-w-0 max-w-[26rem]"
++        >
++          <XCircle className="w-3.5 h-3.5" />
++          <span className="truncate">{failText}</span>
++        </div>
++      ) : parkingUnverified && !metrics.conditional ? (
+         // Two parking counts the evidence cannot choose between: neither a pass
+         // nor a shortfall (0 Whites Creek Pike: 292 drawn, 85 reported, 92
+         // required read "Code compliant" in production, 2026-11-09).
+diff --git a/src/features/site-plan/ui/UtilitiesPanel.tsx b/src/features/site-plan/ui/UtilitiesPanel.tsx
+index c3051fe..0b90caf 100644
+--- a/src/features/site-plan/ui/UtilitiesPanel.tsx
++++ b/src/features/site-plan/ui/UtilitiesPanel.tsx
+@@ -7,7 +7,8 @@
+ import { useEffect, useRef, type ReactNode } from 'react';
+ import type { GradingReport } from '../render3d/gradingReport';
+ import { utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type UtilitiesPlan } from '../render3d/utilitiesPlan';
+-import { northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
++import { PlanFailingChecks, northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
++import { sectionVerdict, type PlanChecks } from '../api/planChecks';
+ 
+ export type UtilitiesState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string }
+   | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null;
+@@ -107,14 +108,18 @@ const Section = ({ title, children, testid }: { title: string; children: ReactNo
+ const th = 'py-1.5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500';
+ const td = 'py-1.5 pr-3 tabular-nums';
+ 
+-export function UtilitiesPanel({ state, wide = false, sheet }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet }) {
++export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet;
++  /** the plan's one list of checks (api/planChecks): what the header over these checks may say */
++  planChecks?: PlanChecks | null }) {
+   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="utilities-error">The utilities could not be laid out: {state.reason}</p>;
+   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="utilities-loading">Laying out the utilities…</p>;
+   const { report: r, plan, rates, sitework, priced, allInHardCost } = state;
+   const q = plan.quantities;
+   const costs = utilityCosts(q, rates);
+   const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
+-  const failed = plan.checks.filter(c => !c.pass);
++  // "all pass" is said of the utilities checks alone, and never on a plan no street reaches (5525 Mt View Rd read
++  // "Checks · all pass" with 44 stalls and no drive to the street: site audit, 12-10)
++  const verdict = sectionVerdict(plan.checks, 'utilities', planChecks);
+   const tiles: Array<[string, string, string | undefined]> = [
+     ['Sewer main', `${num(q.sewerMainLf)} LF`, `${q.manholes} manholes`],
+     ['Water main', `${num(q.waterMainLf)} LF`, `${q.hydrants} hydrants`],
+@@ -164,7 +169,8 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
+           <div className="p-3"><UtilitiesMap report={r} plan={plan} width={wide ? 860 : 520} /></div>
+         </section>
+         <div className="space-y-4">
+-          <Section title={`Checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
++          <Section title={`Checks · ${verdict.text}`} testid="utilities-checks-section">
++            <PlanFailingChecks checks={verdict.plan} testid="utilities-plan-fails" />
+             <table className="w-full text-xs" data-testid="utilities-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
+               {plan.checks.map(c => (
+                 <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
+-- 
+2.43.0
+
+
+From 93c9bbb463d716d8259e0586faba11a9a98c6b9f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:54:20 +0000
+Subject: [PATCH 2/2] Checks: a flag short of its minimum says so; a grading
+ that could not be measured is not 'being measured'
+
+Review repairs on the one list of checks.
+- A townhome figure the engine keeps out of its fails (homes per acre under its minimum) read 'a figure over its
+  limit'. It now says which way it runs.
+- When the takeoff of the plan ends without a result, the grading and utilities checks read 'could not be measured'
+  and 'could not be laid out' instead of 'being measured' for good. Neither is counted as a pass.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/SiteWorkspace.tsx   |  4 ++--
+ src/features/site-plan/api/planChecks.ts   | 12 ++++++++----
+ src/features/site-plan/planChecks.test.tsx |  9 +++++++++
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index 516a5df..2ec1070 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -5584,9 +5584,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+       access,
+       gapFt: routeBreak?.gapFt ?? null,
+       parking: mfPlanOnSheet ? mfAccess : null,
+-      site: { terrain: !!topo, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
++      site: { terrain: !!topo, ended: takeoffMeasured === takeoffBasis, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
+     } : {}),
+-  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision]);
++  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis]);
+   // the project tabs' readings, from the planner's own state (2026-12-01)
+   // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
+   // of the user beside them (warnings, engine notes to act on, a rejected solve)
+diff --git a/src/features/site-plan/api/planChecks.ts b/src/features/site-plan/api/planChecks.ts
+index 1b8be36..20db072 100644
+--- a/src/features/site-plan/api/planChecks.ts
++++ b/src/features/site-plan/api/planChecks.ts
+@@ -56,8 +56,9 @@ export interface PlanChecksInput {
+   /** the surface parking bays traced to the street (api/mfAccess); null on a plan with none to trace */
+   parking?: { evaluated?: boolean; bays: number; served: number; stallsServed: number | null; stallsStriped: number | null } | null;
+   /** the graded surface of this plan revision: `terrain` false while the parcel has no terrain data (not loaded yet,
+-   *  or unavailable), `measured` null while the grading is still being measured */
+-  site?: { terrain: boolean; measured: { cutCy: number; fillCy: number;
++   *  or unavailable), `measured` null while the grading is still being measured, or, with `ended`, when the
++   *  measuring stopped without a result */
++  site?: { terrain: boolean; ended?: boolean; measured: { cutCy: number; fillCy: number;
+     /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
+     served: number | null; buildings: number } | null } | null;
+ }
+@@ -128,7 +129,7 @@ function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
+   const over = status === 'pass' && value != null && limit != null && limit < 1e8 && !floor && value > limit;
+   const overFt = num(t.ft_over_limit);
+   const detail = over ? `over the limit${overFt != null && overFt > 0 ? ` for ${n(overFt)} ft` : ''}, within the engine's allowance`
+-    : status === 'none' && verdict === false ? 'a figure over its limit: a flag, not a failed check'
++    : status === 'none' && verdict === false ? `a figure ${floor ? 'under its minimum' : 'over its limit'}: a flag, not a failed check`
+     : typeof t.rule === 'string' ? t.rule : undefined;
+   return { id: t.id, group: 'engine', label: meta?.label ?? nameOf(t.id), status, result, standard, ...(detail ? { detail } : {}) };
+ }
+@@ -166,7 +167,10 @@ function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
+     { ...utilities, status: 'none', result: 'not laid out: no terrain data on hand for this parcel' },
+   ];
+   const m = site.measured;
+-  if (!m) return [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
++  // a measuring that stopped without a result does not read "being measured" for good
++  if (!m) return site.ended
++    ? [{ ...grading, status: 'none', result: 'could not be measured' }, { ...utilities, status: 'none', result: 'could not be laid out' }]
++    : [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
+   return [
+     m.cutCy > 0 || m.fillCy > 0
+       ? { ...grading, status: 'pass', result: `drawn: ${n(Math.round(m.cutCy))} CY of cut, ${n(Math.round(m.fillCy))} CY of fill` }
+diff --git a/src/features/site-plan/planChecks.test.tsx b/src/features/site-plan/planChecks.test.tsx
+index 7b83fef..e29f210 100644
+--- a/src/features/site-plan/planChecks.test.tsx
++++ b/src/features/site-plan/planChecks.test.tsx
+@@ -87,6 +87,13 @@ describe('the plan\'s one list of checks', () => {
+     expect(heiman.checks.find(c => c.id === 'street.grade_max')).toMatchObject({ status: 'pass', result: '13.4%', standard: 'limit 10%', detail: 'over the limit for 100 ft, within the engine\'s allowance' });
+   });
+ 
++  it('a townhome figure short of its minimum is a flag that says which way it runs, not a failed check', () => {
++    const th = planChecks({ engine: { tests: [{ id: 'eff.homes_per_acre', ok: false, op: '>=', kind: 'context', value: 5.8, threshold: '13.4' } as never, { id: 'street.dead_end_max', ok: true, op: '<=', kind: 'required', value: 0, threshold: '750' } as never], fails: [] } });
++    expect(th.failed).toEqual([]);
++    expect(th.checks.find(c => c.id === 'eff.homes_per_acre')).toMatchObject({ status: 'none', result: '5.8', standard: 'minimum 13.4', detail: 'a figure under its minimum: a flag, not a failed check' });
++    expect(th.checks.find(c => c.id === 'street.dead_end_max')).toMatchObject({ status: 'pass', result: '0 ft', standard: 'limit 750 ft' });
++  });
++
+   it('a takeoff that reaches no building is a failing check, not a pass', () => {
+     const none = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 900, fillCy: 400, served: 0, buildings: 32 } } });
+     expect(none.failed.map(checkLine)).toEqual(['Utilities reach the buildings: 0 of 32 buildings served (a water and sewer service to each building)']);
+@@ -97,6 +104,8 @@ describe('the plan\'s one list of checks', () => {
+     const noTerrain = planChecks({ access: onStreet, site: { terrain: false, measured: null } });
+     expect(noTerrain.checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'not drawn: no terrain data on hand for this parcel' });
+     expect(planChecks({ access: onStreet, site: { terrain: true, measured: null } }).checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'none', result: 'being laid out' });
++    // a measuring that stopped without a result says so, and is no pass either
++    expect(planChecks({ access: onStreet, site: { terrain: true, ended: true, measured: null } }).checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'could not be measured' });
+     // street access is the one verdict: the two unknowns are not counted as passes
+     expect(checksCount(noTerrain)).toBe('The 1 check passes');
+   });
+-- 
+2.43.0
+

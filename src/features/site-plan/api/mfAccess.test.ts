@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import type { Element } from '../../../engine/types';
-import { accessBreak, formatGapFt, mfAccessSummary, ringDistance } from './mfAccess';
+import { accessBreak, formatGapFt, mfAccessSummary, planStreetMeets, ringDistance } from './mfAccess';
 import { createGroundFrame } from '../scene/frame';
+import { sfV1ToElements, type SfV1Response } from './sfV1Plan';
+import heiman from './__fixtures__/heiman-550510.json';
 
 const meta = { createdAt: 't', updatedAt: 't', source: 'ai-generated' as const };
 const rect = (x1: number, y1: number, x2: number, y2: number) => [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
@@ -264,5 +266,47 @@ describe('mfAccessSummary — per bay, and "not checked" kept apart from "none r
     expect(s.stallsServed).toBeNull();
     expect(s.stallsStriped).toBe(18);
     expect(s.bayChecks).toBeUndefined();
+  });
+});
+
+describe('planStreetMeets: does a street the plan draws meet the frontage the parcel map shows? (live finding 12-10, NEW-2)', () => {
+  const frontage = [[0, 0], [100, 0]]; // the south parcel line
+  const street = (ring: number[][], props: Record<string, unknown> = {}) => el('sfv1-street-1', 'circulation', ring, { kind: 'through', ...props });
+
+  it('a street that ends on the line meets it; one that stops short does not', () => {
+    expect(planStreetMeets([street(rect(40, 0, 48, 60))], frontage)).toBe(true);
+    expect(planStreetMeets([street(rect(40, 2, 48, 60))], frontage)).toBe(true);   // within 3 m (10 ft) of the line
+    expect(planStreetMeets([street(rect(40, 12, 48, 60))], frontage)).toBe(false); // 12 m short
+  });
+
+  it('a right-of-way band carried across the line meets it, with no corner near the line', () => {
+    expect(planStreetMeets([el('sfv1-row-1', 'other', rect(40, -20, 55, 60), { kind: 'row' })], frontage)).toBe(true);
+  });
+
+  it('a driveway, a walk, a shared private drive, an access easement and an apartment drive are not a street', () => {
+    const onLine = rect(40, 0, 48, 60);
+    expect(planStreetMeets([el('sfv1-drive-1', 'circulation', onLine, { kind: 'driveway' })], frontage)).toBe(false);
+    expect(planStreetMeets([el('sfv1-pad-1-home-path-1-1', 'circulation', onLine, { kind: 'walk' })], frontage)).toBe(false);
+    expect(planStreetMeets([street(onLine, { privateDrive: true })], frontage)).toBe(false);
+    expect(planStreetMeets([el('sfv1-row-1', 'other', onLine, { kind: 'easement' })], frontage)).toBe(false);
+    expect(planStreetMeets([el('mfgen-drive-1', 'circulation', onLine)], frontage)).toBe(false);
+  });
+
+  it('with no frontage line there is nothing to meet', () => {
+    expect(planStreetMeets([street(rect(40, 0, 48, 60))], null)).toBe(false);
+    expect(planStreetMeets([street(rect(40, 0, 48, 60))], [])).toBe(false);
+  });
+
+  // 2400 W Heiman St (fid 550510) as captured on 12-09: the engine reads "rail 2313 ft, other 1688 ft, residential
+  // 669 ft, vacant 461 ft" and no street. The parcel's long north-east edge (2,312 ft) is the rail line, and the
+  // 43-lot plan's one street leaves the parcel at the south-east end, on the 250 ft edge beside vacant land.
+  it('2400 W Heiman St: the plan street meets the south-east edge beside vacant land, and not the 2,312 ft rail edge', () => {
+    const { elements } = sfV1ToElements(heiman.plan as unknown as SfV1Response);
+    const ring = (heiman.parcelGeometry.coordinates[0] as number[][]).map(([lon, lat]) =>
+      [(lon! * Math.PI / 180) * 6378137, Math.log(Math.tan(Math.PI / 4 + (lat! * Math.PI / 180) / 2)) * 6378137]);
+    const railEdge = [ring[7]!, ring[8]!];
+    const vacantEdge = [ring[8]!, ring[9]!];
+    expect(planStreetMeets(elements, vacantEdge)).toBe(true);
+    expect(planStreetMeets(elements, railEdge)).toBe(false);
   });
 });

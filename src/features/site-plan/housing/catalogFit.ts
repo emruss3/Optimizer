@@ -6,7 +6,7 @@
 // failure category, never a verified SP rejection. Provisional clears when rules are missing.
 import type { Element } from '../../../engine/types';
 import { findHome, type HomeDesign } from './originalDesigns';
-import { placeHome, type FitResult } from './placement';
+import { placeHome, type FitCheck, type FitResult } from './placement';
 import { designMatchesHouseTypology } from './homeDesignsGate';
 import { withoutHomeParts } from './carry';
 import {
@@ -20,7 +20,7 @@ import {
   MATURITY_LABEL,
 } from './planStates';
 import { isAuthoredDesignExactReady } from './catalogEvidence';
-import { authoredHomeModelFingerprint } from '../scene/homeRenderIdentity';
+import { authoredHomeKey, authoredHomeModelFingerprint, placedHome } from '../scene/homeRenderIdentity';
 
 export type CatalogFitStatus = 'fits' | 'no-fit' | 'other-typology' | 'no-lot' | 'insufficient-data';
 
@@ -51,6 +51,8 @@ export interface CatalogFitOptions {
   governingRulesLoaded?: boolean;
   /** Optional code governing a known project, e.g. the controlling SP. */
   governingRuleLabel?: string;
+  /** The height limit in stories, where the district states one: the same screen the starter applies. */
+  maxStories?: number | null | undefined;
 }
 
 export const isVerifiedCatalogCandidate = (row: CatalogFitRow): boolean => {
@@ -61,6 +63,19 @@ export const isVerifiedCatalogCandidate = (row: CatalogFitRow): boolean => {
 
 export const isStudyCatalogCandidate = (row: CatalogFitRow): boolean =>
   row.status === 'fits' && Boolean(row.result?.placement);
+
+/**
+ * The designs a lot's list is built from: the catalogue's, with the home standing on the lot first, as the release that
+ * stands there (owner, 12-10: "Look at the function of the single-family home selection and UI/UX -- it feels very
+ * clunky"). 2400 W Heiman St: 20 of the 38 homes the app had placed were refused by their own lot's list, 16 of them
+ * because the list tested the catalogue's current release under the same id, a different house.
+ */
+export function designsForLot(designs: readonly HomeDesign[], house: Element | null | undefined): HomeDesign[] {
+  const own = placedHome(house?.properties)?.design;
+  if (!own || !designs.some(d => d.id === own.id)) return [...designs];
+  const key = authoredHomeKey(own);
+  return [designs.find(d => authoredHomeKey(d) === key) ?? own, ...designs.filter(d => authoredHomeKey(d) !== key)];
+}
 
 /** Every design, fitted to the lot, fits first; within a status the catalogue's own order is kept. */
 export function catalogFitRows(
@@ -108,7 +123,7 @@ export function catalogFitRows(
         i,
       };
     }
-    const result = placeHome(design, house, base, siteBoundary, maxHeightFt);
+    const result = placeHome(design, house, base, siteBoundary, maxHeightFt, opts?.maxStories);
     if (result.placement) {
       const e = result.placement.evidence;
       const lotEvidenceComplete = Boolean(e?.setbacksRecorded && e.frontageRecorded && e.heightRecorded && e.siteBoundaryChecked);
@@ -121,8 +136,9 @@ export function catalogFitRows(
         design,
         status: 'fits',
         result,
-        badge: fitState === 'provisional' ? `Geometry study · ${!governingRulesLoaded && opts?.governingRuleLabel ? opts.governingRuleLabel + ' not loaded' : 'verification incomplete'}`
-          : isAuthoredDesignExactReady(design.id) ? fitBadge(fitState) : 'Fit checked · exact plan not available',
+        // (it read "Geometry study · verification incomplete": two more words for a home that fits)
+        badge: fitState === 'provisional' ? `Fits${!governingRulesLoaded && opts?.governingRuleLabel ? ` · ${opts.governingRuleLabel} not loaded` : ''}`
+          : isAuthoredDesignExactReady(design.id) ? fitBadge(fitState) : 'Fits',
         fitState,
         failure: null,
         maturity,
@@ -130,6 +146,12 @@ export function catalogFitRows(
       };
     }
     const failure = classifyFitFailure(result.reason);
+    // the placer's own record of the check that turned the home back, with what it takes and what the lot leaves
+    if (result.check) {
+      failure.category = CHECK_CATEGORY[result.check.kind];
+      failure.required = result.check.needFt ?? null;
+      failure.actual = result.check.haveFt ?? null;
+    }
     const insufficientData = /could not be checked|no placed footprint|no mapped vehicle approach|boundary is needed|could not be attributed|not a single valid footprint/i.test(result.reason ?? '');
     const fitState = fitStateForResult({
       ran: true,
@@ -155,10 +177,25 @@ export function catalogFitRows(
   return rows.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.i - b.i).map(({ i: _i, ...row }) => row);
 }
 
-/** The first clause of a fit reason, for a list badge. */
+const CHECK_CATEGORY: Record<FitCheck['kind'], NonNullable<CatalogFitRow['failure']>['category']> = {
+  width: 'envelope', depth: 'envelope', outline: 'envelope', boundary: 'envelope', overlap: 'envelope',
+  height: 'height', stories: 'height', alley: 'alley', driveway: 'frontage', parking: 'access', walk: 'access',
+};
+
+/** How near a refused home came, nearest first: a home a few inches too wide leads, one that needs an alley the plan
+ *  does not have comes last. For the order of the homes that do not fit a lot. */
+export function refusalRank(row: CatalogFitRow): number {
+  const check = row.result?.check;
+  if (!check) return row.status === 'other-typology' ? 5000 : 4000;
+  if (check.kind === 'outline') return 0;
+  if (check.kind === 'width' || check.kind === 'depth') return 1 + Math.max(0, (check.needFt ?? 0) - (check.haveFt ?? 0));
+  return check.kind === 'alley' ? 3000 : check.kind === 'height' || check.kind === 'stories' ? 2000 : 1000;
+}
+
+/** The first clause of a fit reason, for a list badge. A decimal point does not end a clause ("50.9 ft wide"). */
 export function shortReason(reason: string | undefined): string {
   if (!reason) return 'does not fit';
-  const first = reason.split(/[;:.]/)[0]!.trim();
+  const first = reason.split(/[;:]|\.(?=\s|$)/)[0]!.trim();
   return first.length > 46 ? `${first.slice(0, 44)}…` : first;
 }
 

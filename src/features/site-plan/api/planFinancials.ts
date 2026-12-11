@@ -7,12 +7,84 @@
  */
 import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } from '../code/apartmentRecovery';
 import { supabase } from '../../../lib/supabase';
-import { withRpcDeadline, withRpcRetry } from '../../../lib/rpcRetry';
+import { withRpcDeadline } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
+import type { MfCountLimitsRaw } from './countLimits';
+import { GARAGE_LEVEL_FT } from '../scene/garageLevels';
 
 export interface HousePricingBasis extends HousePricingTakeoff {
   homeSf: number;
   allowanceHomeSf: number | null;
+}
+
+/** One house plan as the engine prices it (fn_plan_proforma `p_plan.home_mix`): its heated area and its homes. */
+export interface HomeMixRow { design: string; heated_sf: number; homes: number }
+
+/** The row for lots with no home on them yet, priced at the engine's size allowance. */
+export const ALLOWANCE_DESIGN = 'Lots without a home design';
+
+/**
+ * The homes on the plan by house plan, so each is priced from recorded sales of its own product near its own size
+ * (site audit LIVE-3: detached homes were priced from townhome sales at one blended size). Lots without a home go in
+ * as one row at the size allowance, so the homes add up to the plan. The engine reads the mix only when its switch
+ * `sale_price_by_product.on` is on, only when every value is a JSON number, and only when the homes add up; a mix
+ * that would fail that is not sent, and the plan is priced at its one blended size.
+ */
+export function homeMix(inventory: HousePricingTakeoff, allowanceHomeSf: number | null): HomeMixRow[] | null {
+  const rows: HomeMixRow[] = inventory.byDesign.map(g => ({ design: g.design, heated_sf: g.heatedSf, homes: g.homes }));
+  if (inventory.unassignedHomes > 0) rows.push({ design: ALLOWANCE_DESIGN, heated_sf: allowanceHomeSf ?? NaN, homes: inventory.unassignedHomes });
+  const whole = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
+  const size = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  const homes = rows.reduce((n, r) => n + r.homes, 0);
+  return rows.length && rows.every(r => whole(r.homes) && size(r.heated_sf)) && homes === inventory.assignedHomes + inventory.unassignedHomes ? rows : null;
+}
+
+/** One house plan's sale price as the engine returned it (`revenue.price_by_plan`, switch on). */
+export interface SalePriceByPlan {
+  design: string; homes: number; heatedSf: number; price: number; pricePsf: number | null; salesUsed: number | null;
+  /** 'size band': sales within the band of this size; 'nearest sizes': too few in the band, so the nearest in size */
+  basis: string | null; compSfMin: number | null; compSfMax: number | null;
+  /** the plan is smaller or larger than every sale in the search */
+  outsideCompSizes: boolean;
+  /** the price is above the highest recorded sale in the search */
+  aboveHighestSale: boolean;
+}
+/** The search behind those prices (`revenue.price_search`). */
+export interface SalePriceSearch {
+  product: 'sfd' | 'th' | null; n: number | null; minN: number | null; search: string | null;
+  bandPct: number | null; sizeElasticity: number | null; sfMin: number | null; sfMax: number | null; priceMax: number | null;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** The engine's price per house plan, or null when it priced the plan at one price per sq ft (its switch off, an
+ *  apartment plan, a caller price, or too few sales of the product). */
+export function salePricesByPlan(fin: FinancialsResult | null | undefined): SalePriceByPlan[] | null {
+  const raw = (fin?.revenue as { price_by_plan?: unknown } | undefined)?.price_by_plan;
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const rows: SalePriceByPlan[] = [];
+  for (const r of raw as Array<Record<string, unknown>>) {
+    const homes = num(r?.homes), heatedSf = num(r?.heated_sf), price = num(r?.price);
+    if (homes == null || heatedSf == null || price == null) return null;
+    rows.push({
+      design: typeof r.design === 'string' && r.design ? r.design : 'All homes', homes, heatedSf, price,
+      pricePsf: num(r.price_psf), salesUsed: num(r.n_used), basis: typeof r.basis === 'string' ? r.basis : null,
+      compSfMin: num(r.comp_sf_min), compSfMax: num(r.comp_sf_max),
+      outsideCompSizes: r.outside_comp_sizes === true, aboveHighestSale: r.above_highest_sale === true,
+    });
+  }
+  return rows;
+}
+
+export function salePriceSearch(fin: FinancialsResult | null | undefined): SalePriceSearch | null {
+  const s = (fin?.revenue as { price_search?: unknown } | undefined)?.price_search as Record<string, unknown> | null | undefined;
+  if (!s || typeof s !== 'object') return null;
+  const range = (k: string) => (s[k] && typeof s[k] === 'object' ? s[k] as Record<string, unknown> : {});
+  return {
+    product: s.product === 'sfd' || s.product === 'th' ? s.product : null, n: num(s.n), minN: num(s.min_n),
+    search: typeof s.search === 'string' ? s.search : null, bandPct: num(s.band_pct), sizeElasticity: num(s.size_elasticity),
+    sfMin: num(range('finished_sf').min), sfMax: num(range('finished_sf').max), priceMax: num(range('price').max),
+  };
 }
 
 export interface FinancialsUses {
@@ -56,6 +128,8 @@ export interface FinancialsResult {
     units?: number; units_engine?: number; unit_mix?: Record<string, number>; avg_net_sf?: number; binding?: string;
     by_type?: Array<{ unit_type: string; units?: number; share?: number; net_sf?: number; rent_month?: number; share_cap?: number; share_floor?: number }>;
     n_comps?: number;
+    /** what limits the financed count and what it costs (fn_mf_unit_mix `limits`; api/countLimits) */
+    limits?: MfCountLimitsRaw | null;
   };
   operations?: {
     revenue?: Array<{ line: string; amount?: number; units?: number; rent_month?: number }>;
@@ -84,6 +158,9 @@ export interface FinancialsOptions {
 export function financialsPlan(sheet: {
   kind: 'mf' | 'sf' | 'th';
   units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null;
+  /** the levels of a garage the app lays out under a podium, P1 … then B1 …, with the stalls and floor area each draws
+   *  (api/parkingRecord). Sent as the garage quantities the pro forma's garage lines read (LIVE-4), not as `stalls`. */
+  garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
   generatorVersion?: string | null; planPattern?: string | null;
   siteAcres?: number | null; homeSf?: number | null; streetFt?: number | null; unitWidthFt?: number | null;
   houseInventory?: HousePricingTakeoff | null;
@@ -116,10 +193,34 @@ export function financialsPlan(sheet: {
   // plan's landscaping and erosion-control allowances, which a subdivision's builder carries with each home for now)
   const apartmentOnly = new Set(['sod_sy', 'silt_fence_lf', 'bioretention_cy', 'pools']);
   if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v >= 0 && k !== 'footprint_sf' && k !== 'perimeter_ft' && (sheet.kind === 'mf' || !apartmentOnly.has(k))) metrics[k] = v;
+  // the hard surface the plan draws, for the stormwater capacity fee: roofs, paving and walks from the one takeoff, which
+  // counts each piece of ground once (a garage under its building is the building). Every priced plan answered "fees
+  // not priced, missing quantity: mws_sw_capacity (impervious_sf)" because this was never sent (site audit 12-10, NUM-10c)
+  if (site && [site.footprint_sf, site.pave_sf, site.sidewalk_sf].every(v => Number.isFinite(v) && v! >= 0))
+    metrics.impervious_sf = Math.round(site.footprint_sf! + site.pave_sf! + site.sidewalk_sf!);
   const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
-    put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);
+    put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories);
+    // the stalls the plan draws. A garage the app lays out goes as its levels, by the names the pro forma's garage lines
+    // read (fn_plan_proforma, release proforma_garage_levels: a line per level, SF of garage x $ / SF; the levels the
+    // podium contract rate already built shown inside it; a below-grade level's excavation and export when the site is
+    // priced from the plan). Those lines are live behind training.ai_config mf_garage_cost, which is off and has no garage
+    // rate loaded, so until LIVE-4 switches it on the garage below the first level has no cost (NUM-9 says so).
+    // Not as `stalls`: the engine's mix step (fn_mf_unit_mix) caps the homes it finances at the larger of stalls and homes
+    // x the default ratio, over the mix's market parking ratio; on 1023 21st Ave N, where the Urban Zoning Overlay
+    // requires no parking, that would price fewer homes than the plan holds. A market ratio never caps homes (CLAUDE.md).
+    const garage = sheet.garageLevels?.length ? sheet.garageLevels : null;
+    if (garage) {
+      const above = garage.filter(l => !l.label.startsWith('B')), below = garage.filter(l => l.label.startsWith('B'));
+      type Level = NonNullable<typeof sheet.garageLevels>[number];
+      const sum = (ls: ReadonlyArray<Level>, f: (l: Level) => number | null | undefined) =>
+        ls.every(l => f(l) != null && Number.isFinite(f(l)!)) ? ls.reduce((t, l) => t + f(l)!, 0) : null;
+      put('garage_levels_above', above.length); put('garage_levels_below', below.length);
+      put('garage_stalls_above', sum(above, l => l.drawn)); put('garage_stalls_below', sum(below, l => l.drawn));
+      put('garage_sf_above', sum(above, l => l.sqFt)); put('garage_sf_below', sum(below, l => l.sqFt));
+      if (below.length) put('garage_level_height_ft', GARAGE_LEVEL_FT);
+    } else put('stalls', sheet.stalls);
     // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
     if (site) put('site_units', sheet.units);
     return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
@@ -149,10 +250,13 @@ async function pricingRpc<T extends Financials | PlanLandValue>(
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
   const client = supabase;
   // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
-  const { data, error } = await withRpcRetry(async () => {
-    const response = await client.rpc(name, { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt }).abortSignal(signal);
-    return { data: response.data, error: response.error && { ...response.error, status: response.status } };
-  }, { signal, waitMs: 500 });
+  // A timeout is not tried again here (CAP-4 step 5). A second pricing call is the heaviest
+  // thing on the database, and it used to go out exactly when the database was already full.
+  // The screen says to retry pricing; that is the second try.
+  signal.throwIfAborted();
+  const response = await client.rpc(name, { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt }).abortSignal(signal);
+  const data = response.data;
+  const error = response.error && { ...response.error, status: response.status };
   if (error) return {
     available: false,
     reason: /statement timeout/i.test(error.message ?? '') || error.code === '57014'
@@ -195,7 +299,8 @@ async function priceInventory(
   const homeSf = (inventory.assignedHeatedSf + inventory.unassignedHomes * (allowanceHomeSf ?? 0)) / units;
   // Pass both to the established engine sizing inputs. The plan field is available to takeoff, and
   // fn_plan_proforma accepts the explicit option so that market comps cannot overwrite design sizing.
-  const result = await fetcher(ogcFid, { ...rpcPlan, home_sf: homeSf }, { ...opt, home_sf: homeSf });
+  const mix = homeMix(inventory, allowanceHomeSf);
+  const result = await fetcher(ogcFid, { ...rpcPlan, home_sf: homeSf, ...(mix ? { home_mix: mix } : {}) }, { ...opt, home_sf: homeSf });
   if (!result.available) return result;
   const pricedQty = result.budget?.find(b => /^Vertical construction/i.test(b.line))?.qty;
   if (result.units !== units || pricedQty == null || Math.abs(pricedQty - homeSf * units) > 1) {
@@ -253,8 +358,10 @@ export type PlanLandValue =
 export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, basis?: HousePricingBasis, signal?: AbortSignal): Promise<PlanLandValue> {
   const { house_inventory, ...rpcPlan } = plan;
   if (house_inventory && !basis) return { available: false, reason: 'Price the design before calculating residual land value.' };
+  // the same mix the pro forma was priced on, so the land solve reads the same sale prices
+  const mix = basis ? homeMix(basis, basis.allowanceHomeSf) : null;
   return withRpcDeadline(requestSignal => pricingRpc<PlanLandValue>('fn_plan_land_value_app', ogcFid,
-    basis ? { ...rpcPlan, home_sf: basis.homeSf } : rpcPlan,
+    basis ? { ...rpcPlan, home_sf: basis.homeSf, ...(mix ? { home_mix: mix } : {}) } : rpcPlan,
     basis ? { ...opt, home_sf: basis.homeSf } : opt, requestSignal),
   PRICING_TIMEOUT_MS, 'The land value service did not respond in 24 seconds. Retry pricing for this plan.', signal);
 }

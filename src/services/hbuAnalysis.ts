@@ -2,6 +2,7 @@
 import { RegridZoningData } from '../types/zoning';
 import { SelectedParcel } from '../types/parcel';
 import { supabase } from '../lib/supabase';
+import { shareCall } from '../lib/shareCall';
 
 export interface HBUAlternative {
   use: string;
@@ -183,8 +184,12 @@ export class HBUAnalyzer {
     const ogcFid = Number(parcel.ogc_fid);
     if (!supabase || !Number.isFinite(ogcFid) || ogcFid <= 0) return null;
     try {
-      const { data, error } = await supabase.rpc('fn_resolve_permitted_uses', { p_ogc_fid: ogcFid });
-      if (error || data == null) return null;
+      const data = await shareCall(`rpc:fn_resolve_permitted_uses:${JSON.stringify({ p_ogc_fid: ogcFid })}`, async () => {
+        const { data: row, error } = await supabase!.rpc('fn_resolve_permitted_uses', { p_ogc_fid: ogcFid });
+        if (error || row == null) return null;
+        return row;
+      });
+      if (data == null) return null;
       const asOfRight = (data as { feasible_uses_as_of_right?: unknown }).feasible_uses_as_of_right;
       if (!Array.isArray(asOfRight)) return null;
       const vocab: Record<string, string[]> = {

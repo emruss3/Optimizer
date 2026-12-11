@@ -6,8 +6,9 @@ import { planRevision } from '../scene/buildScene';
 import { validatePlanElements } from '../../../engine/validatePlan';
 import recovered from './fixtures/meharry-option20-recovered.json';
 
-const db=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn(),row:vi.fn()}));
+const db=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn(),row:vi.fn(),hasSession:vi.fn(async()=>true)}));
 vi.mock('../../../lib/supabase',()=>({supabase:{from:db.from,rpc:db.rpc}}));
+vi.mock('../../../lib/authSession',()=>({hasSession:db.hasSession}));
 const candidate:MfCandidate={
   id:'2b9a28c9-c163-4082-a2f7-bf67ff569e38',createdAt:'2026-12-08T17:00:49Z',seed:1,pins:[],parentId:null,
   metrics:{units:35,stalls:49,gsf:32375},contextId:recovered.context_id,contextHash:null,
@@ -57,5 +58,14 @@ it('keeps the existing selection when the account cannot read the saved row or t
   savedRow({...record,metrics:{...record.metrics,stalls:56}});
   await expect(readMfCandidateArchive(488278,candidate)).resolves.toBeNull();
   await expect(readMfCandidateArchive(488278,{...candidate,expectedDrawingRevision:'different'})).resolves.toBeNull();
+  expect(db.rpc).not.toHaveBeenCalled();
+});
+
+
+it('does not read the member-only archive without a session',async()=>{
+  savedRow(record);
+  db.hasSession.mockResolvedValueOnce(false);
+  await expect(readMfCandidateArchive(488278,candidate)).resolves.toBeNull();
+  expect(db.from).not.toHaveBeenCalled();
   expect(db.rpc).not.toHaveBeenCalled();
 });

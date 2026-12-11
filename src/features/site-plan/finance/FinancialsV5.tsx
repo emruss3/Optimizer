@@ -8,6 +8,7 @@ import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility
 import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Download, Save } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
+import { garagePricing } from '../api/parkingRecord';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
@@ -25,8 +26,9 @@ export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Develo
 export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
-import type { LandTerms } from './supportedLand';
+import { returnsLandBasis, type LandTerms } from './supportedLand';
 import { BudgetDetail } from './BudgetDetail';
+import { sitePricedSeparately } from './costLedger';
 import { exportRentalWorkbook } from './exportWorkbook';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
@@ -59,6 +61,10 @@ export const FinancialsV5: React.FC<{
   gsf?: number | null;
   stories?: number | null;
   stalls?: number | null;
+  /** The plan's home count and why the plates draw fewer. Appended to the Excel units note; the unit count is not lowered. */
+  plateNote?: string | null;
+  /** the garage levels the plan draws (stalls and floor area each): the tab says which the pro forma does not price (NUM-9) */
+  garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
   planLine?: string | null;
   feasibility?: PlanFeasibility;
   planKey?: string | null;
@@ -77,7 +83,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, plateNote = null, garageLevels = null, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -98,7 +104,8 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres]);
+  const garageNote = garagePricing(garageLevels, fin?.budget)?.note ?? null;
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
   const values = useMemo(() => ctl.selected?.cases[current] ?? (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides, ctl.selected]);
@@ -209,6 +216,8 @@ export const FinancialsV5: React.FC<{
         <span className="ml-auto text-gray-600">{overrideCount ? `${overrideCount} input${overrideCount === 1 ? '' : 's'} edited in ${current}` : 'All inputs from their sources'}</span>
         {onReprice && <button type="button" onClick={onReprice} className="text-blue-700 hover:underline">Re-read the plan</button>}
       </div>
+
+      {garageNote && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13.5px] text-amber-900" role="note" data-testid="fin5-garage-unpriced">{garageNote}</p>}
 
       <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200">
         {SUBTABS.map(t => (
@@ -361,13 +370,15 @@ const CellField: React.FC<{ value: number; source: number; edited: boolean; labe
   );
 };
 
+/** This row shows on every sub-tab and the land block only on Summary, so its returns name their land basis too (site audit 12-10, NUM-2) */
+const landNote = (r: ModelResult) => { const basis = returnsLandBasis(r.budget.land); return basis ? ` · ${basis}` : ''; };
 const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
   <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fin5-kpis">
     {([
       ['Total development cost', mm(r.budget.total), `${usd(r.budget.total / Math.max(1, r.program.totalUnits))} / unit`],
       ['Stabilized NOI', mm(r.stabilized.noi), 'Annual · untrended'],
-      ['Yield on cost', pc(r.returns.yieldOnCost, 2), 'Stabilized NOI / total cost'],
-      ['Levered IRR', Number.isFinite(r.returns.irr) ? pc(r.returns.irr) : 'No modeled IRR', Number.isFinite(r.returns.irr) ? `${hold}-year hold after construction · before promote` : 'No rate bracketed by the modeled cash flows'],
+      ['Yield on cost', pc(r.returns.yieldOnCost, 2), `Stabilized NOI / total cost${landNote(r)}`],
+      ['Levered IRR', Number.isFinite(r.returns.irr) ? pc(r.returns.irr) : 'No modeled IRR', Number.isFinite(r.returns.irr) ? `${hold}-year hold after construction · before promote${landNote(r)}` : 'No rate bracketed by the modeled cash flows'],
       ['Peak equity', mm(r.returns.peakEquity), `${mult(r.returns.multiple)} equity multiple`],
     ] as const).map(([k, v, s]) => (
       <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>
@@ -544,7 +555,7 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">{basis.costLedger.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>
       </Card>}
       <Card title="Budget detail" subtitle="The building and soft-cost templates are editable allocations. A separate site takeoff is shown below." testid="fin5-budget-detail-card">
-        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} onEdit={onBudgetEdit} />
+        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">

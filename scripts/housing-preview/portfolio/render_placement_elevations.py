@@ -6,11 +6,12 @@ PORTFOLIO_ELEVATION_SAMPLES to use more Cycles samples.
 """
 import hashlib
 import json
+import math
 import os
 import pathlib
 import sys
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 root, *slugs = sys.argv[sys.argv.index('--') + 1:]
 root = pathlib.Path(root)
@@ -24,8 +25,25 @@ faces = {'front': (0, -1), 'right': (1, 0), 'back': (0, 1), 'left': (-1, 0)}
 for entry in slugs:
     stem = entry if '-v' in entry else entry + '-v1'
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(root / f'{stem}.glb'))
+    asset=root / f'{stem}.glb'
+    registration=None
+    if stem == 'gh01-v8':
+        spec=pathlib.Path(__file__).resolve().parents[3]/'src/features/site-plan/housing/warwickVerifiedPlacement.json'
+        registration=json.loads(spec.read_text())
+        asset=root.parent/'generator-reviews'/'gh01'/registration['archive']/'Warwick-generated.glb'
+        if digest(asset)!=registration['meshSha256']:
+            raise ValueError('Warwick source mesh does not match the registered model')
+    bpy.ops.import_scene.gltf(filepath=str(asset))
     scene = bpy.context.scene
+    if registration:
+        for name in registration['omittedSiteNodes']:
+            bpy.data.objects.remove(bpy.data.objects[name],do_unlink=True)
+        front,left=registration['datumFt']
+        transform=Matrix.Translation(Vector((-left*.3048,front*.3048,0))) @ Matrix.Rotation(-math.pi/2,4,'Z')
+        for ob in tuple(scene.objects):
+            if ob.parent is None:
+                ob.matrix_world=transform @ ob.matrix_world
+        bpy.context.view_layer.update()
     bounds = [o.matrix_world @ Vector(v) for o in scene.objects if o.type == 'MESH' for v in o.bound_box]
     centre = Vector(tuple((max(v[i] for v in bounds) + min(v[i] for v in bounds)) / 2 for i in range(3)))
     height = max(v.z for v in bounds) - min(v.z for v in bounds)
@@ -64,7 +82,7 @@ for entry in slugs:
         scene.render.filepath = str(output / f'{stem}-{face}.webp')
         bpy.ops.render.render(write_still=True)
     entries[stem]={
-        'meshSha256':digest(root/f'{stem}.glb'),
+        'meshSha256':digest(asset),
         'elevations':{face:digest(output/f'{stem}-{face}.webp') for face in faces},
     }
     manifest.write_text(json.dumps(entries,indent=2)+'\n')
