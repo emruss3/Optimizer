@@ -1331,71 +1331,104 @@ export function gradeDesigned(
     }
     return gutter + (top - gutter) * Math.min(1, dOut / Math.max(back, 1e-6));
   };
-  const designed = (x: number, y: number): number => {
-    const e = ground(x, y);
-    const st = street(x, y);
-    // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used)
-    const ns = Number.isFinite(st.dOut) && (st.inside || st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM) ? nearestStation(profiles, x, y) : null;
-    if (st.inside && ns) {
-      const toEdge = -st.dOut, half = toEdge + ns.d;
-      return ns.z + std.crownM * Math.max(0, Math.min(1, half > 0 ? toEdge / half : 0));
+  // What can hold or take a point, by 8 m square of the graded window: the houses, drives and paved lots within the tie-in
+  // reach of the square, and the walks within 3 m of it, each list in the order the full scans take them. The plan is
+  // read about 230,000 times for the 3D ground; each read scanned every house, drive, lot and walk (4701 Bowfield Dr). A
+  // point outside the window scans them all, as before.
+  const CELL = 8, cx0 = wx0, cy0 = wy0, cnx = Math.max(1, Math.ceil((wx1 - wx0) / CELL)), cny = Math.max(1, Math.ceil((wy1 - wy0) / CELL));
+  const gridded = allWork.length > 0 && cnx * cny <= 1_000_000;
+  const near = <T,>(items: T[], box: (t: T) => readonly [number, number, number, number] | null, pad: number): T[][] => {
+    const cells: T[][] = gridded ? Array.from({ length: cnx * cny }, () => []) : [];
+    if (!gridded) return cells;
+    for (const t of items) {
+      const bb = box(t);
+      if (!bb) continue;
+      const i0 = Math.max(0, Math.floor((bb[0] - pad - cx0) / CELL)), i1 = Math.min(cnx - 1, Math.floor((bb[1] + pad - cx0) / CELL));
+      const j0 = Math.max(0, Math.floor((bb[2] - pad - cy0) / CELL)), j1 = Math.min(cny - 1, Math.floor((bb[3] + pad - cy0) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cells[j * cnx + i]!.push(t);
     }
-    for (let i = 0; i < buildings.length; i++) {
-      const b = bboxes[i]!;
+    return cells;
+  };
+  const cellAt = (x: number, y: number): number => {
+    if (!gridded || !(x >= cx0 && y >= cy0)) return -1;
+    const i = Math.floor((x - cx0) / CELL), j = Math.floor((y - cy0) / CELL);
+    return i < cnx && j < cny ? j * cnx + i : -1;
+  };
+  const allHouses = buildings.map((_, i) => i), allRamps = ramps.filter(r => r.z);
+  const allLots = lots.flatMap(g => g.rings.map((ring, i) => ({ ring, box: g.boxes[i]!, z: g.z })));
+  const housesNear = near(allHouses, i => bboxes[i]!, reach + 0.01), rampsNear = near(allRamps, r => r.box, reach + 0.01), lotsNear = near(allLots, l => l.box, reach + 0.01);
+  const walksNear = near(finishedWalks, w => [w.bounds[0], w.bounds[1], w.bounds[2], w.bounds[3]] as const, 3.01);
+  const designed = (x: number, y: number): number => {
+    const st = street(x, y);
+    // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used); it is
+    // looked up only where it is used
+    const stationNear = Number.isFinite(st.dOut) && (st.inside || st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM);
+    let ns: { z: number; d: number } | null | undefined;
+    const station = () => (ns === undefined ? (ns = stationNear ? nearestStation(profiles, x, y) : null) : ns);
+    if (st.inside && station()) {
+      const toEdge = -st.dOut, half = toEdge + ns!.d;
+      return ns!.z + std.crownM * Math.max(0, Math.min(1, half > 0 ? toEdge / half : 0));
+    }
+    const c = cellAt(x, y);
+    const houses = c >= 0 ? housesNear[c]! : allHouses, near2 = c >= 0 ? rampsNear[c]! : allRamps, paved2 = c >= 0 ? lotsNear[c]! : allLots;
+    const walksHere = c >= 0 ? walksNear[c]! : finishedWalks;
+    for (let k = 0; k < houses.length; k++) {
+      const i = houses[k]!, b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
     // the sidewalk holds its grade through every driveway that crosses it; a public sidewalk ramps through a corner
     // where the street's level jumps from one leg to the other
-    const through = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
+    const through = finishedWalks.length ? walkGround(walksHere, x, y, NaN, false) : NaN;
     if (Number.isFinite(through)) return through;
-    if (ns && st.dOut <= std.verge.widthM) {
+    if (st.dOut <= std.verge.widthM && station()) {
       // the curb is dropped at a driveway: from the gutter the apron ramps across the planting strip up to the walk. The
       // plan carried the 6 in curb and the strip through every driveway, a 6 1/2 in step at each driveway mouth that the
       // 3D hid by lifting the drive (owner, 12-10: "If the grading plan doesn't align with somethign, we need to fix it")
-      const apron = driveApron(x, y, ns.z, st.dOut);
+      const apron = driveApron(x, y, ns!.z, st.dOut);
       if (apron != null) return apron;
-      return walkGround(finishedWalks, x, y, verge(ns, st.dOut)!, true);
+      return walkGround(walksHere, x, y, verge(ns!, st.dOut)!, true);
     }
-    for (const d of ramps) {
-      const b = d.box;
-      if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);
+    for (let k = 0; k < near2.length; k++) {
+      const d = near2[k]!, b = d.box;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z!(x, y);
     }
-    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
-      const b = g.boxes[i]!;
-      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, g.rings[i]!)) return g.z(x, y);
+    for (let k = 0; k < paved2.length; k++) {
+      const l = paved2[k]!, b = l.box;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, l.ring)) return l.z(x, y);
     }
     const apron = onApron(x, y);
     if (apron != null) return level[apron]!;
     // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
+    const e = ground(x, y);
     let lo = -Infinity, hi = Infinity, nearD = Infinity, nearLo = e, nearHi = e;
-    const holdBand = (zl: number, zh: number, d: number) => { lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } };
-    const hold = (z: number, d: number) => holdBand(z - d / run, z + d / run, d);
-
-    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
-      const b = g.boxes[i]!;
+    for (let k = 0; k < paved2.length; k++) {
+      const l = paved2[k]!, b = l.box;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const d = awayFrom(x, y, g.rings[i]!);
-      if (d <= reach) hold(g.z(x, y), d);
+      const d = awayFrom(x, y, l.ring);
+      if (d <= reach) { const z = l.z(x, y), zl = z - d / run, zh = z + d / run; lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
-    for (const r of ramps) {
-      const b = r.box;
-      if (!r.z || x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
+    for (let k = 0; k < near2.length; k++) {
+      const r = near2[k]!, b = r.box;
+      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = awayFrom(x, y, r.ring);
-      if (d <= reach) hold(r.z(x, y), d);
+      if (d <= reach) { const z = r.z!(x, y), zl = z - d / run, zh = z + d / run; lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
     // a street's cut or fill slope runs out at 3:1 until it meets the ground, up to twice the lot tie-in reach (a 23-ft
     // street fill needs 69 ft; the 60-ft reach stopped it short in a strip far steeper than 3:1)
-    if (ns && st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach) hold(ns.z + std.curbM + std.verge.slope * std.verge.widthM, st.dOut - std.verge.widthM);
-    for (let i = 0; i < buildings.length; i++) {
-      const b = bboxes[i]!;
+    if (st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach && station()) {
+      const z = ns!.z + std.curbM + std.verge.slope * std.verge.widthM, d = st.dOut - std.verge.widthM, zl = z - d / run, zh = z + d / run;
+      lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; }
+    }
+    for (let k = 0; k < houses.length; k++) {
+      const i = houses[k]!, b = bboxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
-      if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); holdBand(zl, zh, d); }
+      if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
     // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
     if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
-    return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
+    return walkGround(walksHere, x, y, Math.min(hi, Math.max(lo, e)), true);
   };
   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
   const all = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
@@ -1469,7 +1502,7 @@ export function gradeDesigned(
 export class CentimetreMemo {
   private kx: Int32Array; private ky: Int32Array; private v: Float64Array; private used: Uint8Array;
   private mask: number; size = 0;
-  constructor(private readonly limit = 3_000_000, capacity = 1 << 16) {
+  constructor(private readonly limit = 3_000_000, capacity = 1 << 18) {
     this.kx = new Int32Array(capacity); this.ky = new Int32Array(capacity); this.v = new Float64Array(capacity); this.used = new Uint8Array(capacity);
     this.mask = capacity - 1;
   }
