@@ -515,12 +515,14 @@ export const CURB_HEIGHT_M = 6 * INCH;
  * just behind the line. A court's or a drive's curb stands 6 in over the paving whatever the ground behind it does: there
  * the plan has no curb step, and the ground behind is whatever the tie-in made it (where it happened to stand 5 1/2 in to
  * 8 in over the paving the curb took that height, 5.5 to 6.4 in at 468 Ponder Pl). A designed street's curb (`street`)
- * is the plan's own step where that step is a curb's, 5 1/2 in to 8 in (6 1/2 to 6 3/4 in in the plan): the curb is that
- * step. Anything else is no curb's step, and the curb keeps 6 in.
+ * is the plan's own step wherever the plan steps up from the street there by 1 in or more: the curb is that step, as
+ * the plan draws it (6 1/2 to 6 3/4 in most often; 2.7 to 11.7 in where 4701 Bowfield Dr's walks are graded off the
+ * curb's, and held at 6 in there the curb stood 5.6 in under the walk behind it and 3.4 in over it). Where the plan does
+ * not step up (a drive's mouth, a plan with no curb there) the curb keeps 6 in.
  */
 export function curbTopOnMesh(road: number, line: number, street: boolean): number {
   const step = line - road;
-  return road + (street && step > CURB_HEIGHT_M - 0.5 * INCH && step < CURB_HEIGHT_M + 2 * INCH ? step : CURB_HEIGHT_M);
+  return road + (street && step >= INCH ? step : CURB_HEIGHT_M);
 }
 /**
  * The curb-and-gutter section, as offsets from the paving's edge (negative: into the paving) and heights, with a shade
@@ -653,6 +655,38 @@ export function curbSeat(path: ReadonlyArray<readonly number[]>, heightAt: (x: n
 }
 
 
+/** How far a curb's section may lie from the heights read at a station it leaves out, m: 1/16 in, half the 1/8 in by
+ *  which its back laps the ground behind, and the T13 curb gate's own 1/16 in. */
+export const CURB_STATION_TOL_M = INCH / 16;
+
+/**
+ * The stations of a curb's run that are built: the first, the last, and each one past which the run to the next kept
+ * station would lie more than `tol` from a station between them at any point of the section (sections are lists of
+ * [offset, height, shade] at stations equally spaced along the line). Exported for its test.
+ */
+export function keptStations(sections: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>>, tol: number): number[] {
+  const n = sections.length;
+  if (n <= 2) return [...Array(n).keys()];
+  const fits = (a: number, b: number): boolean => {
+    const A = sections[a]!, B = sections[b]!;
+    for (let i = a + 1; i < b; i++) {
+      const s = (i - a) / (b - a), S = sections[i]!;
+      for (let k = 0; k < S.length; k++) if (Math.abs(S[k]![1] - (A[k]![1] + (B[k]![1] - A[k]![1]) * s)) > tol) return false;
+    }
+    return true;
+  };
+  const kept = [0];
+  let from = 0;
+  while (from < n - 1) {
+    // (the run is grown while it fits, a station at a time, up to 64 stations: 105 ft at 20 in)
+    let to = from + 1;
+    while (to + 1 < n && to + 1 - from <= 64 && fits(from, to + 1)) to++;
+    kept.push(to);
+    from = to;
+  }
+  return kept;
+}
+
 /** The heights a curb on the single ground mesh is built to at one station: the paving at its line, its top, and the
  *  ground behind its back edge. Absolute metres. */
 export interface CurbHeights { road: number; top: number; back: number }
@@ -667,13 +701,13 @@ export interface CurbHeights { road: number; top: number; back: number }
  * 2 in below what they meet, so no hairline opens where the mesh's edge and the section's differ by a fraction of an
  * inch between stations.
  */
-export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin): THREE.BufferGeometry | null {
+export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin, station = 0.5, tolM = CURB_STATION_TOL_M): THREE.BufferGeometry | null {
   const f = curbFrame(path, join);
   if (!f) return null;
   const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
   // (where the ground behind stands above the curb's shoulder the back runs up to it and 1/8 in past, so the ground's
   // edge, straight between its own points, never stands clear of the back, straight between the curb's stations)
-  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = 0.5, END_IN_M = 0.03;
+  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = station, END_IN_M = 0.03;
   const profile = (h: (d: number) => CurbHeights): Array<[number, number, number]> => {
     const front = h(0), backAt = h(CURB_BACK_M), shoulder = backAt.top - 0.015;
     return [[0, front.road - SKIRT, 0.78], [0, front.road, 0.78], [0.025, h(0.025).top - 0.013, 0.74], [0.045, h(0.045).top, 1.0], [0.15, h(0.15).top, 1.03],
@@ -717,15 +751,23 @@ export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: num
     let left = station(0);
     // (an end another curb runs on from is no end: the two sections meet on the mitre)
     if (!closed && i === 0 && !mitre[0]) cap((d, z) => p(0, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
-    for (let j = 0; j < div; j++) {
-      const l = j / div, r = (j + 1) / div, right = station(r);
+    // Every station is read, and only those the section needs are built: a station is left out where every point of its
+    // section lies within `tolM` of the straight run between the stations kept either side (the curb's points run
+    // straight along the line between two stations, so only their heights can differ). Built at every station, the
+    // curbs of the streets laid between parcels were 37,861 triangles at 2400 W Heiman St, the plan's own 31,800.
+    const sections = [left];
+    for (let j = 1; j <= div; j++) sections.push(station(j / div));
+    const kept = keptStations(sections, tolM);
+    for (let q = 1; q < kept.length; q++) {
+      const jl = kept[q - 1]!, jr = kept[q]!, l = jl / div, r = jr / div, right = sections[jr]!;
+      left = sections[jl]!;
       for (let k = 1; k < left.length; k++) {
         const [da, zla, ta] = left[k - 1]!, [db, zlb, tb] = left[k]!, zra = right[k - 1]![1], zrb = right[k]![1];
         if (Math.abs(zlb - zla) < 1e-6 && Math.abs(zrb - zra) < 1e-6 && db - da < 1e-6) continue;
         curb.quad(p(l, db, zlb), p(r, db, zrb), p(r, da, zra), p(l, da, zla), [tb, tb, ta, ta]);
       }
-      left = right;
     }
+    left = sections[div]!;
     if (!closed && i === edges - 1 && !mitre[n - 1]) cap((d, z) => p(1, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
   }
   return curb.done();

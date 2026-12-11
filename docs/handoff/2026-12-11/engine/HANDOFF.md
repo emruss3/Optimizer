@@ -1,6 +1,6 @@
 # Live engine handoff, 2026-12-11
 
-Two changes for the live engine (Supabase project `okxrvetbzpoazrybhcqj`). Neither is applied. Both were written read-only against the live source on 2026-12-11 and independently reviewed (verdict: ready). Both are off by default behind a parameter, and with the parameter off the output is unchanged.
+Changes for the live engine (Supabase project `okxrvetbzpoazrybhcqj`). Neither is applied. Both were written read-only against the live source on 2026-12-11 and independently reviewed (verdict: ready). Both are off by default behind a parameter, and with the parameter off the output is unchanged.
 
 Apply them one at a time, by the procedure in the `optimizer-engine-work` skill: drift check, md5 check of the function, the DO block (it checks its own anchors and md5 and rolls back on any failed check), the anon PostgREST tests in `tests.sql` including the cold path, then record the release. `fn_engine_drift` does not cover `fn_plan_proforma`, `fn_planner_neighbors` or `fn_planner_street_lines`: record their md5s in `docs/handoff/2026-12-10/engine/RELEASES.md` by hand and export the sources.
 
@@ -15,3 +15,11 @@ Apply them one at a time, by the procedure in the `optimizer-engine-work` skill:
 | App side | Branch `garage-net` folds the line for display already; it becomes a no-op when the engine folds. Re-record `pricedAnswer553602.ts` after the flip | Feed the app's roads from `mapped_streets`; pave outside the parcel only within 31 ft of a mapped centre line, never within 50 ft of rail; grade harness gate T14 (diagnosis: `docs/audit/2026-12-11/street-hill.md`) |
 
 Other negative budget lines found while reading the source (not in these changes): `metrics.earthwork_cut_cy` below zero on the townhome and subdivision per-lot path, and `home_sf` below zero on "Vertical construction", both unclamped browser inputs. Vacancy and credit loss are negative by design.
+
+## C. A court and its floors set so the drive meets the street (`eng-court-floors/`), in review: not ready
+
+Owner, 2026-12-11: lower 5525 Mt View Rd's court so its drive meets the street at 12% or less, by the engine (the app-side attempt, branch `gp-mtv`, failed review: it moved Building 1's floor 9.4 ft off the engine's and added 51 walls). The engine change sets the court plane and the floors that open onto it together in `fn_mf_entry_grading_core` behind `training.ai_config` `mf_court_drive_tie` (off). On a local copy of the live functions it lowers Mt View's court 8.5 ft: drive 20.1% to 11.9%, Building 1 at 612.0 ft, Building 2 kept, 32 homes, estimated earthwork plus walls about the same. First review: not ready, because its cost estimate takes 1.8 s a call on live, so the search times out before it grades and the request would hit the 20 s limit. A second round (faster estimate, fall back to today's output on any timeout) is in progress. Do not apply until `proposal.md` says ready.
+
+## Owner ruling that affects these handoffs
+
+Multifamily plans are parked even where the code requires no parking (owner, 2026-12-11). `../p487850-max/ENGINE.md` item 3 (target the no-parking ceiling) is superseded: keep the parking, and return the garage option so the page can say what a garage would allow.

@@ -11,12 +11,17 @@ parking, ground), the 3D toolbar, and the garage display. Do **not** describe `c
 (or PR #552) as the plan of record.
 
 Live engine changes **A** and **B** in [#551](https://github.com/emruss3/Optimizer/pull/551) wait on the owner's
-yes and must be applied by **one session only**. PR [#507](https://github.com/emruss3/Optimizer/pull/507) (parking
+yes and must be applied by **one session only**. Engine change **C** (a court and its floors set so the drive meets
+the street within 12%, 5525 Mt View Rd) is in `engine/eng-court-floors/`, in review, **not ready to apply**.
+
+**Owner ruling, 2026-12-11:** multifamily plans are parked even where the code requires no parking ("For
+multifamily, the reality is that you need parking."). Where parking limits homes, say how many and what a garage
+would allow. `p487850-max/ENGINE.md` item 3 is superseded. PR [#507](https://github.com/emruss3/Optimizer/pull/507) (parking
 snapshot) and the parking-count fixes still in flight must be **confirmed together on live**.
 
 | # | Item | File | State |
 |---|---|---|---|
-| 1 | Ground mesh step 8 / streets / 1011 / Mt View / toolbar / garage display | [01-ground-mesh-step8-streets.md](./01-ground-mesh-step8-streets.md) | **Owner session — Cursor must not pick up** |
+| 1 | Ground mesh step 8 / streets / 1011 / Mt View / toolbar / garage display | [01-ground-mesh-step8-streets.md](./01-ground-mesh-step8-streets.md) | **Owner session — Cursor must not pick up.** Toolbar and garage display live (#554); 1011 counts live (#565); step 8 (ground on for street subdivisions, owner OK 12-11) shipping from the owner session with curbs on inferred streets off; mesh speed in progress (branch `gm-speed`); 1011 ground and Mt View app fix did not pass review |
 | 2 | Price what is drawn (NUM-1) | [02-price-what-is-drawn-num1.md](./02-price-what-is-drawn-num1.md) | Built on `cursor/price-drawn-homes-03da`; open PR if still needed |
 | 3 | One length, one view (Batch 21) | [03-one-length-one-view.md](./03-one-length-one-view.md) | Not started |
 | 4 | Townhome front walks and entry walks (Batches 22–23) | [04-townhome-and-entry-walks.md](./04-townhome-and-entry-walks.md) | Not started; mesh step 7 on `main` |

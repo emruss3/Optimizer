@@ -20,7 +20,7 @@ import { CURB_BACK_M, curbJoins, curbLength, curbStrip, GUTTER_M, planCurbLines 
 import { buildGroundMesh, type GroundRegion } from './groundMesh';
 import { openTopEdges } from './groundMeshEdges';
 import polygonClipping from 'polygon-clipping';
-import { buildSiteModel, type SiteModel } from './siteScene';
+import { buildSiteModel, INFERRED_STREET_CURBS, type SiteModel } from './siteScene';
 import { planUtilities, siteTakeoff } from './siteTakeoff';
 import { curbAndGutter, curbSeat } from './streetDetails';
 import { gradeMassingSite } from './terrain';
@@ -289,10 +289,12 @@ describe('the curb the takeoff prices', () => {
       try {
         expect(!!model.groundMesh).toBe(groundMesh !== false);
         // the length drawn: each curb's top is a strip 0.105 m wide, 6 in above its paving's edge; its area over that width
-        // (on the mesh the paving's edge is the mesh's own: the plan's reading there)
+        // (on the mesh the curb's top is set from the plan's own paving at its line, which the mesh holds to 1/2 in
+        // between its points)
         let top = 0;
         for (const line of data.curbs) {
-          const paving = curbSeat(line.path, model.groundMesh ? model.groundMesh.mesh.heightAt : model.grade!.pavementHeightAt!);
+          const plan = model.grade!.terrain;
+          const paving = curbSeat(line.path, model.groundMesh ? (x, y) => plan.heightAt(x, y) : model.grade!.pavementHeightAt!);
           for (const p of model.parts.filter(q => q.owner === `curb:${line.id}`)) {
             const a = p.geometry.getAttribute('position');
             for (let i = 0; i + 2 < a.count; i += 3) {
@@ -325,16 +327,18 @@ describe('curb and gutter on the single ground mesh', () => {
   const terrain = { heightAt: slope, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + slope(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
   const data = { ...buildMassingData(elements, {}), trees: [], terrain };
 
-  it('is how this court plan is drawn with no switch set; with the street\'s centre line in the plan (designed streets) it keeps the ground it had', () => {
+  it('is how this court plan is drawn with no switch set, and with the street\'s centre line in the plan (designed streets) too; groundMesh: false keeps the ground it had', () => {
     const court = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
     const street = { ...data, streetLines: [{ id: 'street-1:cl0', path: [[-10, -17], [190, -17]] }] };
     const designed = buildSiteModel(street, { keepParts: true, light: true, noContext: true });
+    const off = buildSiteModel(street, { keepParts: true, light: true, noContext: true, groundMesh: false });
     try {
       expect(court.grade!.gradedBy).toBe('site');
       expect(court.groundMesh).toBeTruthy();
       expect(designed.grade!.gradedBy).toBe('designed');
-      expect(designed.groundMesh).toBeNull();
-    } finally { court.dispose(); designed.dispose(); }
+      expect(designed.groundMesh).toBeTruthy();
+      expect(off.groundMesh).toBeNull();
+    } finally { court.dispose(); designed.dispose(); off.dispose(); }
   });
 
   for (const look of ['Review', 'Rendering'] as const) {
@@ -398,10 +402,17 @@ describe('a curb on a street laid between parcels, on the single ground mesh', (
   const terrain = { heightAt: hill, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + hill(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
   const data = { ...data0, trees: [], terrain };
 
-  it('stands its gutter clear of the mesh: no curb top lies within 1/4 in of the ground under it, where it would flicker', () => {
+  it.skipIf(!INFERRED_STREET_CURBS)('is a line of the mesh: its gutter the mesh\'s own ground, and no top of the curb within 1/4 in of the ground under it, where it would flicker', () => {
     const model = buildSiteModel(data, { keepParts: true, light: true });
     try {
       const mesh = model.groundMesh!.mesh;
+      // (ground mesh step 8: the gutter is a finish of the street, at the mesh's heights, and the curb's top and back
+      // are cut out of the ground; laid over the ground, its gutter sank to the lawn between its points and flickered)
+      const gutter = model.groundMesh!.regions.find(r => /^streets:.*:curb$/.test(r.owner) && r.emit !== false);
+      expect(gutter).toBeTruthy();
+      expect(model.groundMesh!.regions.some(r => /^streets:.*:curb$/.test(r.owner) && r.emit === false)).toBe(true);
+      const meshParts = new Set(mesh.groups.map(g => g.owner));
+      expect(meshParts.has(gutter!.owner)).toBe(true);
       const curbs = model.parts.filter(p => /^streets:.*:curb$/.test(p.owner));
       expect(curbs.length).toBeGreaterThan(0);
       let tops = 0, close = 0;
@@ -416,7 +427,10 @@ describe('a curb on a street laid between parcels, on the single ground mesh', (
           const cx = (v[0]![0] + v[1]![0] + v[2]![0]) / 3, cy = (v[0]![1] + v[1]![1] + v[2]![1]) / 3, cz = (v[0]![2] + v[1]![2] + v[2]![2]) / 3;
           if (Math.abs(cy - ridge) > 1) continue;
           tops++;
-          if (Math.abs(cz - mesh.heightAt(cx, cy)) < 0.25 * IN) close++;
+          // (a top lying on the mesh to 1/25 in is the mesh's own gutter)
+          const d = Math.abs(cz - mesh.heightAt(cx, cy));
+          if (d < 0.001) continue;
+          if (d < 0.25 * IN) close++;
         }
       }
       expect(tops).toBeGreaterThan(50);

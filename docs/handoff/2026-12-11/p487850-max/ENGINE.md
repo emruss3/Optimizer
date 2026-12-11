@@ -39,12 +39,16 @@ comparison. Where parking is required, the fallback is now `program_frontier.uni
 2. **`units_at_max` names the wrong corner.** The wrapper `fn_max_buildout` writes `units_at_max` from the GSF-max rung,
    which always uses the band's largest home. Add `units_max` = `program_frontier.units_max_option.units` at the top
    level, so a client never has to pick. The app reads `program_frontier.units_max_option` today.
-3. **The plan draws 46% of the floor area the code allows.** The owner's rule is to fix the lower number upward. The MF
-   generator's `target_max_gsf` is 81,000 (the units-max option at 750 GSF under surface parking). It places 111,127
-   with `gsf_capture_pct` 100. Its `units_est` and `unit_program.units_plan` are both 72, while it draws 127. Where the
-   code requires no parking, the target should be the ceiling with no parking land (240,240 GSF). Then "building area"
-   is a real limit and not the leftover of a surface-parking target. Ask the engine session to measure 487850 and the
-   14-parcel UZO set from bp3_1209 before and after.
+3. **Superseded by the owner's parking ruling (2026-12-11): do not apply.** The owner: "For multifamily, the reality is
+   that you need parking." Multifamily plans are parked even where the code requires none (CLAUDE.md). So the MF
+   generator keeps the land for parking; it must not target the no-parking ceiling. What changes instead:
+   - The page says parking limits the homes here, at the market ratio, and how many homes it costs against the
+     floor-area ceiling (127 drawn with a surface lot; up to 274 at FAR 3, 240,240 GSF, only with the parking in a
+     garage). It must not call the lot a preference or say the code does not require it as if that freed the homes.
+   - Engine: where a garage would add homes, return the garage option beside the surface one (homes, GSF, stalls,
+     garage levels), so the page can state what a garage would allow and Compare options can price it (the garage is
+     priced from DELUX since #547).
+   - `units_est` / `unit_program.units_plan` (72) must still equal the homes the plan draws (127): that part stands.
 4. **Height.** `jurisdiction_zoning_standards` MUG mixed_nonres has 5 stories / 75 ft. The context carries 75 ft only.
    The ladder and the plan use 6 stories × 11 ft = 66 ft. Check the code (17.12.020C and the MUG height rules) before
    either side changes. If 5 stories binds, the ceiling falls and the header must say that height costs homes.
