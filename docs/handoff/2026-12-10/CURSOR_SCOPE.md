@@ -428,7 +428,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | LIVE-9 | "Queued" bar with no outcome | P1 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
 | LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | not started — verified (ledger) | 21 |
 | GRD-5 | Aprons and front walks climbing from the door | P0 | S | merged (#501 partly); waiting on ground mesh (remaining) — verified (ledger) | 39 |
-| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | app part merged #559; engine half (mews walk) claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), not started | 22 (wiring 39) |
+| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | app part merged #559; engine half (mews walk) owned by the parking thread (PR 568) | 22 (wiring 39) |
 | GRD-8 | Apartment entries with no walk | P1 | M | not started — verified (ledger) | 23 |
 | GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | live-seen (#503, 2026-12-10) — verified (ledger Done) | 1 |
 | GRD-10 | Driveways over 12% in the plan | P1 | M | live-seen screen (#525, 2026-12-11); plan half waiting on ground mesh; walk level waiting on owner (decision 2) — verified (ledger) | 14, 39 |
