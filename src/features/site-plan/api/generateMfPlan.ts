@@ -757,8 +757,16 @@ export function isSeedFamilyResponse(resp: MfPlanResponse | SeedFamilyResponse |
   return !!b0?.geom_2274;
 }
 
-const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T =>
-  feature4326To3857(geom2274To4326(g as never) as never) as T;
+const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T => {
+  // Strip GeoJSON CRS metadata before and after transform. Engine payloads
+  // often carry { crs: { type: 'name', properties: { name: 'EPSG:2274' } } };
+  // leaving it on the canvas geometry can break consumers that expect plain
+  // GeoJSON (ported from cursor/fix-parcel-408571-667574-battery-failures-deec).
+  const { crs: _inputCrs, ...cleanInput } = g as T & { crs?: unknown };
+  const transformed = feature4326To3857(geom2274To4326(cleanInput as never) as never) as T;
+  const { crs: _outputCrs, ...cleanOutput } = transformed as T & { crs?: unknown };
+  return cleanOutput as T;
+};
 
 /** Geometry explicitly authored by the solver or plan, never from the legacy
  * illustrative facility ramp. The review facility validates it before use. */

@@ -556,6 +556,21 @@ describe('seed_v2 payload family (order-6)', () => {
     expect(isSeedFamilyResponse(null)).toBe(false);
   });
 
+  it('strips GeoJSON CRS metadata from seed geometries before they reach the canvas', () => {
+    const crs = { type: 'name', properties: { name: 'EPSG:2274' } };
+    const withCrs: SeedFamilyResponse = {
+      ...SEED_RESP,
+      buildings: SEED_RESP.buildings.map((b) => ({
+        ...b,
+        geom_2274: { ...b.geom_2274, crs } as typeof b.geom_2274,
+      })),
+    };
+    const { elements } = seedFamilyPlanToElements(withCrs);
+    const buildings = elements.filter((e) => e.type === 'building');
+    expect(buildings).toHaveLength(1);
+    expect(buildings[0]?.geometry).not.toHaveProperty('crs');
+  });
+
   it('renders one outline per connected S/C-form structure with engine areas + the server mix', () => {
     const { elements, metrics, basis, flags } = seedFamilyPlanToElements(SEED_RESP);
 
