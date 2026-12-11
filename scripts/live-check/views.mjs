@@ -79,7 +79,8 @@ for (const p of PARCELS) {
     await page.screenshot({ path: path.join(out, `${p.id}-plan-lines.png`) });
     await page.locator('[data-testid="plan-lines"]').first().click();
     await page.locator('[data-testid="massing-3d"][data-ready="true"]').first().waitFor({ timeout: 60000 }).catch(() => {});
-    // the 3D toolbar can re-render while the scene settles: retry the click, then force it
+    // the camera views are in the toolbar's Views menu; the 3D toolbar can re-render while the scene settles: retry the click, then force it
+    await page.locator('[data-testid="render-views"]').first().click().catch(() => null);
     await page.locator('[data-testid="camera-street"]').first().click({ timeout: 15000 })
       .catch(() => page.locator('[data-testid="camera-street"]').first().click({ force: true }));
     await page.waitForTimeout(2500);
@@ -101,21 +102,24 @@ for (const p of PARCELS) {
     await page.keyboard.press('Escape').catch(() => null);
     await page.screenshot({ path: path.join(out, `${p.id}-street.png`) });
     // Fit site is the rescue (navigation audit 11-27): from the street it rises to the whole parcel, and says so
+    await page.locator('[data-testid="render-views"]').first().click().catch(() => null);
     await page.locator('[data-testid="camera-fit"]').first().click({ timeout: 15000 }).catch(() => page.locator('[data-testid="camera-fit"]').first().click({ force: true }));
     await page.waitForTimeout(1500);
     const fitShot = await page.locator('[data-testid="massing-3d"]').getAttribute('data-shot').then(v => { try { return JSON.parse(v ?? 'null'); } catch { return null; } }).catch(() => null);
     row.fit = { label: (await page.locator('[data-testid="camera-label"]').innerText().catch(() => '')).slice(0, 120), heightFt: fitShot?.position?.[2] ?? null, shot: fitShot?.shot ?? null };
     await page.screenshot({ path: path.join(out, `${p.id}-fit.png`) });
     // Previous view steps back to the street camera
+    await page.locator('[data-testid="render-views"]').first().click().catch(() => null);
     await page.locator('[data-testid="camera-previous"]').first().click().catch(() => {});
+    await page.keyboard.press('Escape').catch(() => null);
     await page.waitForTimeout(800);
     row.previousLabel = (await page.locator('[data-testid="camera-label"]').innerText().catch(() => '')).slice(0, 120);
-    // Present: the rendering full screen, labelled as illustration
+    // Present: the rendering full screen
     await page.locator('[data-testid="render-present"]').first().click();
     await page.waitForTimeout(2000);
     row.present = {
       on: await page.locator('[data-testid="massing-3d"]').getAttribute('data-present').catch(() => null),
-      label: await page.locator('[data-testid="look-illustration"]').innerText().catch(() => null),
+      look: await page.locator('[data-testid="massing-3d"]').getAttribute('data-look').catch(() => null),
     };
     await page.screenshot({ path: path.join(out, `${p.id}-present.png`) });
     await page.keyboard.press('Escape');

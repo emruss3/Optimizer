@@ -120,17 +120,25 @@ const colours = page => page.evaluate(() => {
   await page.waitForTimeout(6000);
   check((await view.getAttribute('data-look')) === 'rendering' && (await page.locator('[data-testid="review-legend"]').count()) === 0, 'Rendering is one click away');
   await view.screenshot({ path: path.join(out, 'model_aerial.png') });
+  // the camera views are in the toolbar's Views menu, which closes after each pick
+  const views = () => page.locator('[data-testid="render-views"]').click();
+  await views();
   await page.locator('[data-testid="camera-street"]').click();
   await page.waitForTimeout(3000);
   await view.screenshot({ path: path.join(out, 'model_street.png') });
+  await views();
   await page.locator('[data-testid="camera-top"]').click();
   await page.waitForTimeout(2000);
+  await views();
   await page.locator('[data-testid="camera-fit"]').click();
+  await views();
   await page.locator('[data-testid="camera-iso"]').click();
   await page.waitForTimeout(2000);
   check((await colours(page)) > 60, 'the cameras (Street, Top, Fit site, Aerial) each leave a picture');
   // the buildings can be shown in several styles: a change redraws them, keeps the camera and the facts, and is remembered
   // (six styles, opening in Nashville infill, since the infill architecture was added)
+  // the style is in the toolbar's Scene panel
+  await page.locator('[data-testid="render-scene"]').click();
   const picker = page.locator('[data-testid="arch-style"]');
   const firstStyle = await picker.inputValue();
   check((await picker.count()) === 1 && firstStyle === 'infill' && (await picker.locator('option').count()) === 6, 'the 3D view offers six styles and opens in the first');

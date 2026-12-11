@@ -69,12 +69,15 @@ try {
   const selector = page.getByTestId('render-surroundings');
   assert.equal(rootRequests, 0);
   await scope.screenshot({path:shot('illustrated.png'), timeout:90000});
+  await page.getByTestId('render-scene').click(); // Surroundings is in the toolbar's Scene panel
   assert.deepEqual(await selector.locator('option').allTextContents(), ['Illustrated', 'Google 3D']);
   assert.equal(exportImageryRequests, 0);
   await selector.selectOption('google');
   await page.waitForSelector('[data-testid="massing-3d"][data-google-status="ready"]', {timeout:90000});
   assert.match(await page.getByTestId('google-3d-attribution').innerText(), /Synthetic test data/);
   await scope.screenshot({path:shot('google-aerial-synthetic.png'), timeout:90000});
+  await page.keyboard.press('Escape');
+  await page.getByTestId('render-views').click();
   await page.getByTestId('camera-street').click();
   await scope.screenshot({path:shot('google-street-synthetic.png'), timeout:90000});
   assert.equal(rootRequests, 1);
