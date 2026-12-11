@@ -117,3 +117,18 @@ The app plan is not byte-stable run to run (two identical runs on 659461 differe
 so "off is unchanged" was checked on the attacher: off, through PostgREST as anon, it returns its input unchanged
 (200). On for one transaction, 468 Ponder Pl: 117 homes placed, capacity 111, 6 short, ground floor 1 lobby and 3
 amenity homes (2,340 sq ft); 20.8 s, the same as the plan without it.
+
+## 2026-12-11: MAX-6 / MF-3 engine half, rework-to-fit asked for instead of skipped (off)
+
+`fn_mf_frontage_plan_fitted` md5 `c5c856aefba2c8e009970b2e12cb5d6f` to `c5d47dfaf1018b9f2cfd96de1826d613`: with
+`mf_rework_pending.on` (or `mf.rework_pending` for a session) it returns `rework_to_fit.pending` with `target_homes`
+where it used to say `skipped`, when the floors hold fewer homes than planned; with `mf.rework_force` on (set only by
+the new function) its time check is 100 s and its redraw budget 40 s. New `fn_mf_rework_to_fit_app` (security definer,
+never saves, md5 `549e47ff31b1aca790b4307ab7ed46b5`). Edge function `engine-long` v11 allows it (source
+`supabase/functions/engine-long/index.ts`). Release `mf_rework_pending_off_2026-12-11`; drift 0. SQL:
+`docs/handoff/2026-12-11/engine/eng-rework-pending/proposal.sql`.
+
+On for one transaction, 468 Ponder Pl: pending, target 117, floors hold 113. The long-path redraw ran: the site is at its
+buildable limit at these stories, the floors hold 113 of 117, and the plan keeps 117 homes. Through engine-long as anon:
+the new entry 200 and "the rework switch is off" while off; without `p_rework` 400; the apartment entry still 200
+(117 homes, 20.1 s).
