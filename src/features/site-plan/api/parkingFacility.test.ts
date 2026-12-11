@@ -384,7 +384,7 @@ describe('535 Main–shaped fixtures (wrap + podium operable)', () => {
     expect(metrics?.stallsReachable).toBe(parkingFacility!.counts.reachable);
   });
 
-  it('podium_v1 with no parking.garage → modeled not provided (Eric #301)', () => {
+  it('podium_v1 with no parking.garage → claim modeled (Eric #301), laid-out stalls drawn (NUM-9)', () => {
     const { metrics, parkingFacility, flags, elements } = seedFamilyPlanToElements(MAIN_PODIUM);
     expect(parkingFacility!.schematic).toBe(false);
     expect(parkingFacility!.provenance).toBe('client_garage');
@@ -396,8 +396,12 @@ describe('535 Main–shaped fixtures (wrap + podium operable)', () => {
     expect(flags).not.toContain('parking_facility_schematic');
     expect(metrics?.stallsSchematic).toBeUndefined();
     expect(metrics?.stallsModeled).toBe(162);
-    expect(metrics?.stallsStructured).toBeUndefined();
-    expect(metrics?.stallsProvided).toBeUndefined();
+    // the stalls the garage levels lay out are drawn parking; the engine's 162 is the modeled claim (NUM-9)
+    const laid = (metrics?.garageLevelStalls ?? []).reduce((t, l) => t + l.drawn, 0);
+    expect(laid).toBeGreaterThan(0);
+    expect(metrics?.stallsStructured).toBe(laid);
+    expect(metrics?.stallsProvided).toBe(laid);
+    expect(metrics?.parkingStatusReason).toMatch(/the engine modeled 162/);
     expect(metrics?.stallsReachable).toBeUndefined();
     const garage = elements.find(e => e.id === 'mfgen-garage')!;
     expect(garage.properties?.operable).toBe(true);
@@ -441,7 +445,7 @@ describe('535 Main–shaped fixtures (wrap + podium operable)', () => {
     expect(parkingFacility!.schematic).toBe(false);
     expect(parkingFacility!.accessPoints.some(a => a.kind === 'curb' && a.assumed)).toBe(true);
     expect(parkingFacility!.counts.reachable).toBeNull();
-    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.stallsProvided).toBe((metrics?.garageLevelStalls ?? []).reduce((t, l) => t + l.drawn, 0));
     expect(metrics?.stallsModeled).toBe(162);
     expect(metrics?.stallsReachable).toBeUndefined();
   });

@@ -6,7 +6,8 @@ import {
   type UnitMixEntry,
 } from '../../../engine/model';
 import type { PlannerContextResponse } from '../api/plannerContext';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingDrawnTotal, requiredText } from './parkingCounts';
+import { requiredByCode } from '../api/parkingRequired';
 
 const TYPE_LABELS: Record<UnitMixEntry['type'], string> = {
   studio: 'Studio',
@@ -106,7 +107,10 @@ const TabulationPanel: React.FC<{
     // is the header's: 0 Whites Creek Pike (2026-11-09) tabulated 80 stalls
     // required from typology defaults under a header that said 92.
     const engineRequired = metrics?.stallsRequired;
-    if (typeof engineRequired === 'number' && engineRequired > 0 && total > 0) {
+    // where the code requires none (the Urban Zoning Overlay), no home type requires a stall: the typology defaults are a
+    // market ratio, and printing them under "Pkg req" read 389 required on 1023 21st Ave N (NUM-9)
+    if (requiredByCode(metrics) === 0) rows.forEach(r => { r.pkgReq = 0; });
+    else if (typeof engineRequired === 'number' && engineRequired > 0 && total > 0) {
       const raw = rows.map(r => (r.units / total) * engineRequired);
       const floors = raw.map(Math.floor);
       let left = Math.round(engineRequired) - floors.reduce((s, v) => s + v, 0);
@@ -115,7 +119,7 @@ const TabulationPanel: React.FC<{
       rows.forEach((r, i) => { r.pkgReq = floors[i] ?? 0; });
     }
     return { rows, mixOverNote };
-  }, [buildings, metrics?.totalUnits, metrics?.stallsRequired]);
+  }, [buildings, metrics]);
 
   const totals = useMemo(() => {
     const units = rows.reduce((s, r) => s + r.units, 0);
@@ -143,6 +147,8 @@ const TabulationPanel: React.FC<{
   const receipts = useMemo(() => {
     const parkingBasis = metrics?.parkingStatus === 'not_evaluated'
       ? 'Parking requirement: not evaluated for this sketch'
+      : requiredByCode(metrics) === 0
+        ? `Parking ${requiredText(parkingCounts(metrics))}${metrics?.parkingMarketTarget ? ` · market target ${metrics.parkingMarketTarget.toLocaleString()}, not required` : ''}`
       : typeof metrics?.stallsRequired === 'number' && metrics.stallsRequired > 0
         ? `Parking required: ${metrics.stallsRequired} from the engine, split by units${metrics.parkingStatus === 'needs_verification' ? ' · provided count needs verification' : ''}`
         : 'Parking ratios: typology defaults';
@@ -163,7 +169,7 @@ const TabulationPanel: React.FC<{
       parkingBasis,
     ].filter(Boolean);
     return parts.join(' · ');
-  }, [plannerCtx, metrics?.stallsRequired, metrics?.parkingStatus]);
+  }, [plannerCtx, metrics]);
 
   if (rows.length === 0) return null;
 
@@ -243,7 +249,7 @@ const TabulationPanel: React.FC<{
         </span>
         {metrics?.totalUnits ? (
           <span>
-            Ratio <b>{((metrics.stallsProvided ?? 0) / metrics.totalUnits).toFixed(2)}/u</b>
+            Ratio <b>{((metrics.stallsProvided ?? parkingDrawnTotal(parkingCounts(metrics)) ?? 0) / metrics.totalUnits).toFixed(2)}/u</b>
           </span>
         ) : null}
       </div>

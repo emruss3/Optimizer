@@ -64,7 +64,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingDrawnTotal, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -6109,13 +6109,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
     }
     const pk = parkingCounts(accessAwareMetrics);
-    const stalls = pk.structured ?? pk.drawn ?? pk.reported;
+    // drawn: surface bays and garage levels together (NUM-9)
+    const stalls = parkingDrawnTotal(pk) ?? pk.reported;
     if (stalls != null) {
       out.push({
         label: 'Parking stalls', value: n(stalls),
         max: pk.required != null ? n(pk.required) : null, maxLabel: 'required',
         pct: pk.required ? (stalls / pk.required) * 100 : null,
-        detail: [pk.structured != null ? 'in a garage' : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ') || null,
+        detail: [pk.structured != null ? (pk.drawn ? `${n(pk.structured)} in a garage` : 'in a garage') : null, units ? `${(stalls / units).toFixed(2)} per home` : null,
+          pk.required === 0 && pk.requiredBasis ? `none required: ${pk.requiredBasis}` : null].filter(Boolean).join(' · ') || null,
       });
     }
     return out;
@@ -6168,8 +6170,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (pk) {
       out.parking = {
         rows: [
-          { label: 'Required', value: pk.required != null ? n(pk.required) : pk.requiredEvaluated ? '—' : 'Not evaluated' },
-          ...(pk.structured != null ? [{ label: 'Drawn in garage', value: n(pk.structured) }] : []),
+          { label: 'Required', value: pk.required != null ? `${n(pk.required)}${pk.requiredBasis ? ` by code (${pk.requiredBasis})` : ''}` : pk.requiredEvaluated ? '—' : 'Not evaluated' },
+          ...(pk.structured != null ? [{ label: 'Drawn in garage', value: pk.garageLevels ? `${n(pk.structured)} (${pk.garageLevels.map(l => `${l.label} ${n(l.drawn)}`).join(', ')})` : n(pk.structured) }] : []),
+          ...(pk.modeled != null ? [{ label: 'Modeled by the engine', value: n(pk.modeled) }] : []),
           ...(pk.drawn != null ? [{ label: 'Drawn as stalls', value: n(pk.drawn) }] : []),
           ...(pk.reachable != null ? [{ label: 'Reachable from street', value: n(pk.reachable) }] : []),
           ...(pk.fitted != null ? [{ label: pk.eligibleSurface !== undefined ? 'Preliminary bay fit' : 'Meet stall & aisle check', value: n(pk.fitted) }] : []),

@@ -157,6 +157,8 @@ export interface FinancialsOptions {
 export function financialsPlan(sheet: {
   kind: 'mf' | 'sf' | 'th';
   units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null;
+  /** the stalls are laid out on a garage the app draws under a podium (api/parkingRecord) */
+  stallsInAppGarage?: boolean;
   generatorVersion?: string | null; planPattern?: string | null;
   siteAcres?: number | null; homeSf?: number | null; streetFt?: number | null; unitWidthFt?: number | null;
   houseInventory?: HousePricingTakeoff | null;
@@ -197,7 +199,14 @@ export function financialsPlan(sheet: {
   const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
-    put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);
+    put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories);
+    // the stalls the plan draws. For a garage the app lays out they go by name, `stalls_drawn`, not as `stalls`: the engine's mix step
+    // (fn_mf_unit_mix) caps the homes it finances at the larger of stalls and homes x the default ratio, divided by the
+    // mix's market parking ratio; on 1023 21st Ave N, where the Urban Zoning Overlay requires no parking, that can price
+    // fewer homes than the plan holds. A market ratio never caps homes (CLAUDE.md). The garage is not priced as a line
+    // until LIVE-4 is switched on (NUM-9).
+    if (sheet.stallsInAppGarage) put('stalls_drawn', sheet.stalls);
+    else put('stalls', sheet.stalls);
     // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
     if (site) put('site_units', sheet.units);
     return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };

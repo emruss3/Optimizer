@@ -11,7 +11,7 @@
 import React from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { reconcileUnitMix, residualWords } from './unitMixReconcile';
-import { parkingCounts, parkingCountsDisagree, parkingSupplyForAdequacy, parkingSupplyParts } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingDrawnTotal, parkingSupplyForAdequacy, parkingSupplyParts } from './parkingCounts';
 
 export interface BuiltSummary {
   units: number;
@@ -157,7 +157,8 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
   // the street-reachable count over 150 drawn); one figure and a per-unit ratio when they agree
   const counts = parkingCounts(metrics);
   const split = parkingCountsDisagree(counts);
-  const stalls = split ? parkingSupplyForAdequacy(counts) : (counts.drawn ?? counts.reported);
+  // surface bays and garage levels together: a podium's garage stalls are the plan's parking (NUM-9)
+  const stalls = split ? parkingSupplyForAdequacy(counts) : parkingDrawnTotal(counts);
   const stallsPerUnit = !split && stalls != null && units > 0 ? Math.round((stalls / units) * 10) / 10 : null;
 
   const physical = physicalBuildingCount(buildings);

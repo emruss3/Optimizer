@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import type { SiteMetrics } from '../../../engine/types';
 import type { InvestmentAnalysis } from '../../../types/parcel';
 import type { MfMoney } from '../api/generateMfPlan';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingSupplyParts } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingDrawnTotal, parkingSupplyParts } from './parkingCounts';
 import { checkLine, checksCount, type PlanChecks } from '../api/planChecks';
 
 /** Financial UI parked by directive — computation dormant, not deleted. */
@@ -37,6 +37,47 @@ const HARD_CLAMP_FLAGS: Record<string, string> = {
   unit_gsf_out_of_band_pinned: 'unit size out of band',
   // …while EXCEEDED caps become red violations via the workspace mapping.
 };
+
+
+/**
+ * The KPI strip's Stalls figure and its hover line, from the plan's one parking record (ui/parkingCounts; NUM-9):
+ * drawn (surface and garage levels together) over required, with a 0 the code requires shown as 0, never as
+ * "not evaluated". Exported for the tie-out tests.
+ */
+export function stallsStat(metrics: SiteMetrics) {
+  const counts = parkingCounts(metrics);
+  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
+  const stallsProvided = metrics.stallsProvided
+    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
+    ?? counts.drawn
+    ?? 0;
+  const stallsRequired = metrics.stallsRequired ?? 0;
+  const hasAuthoritativeSupply = metrics.stallsProvided != null
+    || counts.structured != null
+    || counts.drawn != null;
+  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
+  const parkingUnverified = metrics.parkingStatus === 'needs_verification';
+  const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
+  const title = parkingUnverified
+    ? `Parking needs verification: ${metrics.parkingStatusReason ?? 'the drawn bays and the engine\'s summary disagree'}.`
+    : parkingNotEvaluated
+      ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
+      : parkingCountsLine(counts) ?? undefined;
+  const value = counts.eligibleSurface !== undefined && counts.structured == null
+    ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
+    : parkingCountsDisagree(counts)
+      ? parkingDrawnTotal(counts) == null ? `— / ${counts.required ?? 'not evaluated'}` : `${parkingDrawnTotal(counts)} drawn · ${counts.required ?? '—'} req.`
+      : parkingNotEvaluated
+        ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
+        // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
+        // when parking is evaluated (535 Main P0 follow-up).
+        : hasAuthoritativeSupply
+          ? `${stallsProvided} / ${stallsRequired}`
+          : (parkingSupplyParts(counts).length > 0
+              ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
+              : `— / ${stallsRequired}`);
+  return { counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated, value, title };
+}
 
 const KpiStrip: React.FC<{
   metrics: SiteMetrics | null;
@@ -189,19 +230,7 @@ const KpiStrip: React.FC<{
     );
   }
 
-  const counts = parkingCounts(metrics);
-  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
-  const stallsProvided = metrics.stallsProvided
-    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
-    ?? counts.drawn
-    ?? 0;
-  const stallsRequired = metrics.stallsRequired ?? 0;
-  const hasAuthoritativeSupply = metrics.stallsProvided != null
-    || counts.structured != null
-    || counts.drawn != null;
-  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
-  const parkingUnverified = metrics.parkingStatus === 'needs_verification';
-  const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
+  const { counts, stallsProvided, stallsRequired, parkingShort, parkingUnverified, parkingNotEvaluated, value: stallsValue, title: stallsTitle } = stallsStat(metrics);
   // Metrics arrive from more than one engine (client solver, server
   // generator) — tolerate missing fields instead of crashing the planner.
   const violations = metrics.violations ?? [];
@@ -242,32 +271,12 @@ const KpiStrip: React.FC<{
         <Stat label="Coverage" value={`${metrics.siteCoveragePct.toFixed(0)}%`} />
       )}
       <span
-        title={
-          parkingUnverified
-            ? `Parking needs verification: ${metrics.parkingStatusReason ?? 'the drawn bays and the engine\'s summary disagree'}.`
-            : parkingNotEvaluated
-              ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
-              : parkingCountsLine(counts) ?? undefined
-        }
+        title={stallsTitle}
         className="flex items-center"
       >
         <Stat
           label="Stalls"
-          value={
-            counts.eligibleSurface !== undefined && counts.structured == null
-              ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
-              : parkingCountsDisagree(counts)
-            ? counts.drawn == null ? `— / ${counts.required ?? 'not evaluated'}` : `${counts.drawn} drawn · ${counts.required ?? '—'} req.`
-              : parkingNotEvaluated
-                ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
-                // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
-                // when parking is evaluated (535 Main P0 follow-up).
-                : hasAuthoritativeSupply
-                  ? `${stallsProvided} / ${stallsRequired}`
-                  : (parkingSupplyParts(counts).length > 0
-                      ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
-                      : `— / ${stallsRequired}`)
-          }
+          value={stallsValue}
           alert={parkingShort || parkingUnverified}
         />
       </span>
