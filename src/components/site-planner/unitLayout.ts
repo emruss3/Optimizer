@@ -227,6 +227,190 @@ export function decomposeBars(local: number[][], holes: number[][][] = []): Rect
   return candidates[0].bars;
 }
 
+/** A footprint edge shorter than this is not a wall (1 ft): it is dropped before the walls are read. */
+const MIN_WALL = 0.3048;
+/** A wall within this of one of the block's two axes is squared to it; past it the wall is a real diagonal. */
+const SQUARE_TOL = (4 * Math.PI) / 180;
+/** A plate no wall of which drifts more than this off the frame is square already (1.5 in). */
+const SQUARE_DRIFT = 0.04;
+/** A squared corner may sit this far from the corner it stands for; past it the plate is not read as squared. */
+const SQUARE_MOVE = 3;
+/** A corner clipped by a diagonal no longer than this on either axis is read as the full corner (twice MERGE: what
+ *  the sweep would otherwise absorb by narrowing the whole arm). */
+const CLIP_MAX = 2 * MERGE;
+/** A wall this near a bar's side is that side's wall (the sweep merges spans within MERGE and levels within SNAP). */
+const WALL_NEAR = MERGE + SNAP;
+/** A cross wall this near a bar's end is its end wall. */
+const END_NEAR = MERGE;
+/** A wall counts as crossing a row of homes only this far inside the row's depth, so the row's own walls never do. */
+const END_CLEAR = 0.15;
+
+type XY = [number, number];
+/** One real wall edge on a squared wall: the wall's squared offset, the edge's extent along it, and how far the edge's
+ *  true direction is off the block axis (radians). */
+interface SquaredWall { horizontal: boolean; at: number; lo: number; hi: number; turn: number }
+interface SquaredPlate {
+  /** The plate with every wall on one of the block's two axes, in the block's own coordinates (closed rings). */
+  ring: number[][];
+  holes: number[][][];
+  walls: SquaredWall[];
+  /** The real wall edges, oriented frame. */
+  edges: Array<[XY, XY]>;
+  /** The block's two axes in the oriented frame, radians: its walls' own mean directions, not forced square. */
+  axisH: number;
+  axisV: number;
+  /** Block coordinates to the oriented frame. */
+  toReal: (a: number, b: number) => XY;
+}
+
+const foldAngle = (t: number): number => { const r = t % Math.PI; return r > Math.PI / 2 ? r - Math.PI : r <= -Math.PI / 2 ? r + Math.PI : r; };
+
+/**
+ * Read a plate whose walls are nearly, but not exactly, on two axes as the square plate it stands for (site audit
+ * 12-10, MF-1: the engine's podium ring at 1023 21st Ave N is 43 points with edges of 0.1 to 0.5 ft and walls up to
+ * 2.7 degrees apart on one face, and its two wall families are 91.3 degrees apart). Edges under 1 ft are dropped, each
+ * run of walls is set on its own mean line, and the result is given in the block's own two axes, so a length along a
+ * wall is its true length. Null when the plate is square already, or cannot be read this way.
+ */
+function squarePlate(rings: number[][][]): SquaredPlate | null {
+  const open = rings.map(r => {
+    const pts = r.map((p): XY => [p[0] ?? 0, p[1] ?? 0]);
+    const a = pts[0], z = pts[pts.length - 1];
+    return a && z && pts.length > 1 && a[0] === z[0] && a[1] === z[1] ? pts.slice(0, -1) : pts;
+  });
+  const drifts = open.some(pts => pts.some((p, i) => {
+    const q = pts[(i + 1) % pts.length]!;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (len < MIN_WALL) return false;
+    const t = Math.atan2(q[1] - p[1], q[0] - p[0]);
+    const off = Math.min(Math.abs(foldAngle(t)), Math.abs(foldAngle(t - Math.PI / 2)));
+    return off <= SQUARE_TOL && len * Math.sin(off) > SQUARE_DRIFT;
+  }));
+  if (!drifts) return null;
+  const cleaned: XY[][] = [];
+  for (const ring of open) {
+    const pts = [...ring];
+    for (;;) {
+      const i = pts.findIndex((p, k) => { const q = pts[(k + 1) % pts.length]!; return Math.hypot(q[0] - p[0], q[1] - p[1]) < MIN_WALL; });
+      if (i < 0 || pts.length <= 3) break;
+      const j = (i + 1) % pts.length, p = pts[i]!, q = pts[j]!;
+      pts[i] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      pts.splice(j, 1);
+    }
+    if (pts.length < 4) return null;
+    cleaned.push(pts);
+  }
+  const edges = cleaned.flatMap(pts => pts.map((p, i): [XY, XY] => [p, pts[(i + 1) % pts.length]!]));
+  const meanTurn = (about: number): number | null => {
+    let sum = 0, weight = 0;
+    for (const [p, q] of edges) {
+      const off = foldAngle(Math.atan2(q[1] - p[1], q[0] - p[0]) - about);
+      if (Math.abs(off) > SQUARE_TOL) continue;
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      sum += off * len; weight += len;
+    }
+    return weight > 0 ? sum / weight : null;
+  };
+  const turnH = meanTurn(0), turnV = meanTurn(Math.PI / 2);
+  if (turnH == null || turnV == null) return null;
+  const axisH = turnH, axisV = Math.PI / 2 + turnV;
+  const h: XY = [Math.cos(axisH), Math.sin(axisH)], v: XY = [Math.cos(axisV), Math.sin(axisV)];
+  const det = h[0] * v[1] - h[1] * v[0];
+  const toBlock = (p: XY): XY => [(p[0] * v[1] - p[1] * v[0]) / det, (h[0] * p[1] - h[1] * p[0]) / det];
+  const toReal = (a: number, b: number): XY => [a * h[0] + b * v[0], a * h[1] + b * v[1]];
+  const walls: SquaredWall[] = [];
+  const squared: number[][][] = [];
+  for (const pts of cleaned) {
+    const n = pts.length, q = pts.map(toBlock);
+    const edge = pts.map((p, i) => {
+      const next = pts[(i + 1) % n]!;
+      const t = Math.atan2(next[1] - p[1], next[0] - p[0]);
+      const offH = foldAngle(t - axisH), offV = foldAngle(t - axisV);
+      const kind: 'h' | 'v' | 'd' = Math.abs(offH) <= SQUARE_TOL ? 'h' : Math.abs(offV) <= SQUARE_TOL ? 'v' : 'd';
+      return { kind, turn: kind === 'h' ? offH : offV, len: Math.hypot(next[0] - p[0], next[1] - p[1]) };
+    });
+    // a corner clipped by a short diagonal is squared out: the sweep would take half the clip off the whole arm's
+    // depth; the row of homes beside it starts past the clip instead (the clip stays a real wall)
+    const clipped = (i: number): boolean => {
+      const e = edge[i]!, before = edge[(i + n - 1) % n]!.kind, after = edge[(i + 1) % n]!.kind;
+      if (e.kind !== 'd' || before === 'd' || after === 'd' || before === after) return false;
+      const a = q[i]!, b = q[(i + 1) % n]!;
+      return Math.abs(b[0] - a[0]) <= CLIP_MAX && Math.abs(b[1] - a[1]) <= CLIP_MAX;
+    };
+    const start = edge.findIndex((e, i) => !clipped(i) && (e.kind === 'd' || e.kind !== edge[(i + n - 1) % n]!.kind));
+    if (start < 0) return null;
+    const runs: Array<{ kind: 'h' | 'v' | 'd'; first: number; count: number; at: number; clip: number }> = [];
+    let clip = 0;
+    for (let k = 0; k < n; k++) {
+      const i = (start + k) % n, e = edge[i]!, last = runs[runs.length - 1];
+      if (clipped(i)) { clip = e.len; continue; }
+      if (last && !clip && e.kind !== 'd' && last.kind === e.kind) last.count++;
+      else runs.push({ kind: e.kind, first: i, count: 1, at: 0, clip });
+      clip = 0;
+    }
+    if (clip && runs[0]) runs[0].clip = clip;
+    for (const run of runs) {
+      if (run.kind === 'd') continue;
+      const axis = run.kind === 'h' ? 1 : 0;
+      let sum = 0, weight = 0;
+      for (let k = 0; k < run.count; k++) {
+        const i = (run.first + k) % n;
+        sum += edge[i]!.len * (q[i]![axis] + q[(i + 1) % n]![axis]) / 2; weight += edge[i]!.len;
+      }
+      run.at = sum / weight;
+      for (let k = 0; k < run.count; k++) {
+        const i = (run.first + k) % n, a = q[i]![1 - axis], b = q[(i + 1) % n]![1 - axis];
+        walls.push({ horizontal: run.kind === 'h', at: run.at, lo: Math.min(a, b), hi: Math.max(a, b), turn: edge[i]!.turn });
+      }
+    }
+    const ring = runs.map((run, k) => {
+      const before = runs[(k + runs.length - 1) % runs.length]!, corner = q[run.first]!;
+      const a = run.kind === 'v' ? run.at : before.kind === 'v' ? before.at : corner[0];
+      const b = run.kind === 'h' ? run.at : before.kind === 'h' ? before.at : corner[1];
+      const real = toReal(a, b), was = pts[run.first]!;
+      return Math.hypot(real[0] - was[0], real[1] - was[1]) <= SQUARE_MOVE + run.clip ? [a, b] : null;
+    });
+    if (ring.length < 4 || ring.some(p => !p)) return null;
+    const closed = ring.map(p => p!);
+    closed.push([...closed[0]!]);
+    squared.push(closed);
+  }
+  const outer = squared[0];
+  if (!outer) return null;
+  const realArea = ringArea([...cleaned[0]!, cleaned[0]![0]!]);
+  if (Math.abs(ringArea(outer) * Math.abs(det) - realArea) > 0.02 * realArea) return null;
+  return { ring: outer, holes: squared.slice(1), walls, edges, axisH, axisV, toReal };
+}
+
+/** One arm of a squared plate, set on its own axis: the true direction of its own long walls. */
+interface ArmFrame {
+  /** Block coordinates to the oriented frame, as this arm stands. */
+  place: (x: number, y: number) => XY;
+  /** The oriented frame to this arm's block coordinates. */
+  read: (p: XY) => XY;
+}
+
+function armFrame(plate: SquaredPlate, r: Rect, alongX: boolean): ArmFrame {
+  const [u1, u2] = alongX ? [r.x1, r.x2] : [r.y1, r.y2];
+  const [v1, v2] = alongX ? [r.y1, r.y2] : [r.x1, r.x2];
+  let sum = 0, weight = 0;
+  for (const w of plate.walls) {
+    if (w.horizontal !== alongX || (Math.abs(w.at - v1) > WALL_NEAR && Math.abs(w.at - v2) > WALL_NEAR)) continue;
+    const shared = Math.min(w.hi, u2) - Math.max(w.lo, u1);
+    if (shared > 0) { sum += shared * w.turn; weight += shared; }
+  }
+  const angle = (alongX ? plate.axisH : plate.axisV) + (weight > 0 ? sum / weight : 0);
+  const own: XY = [Math.cos(angle), Math.sin(angle)];
+  const e1: XY = alongX ? own : [own[1], -own[0]];
+  const e2: XY = alongX ? [-own[1], own[0]] : own;
+  const cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2;
+  const c = plate.toReal(cx, cy);
+  return {
+    place: (x, y) => [c[0] + (x - cx) * e1[0] + (y - cy) * e2[0], c[1] + (x - cx) * e1[1] + (y - cy) * e2[1]],
+    read: p => [cx + (p[0] - c[0]) * e1[0] + (p[1] - c[1]) * e1[1], cy + (p[0] - c[0]) * e2[0] + (p[1] - c[1]) * e2[1]],
+  };
+}
+
 /**
  * Compute the floorplate for one building.
  * @param coords footprint outer ring (world metres, closed)
@@ -290,7 +474,11 @@ function layoutFloorplate(
   const local = coords.map(([x, y]) => [x * cos + y * sin, -x * sin + y * cos]);
   const toWorld = (lx: number, ly: number): number[] => [lx * cos - ly * sin, lx * sin + ly * cos];
 
-  const rects = decomposeBars(local, holes.filter(h => h.length >= 4).map(h => h.map(p => { const x = p[0] ?? 0, y = p[1] ?? 0; return [x * cos + y * sin, -x * sin + y * cos]; })));
+  const localHoles = holes.filter(h => h.length >= 4).map(h => h.map(p => { const x = p[0] ?? 0, y = p[1] ?? 0; return [x * cos + y * sin, -x * sin + y * cos]; }));
+  // a plate whose walls are a degree or two off square is laid out as the square plate it stands for, and each arm is
+  // then set on its own long walls (MF-1); a plate that is square already is laid out as it is
+  const squared = squarePlate([local, ...localHoles]);
+  const rects = squared ? decomposeBars(squared.ring, squared.holes) : decomposeBars(local, localHoles);
   const inside = (r: Rect, x: number, y: number) => x > r.x1 - 0.1 && x < r.x2 + 0.1 && y > r.y1 - 0.1 && y < r.y2 + 0.1;
 
   // The mix defines type PROPORTIONS + per-type areas; the plate re-derives
@@ -337,6 +525,13 @@ function layoutFloorplate(
     return [r,joins(lo,-1)&&joins(hi,1)?!axis:axis] as const;
   }));
   const isAlongX = (r:Rect)=>orientations.get(r)??longAxisX(r);
+  const frames = squared ? new Map(rects.map(r => [r, armFrame(squared, r, isAlongX(r))])) : null;
+  // the sides of each arm as it stands: with the real walls, what can end a row of homes in a squared plate
+  const sides = new Map(rects.map(r => {
+    const at = frames?.get(r)?.place;
+    const c = at ? [at(r.x1, r.y1), at(r.x2, r.y1), at(r.x2, r.y2), at(r.x1, r.y2)] : [];
+    return [r, c.map((p, i): [XY, XY] => [p, c[(i + 1) % 4]!])];
+  }));
   const hasBanks = (r: Rect) => {
     const [lo, hi] = span(r, !isAlongX(r));
     return hi - lo >= 2 * minBankM + corridorM;
@@ -434,14 +629,36 @@ function layoutFloorplate(
     const v1 = alongX ? r.y1 : r.x1;
     const v2 = alongX ? r.y2 : r.x2;
     const toLocal = (u: number, v: number): [number, number] => (alongX ? [u, v] : [v, u]);
+    // a squared plate's arm stands on its own axis; any other plate in the one frame
+    const frame = frames?.get(r);
+    const put = frame ? (x: number, y: number): number[] => toWorld(...frame.place(x, y)) : toWorld;
     const rect = (ua: number, va: number, ub: number, vb: number): number[][] => {
-      const ring = [toWorld(...toLocal(ua, va)), toWorld(...toLocal(ub, va)), toWorld(...toLocal(ub, vb)), toWorld(...toLocal(ua, vb))];
+      const ring = [put(...toLocal(ua, va)), put(...toLocal(ub, va)), put(...toLocal(ub, vb)), put(...toLocal(ua, vb))];
       ring.push([ring[0][0], ring[0][1]]);
       return ring;
     };
     const centerOf = (ua: number, va: number, ub: number, vb: number): [number, number] => {
-      const c = toWorld(...toLocal((ua + ub) / 2, (va + vb) / 2));
+      const c = put(...toLocal((ua + ub) / 2, (va + vb) / 2));
       return [c[0], c[1]];
+    };
+    // Where a row of homes between two depths can start and end. In a squared plate the arm's ends are not square to
+    // it: the row runs to the nearest end wall, or side of the arm it runs into, across the row's own depth, so no
+    // home pokes through an end wall or into the next arm.
+    const inArm = ([p, q]: [XY, XY]): [XY, XY] => { const a = frame!.read(p), b = frame!.read(q); return alongX ? [a, b] : [[a[1], a[0]], [b[1], b[0]]]; };
+    const crossings = frame && squared ? [...squared.edges, ...rects.flatMap(o => o === r ? [] : sides.get(o) ?? [])].map(inArm)
+      .filter(([a, b]) => Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0]) / 2) : [];
+    const facing = frame && squared ? squared.edges.map(inArm).filter(([a, b]) => Math.abs(b[0] - a[0]) > 2 * Math.abs(b[1] - a[1])) : [];
+    const rowEnd = (va: number, vb: number, at: number, start: boolean): number => {
+      let best: number | null = null;
+      for (const [a, b] of crossings) {
+        const lo = Math.max(Math.min(a[1], b[1]), va + END_CLEAR), hi = Math.min(Math.max(a[1], b[1]), vb - END_CLEAR);
+        if (hi < lo) continue;
+        const uAt = (v: number) => a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]);
+        const near = Math.min(uAt(lo), uAt(hi)), far = Math.max(uAt(lo), uAt(hi));
+        if (far < at - END_NEAR || near > at + END_NEAR) continue;
+        best = start ? Math.max(best ?? -Infinity, far) : Math.min(best ?? Infinity, near);
+      }
+      return best ?? at;
     };
     bars.push(rect(u1, v1, u2, v2));
 
@@ -450,7 +667,6 @@ function layoutFloorplate(
     const vm = (v1 + v2) / 2;
     const abutsStart = rects.some(o => o !== r && inside(o, ...toLocal(u1 - 0.6, vm)));
     const abutsEnd = rects.some(o => o !== r && inside(o, ...toLocal(u2 + 0.6, vm)));
-    const usable1 = u1, usable2 = u2;
     if (queue.length === 0) continue;
 
     // Banks: double-loaded when deep enough; a bar too shallow for two rows but deep enough for one is single-loaded, its
@@ -464,8 +680,9 @@ function layoutFloorplate(
           { v1, v2: vm - corridorM / 2 },
         ]
       : singleLoaded ? [{ v1: v1 + corridorM, v2 }] : [{ v1, v2 }];
+    const ends = banks.map((bank): [number, number] => frame ? [rowEnd(bank.v1, bank.v2, u1, true), rowEnd(bank.v1, bank.v2, u2, false)] : [u1, u2]);
     if (singleLoaded) {
-      corridors.push([toWorld(...toLocal(u1, v1 + corridorM / 2)), toWorld(...toLocal(u2, v1 + corridorM / 2))]);
+      corridors.push([put(...toLocal(u1, v1 + corridorM / 2)), put(...toLocal(u2, v1 + corridorM / 2))]);
       breezeways.push(true);
     }
     if (doubleLoaded) {
@@ -478,14 +695,38 @@ function layoutFloorplate(
         if (oAlongX === alongX) return u;
         return alongX ? (o.x1 + o.x2) / 2 : (o.y1 + o.y2) / 2;
       };
-      const cu1 = abutsStart ? meet(u1 - 0.6) : u1;
-      const cu2 = abutsEnd ? meet(u2 + 0.6) : u2;
-      corridors.push([toWorld(...toLocal(cu1, vm)), toWorld(...toLocal(cu2, vm))]);
+      const hall: [number, number] = frame ? [rowEnd(vm - corridorM / 2, vm + corridorM / 2, u1, true), rowEnd(vm - corridorM / 2, vm + corridorM / 2, u2, false)] : [u1, u2];
+      const cu1 = abutsStart ? meet(u1 - 0.6) : hall[0];
+      const cu2 = abutsEnd ? meet(u2 + 0.6) : hall[1];
+      corridors.push([put(...toLocal(cu1, vm)), put(...toLocal(cu2, vm))]);
       breezeways.push(false);
     }
     // where another bar meets this one's side, that stretch of the bank has no outside wall: no unit there (its
     // window would face the inside of the building), and the meeting bar's corridor comes through it
     const outerOf = (bank: { v1: number; v2: number }) => (bank.v2 >= v2 - 1e-6 ? { v: v2, s: 1 } : { v: v1, s: -1 });
+    // A home, core or room of a row. In a squared plate the real facade wanders either side of the arm's line: the
+    // outside wall goes to the facade's nearest point across the cell's own width, so the cell is a true rectangle
+    // that stays inside the plate and leaves no strip along the wall. It moves out only where the facade runs the
+    // cell's whole width (a cell at a junction has none), and the cell stops at its row's ends.
+    const cell = (bank: { v1: number; v2: number }, a: number, b: number): { ring: number[][]; center: [number, number] } => {
+      if (!frame) return { ring: rect(a, bank.v1, b, bank.v2), center: centerOf(a, bank.v1, b, bank.v2) };
+      const [start, stop] = ends[banks.indexOf(bank)] ?? [a, b];
+      const ua = Math.min(Math.max(a, start), stop), ub = Math.max(Math.min(b, stop), ua);
+      const { v, s } = outerOf(bank);
+      let wall: number | null = null, covered = 0;
+      for (const [p, q] of facing) {
+        const lo = Math.max(Math.min(p[0], q[0]), ua), hi = Math.min(Math.max(p[0], q[0]), ub);
+        if (hi <= lo) continue;
+        const vAt = (u: number) => p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]);
+        const near = s > 0 ? Math.min(vAt(lo), vAt(hi)) : Math.max(vAt(lo), vAt(hi));
+        if (Math.abs(near - v) > WALL_NEAR) continue;
+        covered += hi - lo;
+        wall = wall == null ? near : s > 0 ? Math.min(wall, near) : Math.max(wall, near);
+      }
+      const out = wall == null || ((wall - v) * s > 0 && covered < ub - ua - 0.02) ? v : wall;
+      const va = s < 0 ? out : bank.v1, vb = s > 0 ? out : bank.v2;
+      return { ring: rect(ua, va, ub, vb), center: centerOf(ua, va, ub, vb) };
+    };
     // Junction stretches that hold no core or corridor become back-of-house rooms, full bank deep.
     const unused = banks.map(()=>[] as Array<[number,number]>);
     const blocked = banks.map((bank, bankIdx) => {
@@ -493,7 +734,7 @@ function layoutFloorplate(
       const junctions=junctionPockets(r,v,s);
       const out: Array<[number,number]>=junctions.map(j=>[j.a,j.b]);
       const reserve=(a:number,b:number,location:'junction'|'inboard',kind:ConceptCoreKind='stair')=>{
-        cores.push({ring:rect(a,bank.v1,b,bank.v2),center:centerOf(a,bank.v1,b,bank.v2),location,kind});
+        cores.push({...cell(bank,a,b),location,kind});
       };
       for(const j of doubleLoaded?junctions:[]) {
         for(const [a,b] of j.all){
@@ -507,7 +748,7 @@ function layoutFloorplate(
       // the corner is a home (owner, 12-09: "You should never use an exterior corner unit space to put those things"):
       // it is as wide as the narrowest home this building's mix holds, so one always fits outboard of the stair
       const corner = Math.max(minFrontageM('1br'), Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
-      const end = bankIdx===0 ? u1+corner : u2-corner-stairWidthM;
+      const end = bankIdx===0 ? ends[bankIdx]![0]+corner : ends[bankIdx]![1]-corner-stairWidthM;
       let stairHere=false;
       if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
         out.push([end,end+stairWidthM]); reserve(end,end+stairWidthM,'inboard'); inboardQuota--; stairHere=true;
@@ -529,7 +770,7 @@ function layoutFloorplate(
     // Fill banks, least-filled first, cycling the proportion sequence until
     // the bar length is exhausted; `misses` counts consecutive types that fit
     // nowhere — a full cycle of misses means even the narrowest is out of room.
-    const cursors = banks.map(() => usable1);
+    const cursors = ends.map(([start]) => start);
     const widthIn = (m: Mix, bank: { v1: number; v2: number }) =>
       Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft / SQFT_PER_SQM / (bank.v2 - bank.v1));
     // the first place along the bank a unit this wide fits clear of the stretches with no outside wall
@@ -540,12 +781,11 @@ function layoutFloorplate(
     };
     const occupancy=banks.map(()=>[] as Array<{a:number;b:number;unit:UnitPoly}>);
     const place = (m: Mix, bankIdx: number, uw: number) => {
-      const bank = banks[bankIdx];
+      const bank = banks[bankIdx]!;
       const unit:UnitPoly={
-        ring: rect(cursors[bankIdx], bank.v1, cursors[bankIdx] + uw, bank.v2),
+        ...cell(bank, cursors[bankIdx]!, cursors[bankIdx]! + uw),
         type: m.type,
         label: UNIT_LABELS[m.type] ?? '?',
-        center: centerOf(cursors[bankIdx], bank.v1, cursors[bankIdx] + uw, bank.v2),
       };
       units.push(unit);
       occupancy[bankIdx]!.push({a:cursors[bankIdx]!,b:cursors[bankIdx]!+uw,unit});
@@ -558,7 +798,7 @@ function layoutFloorplate(
       const bankIdx = cursors.indexOf(Math.min(...cursors));
       const uw = widthIn(m, banks[bankIdx]);
       const at = clearAt(bankIdx, uw);
-      if (at + uw <= usable2 + 0.001) {
+      if (at + uw <= ends[bankIdx]![1] + 0.001) {
         cursors[bankIdx] = at;
         place(m, bankIdx, uw);
         misses = 0;
@@ -568,7 +808,7 @@ function layoutFloorplate(
         const other = 1 - bankIdx;
         const ow = widthIn(m, banks[other]);
         const oat = clearAt(other, ow);
-        if (oat + ow <= usable2 + 0.001) {
+        if (oat + ow <= ends[other]![1] + 0.001) {
           cursors[other] = oat;
           place(m, other, ow);
           misses = 0;
@@ -627,7 +867,8 @@ function layoutFloorplate(
     banks.forEach((bank,i)=>{
       const gaps=[...blocked[i]!.map(([a,b])=>({a,b})),...occupancy[i]!].sort((a,b)=>a.a-b.a);
       const types=[...perFloor].sort((a,b)=>widthIn(b,bank)-widthIn(a,bank));
-      let cursor=u1;
+      const [rowStart,rowStop]=ends[i]!;
+      let cursor=rowStart;
       const fill=(end:number)=>{
         while(units.length<MAX_UNITS){
           const m=types.find(t=>widthIn(t,bank)<=end-cursor+1e-6);
@@ -636,7 +877,7 @@ function layoutFloorplate(
         }
       };
       for(const item of gaps){if(item.a>cursor)fill(item.a);cursor=Math.max(cursor,item.b);}
-      if(cursor<u2)fill(u2);
+      if(cursor<rowStop)fill(rowStop);
       // No unused room on a floor: the homes in each stretch between cores and
       // junctions widen evenly to meet them, so no strip of window wall is left
       // over. A stretch too short for any home becomes a back-of-house room (an amenity is not stacked through every
@@ -649,12 +890,12 @@ function layoutFloorplate(
         const n=1;
         for(let k=0;k<n;k++){
           const x=a+(b-a)*k/n, y=a+(b-a)*(k+1)/n;
-          services.push({ring:rect(x,bank.v1,y,bank.v2),center:centerOf(x,bank.v1,y,bank.v2),...(name?{name}:{})});
+          services.push({...cell(bank,x,y),...(name?{name}:{})});
         }
       };
-      let lo=u1;
-      for(const [a,b] of [...blocked[i]!,[u2,u2] as [number,number]]){
-        const hi=Math.min(a,u2);
+      let lo=rowStart;
+      for(const [a,b] of [...blocked[i]!,[rowStop,rowStop] as [number,number]]){
+        const hi=Math.min(a,rowStop);
         if(hi-lo>.05){
           const run=occupancy[i]!.filter(o=>o.a>=lo-1e-6&&o.b<=hi+1e-6).sort((x,y)=>x.a-y.a);
           // Re-pack the stretch: the set of this scheme's types that fills it
@@ -671,8 +912,7 @@ function layoutFloorplate(
             for(const [k,o] of run.entries()){
               const width=squeeze?(o.b-o.a)-((o.b-o.a)-floor[k]!)*squeeze:(o.b-o.a)*(hi-lo)/total;
               o.a=at;o.b=at+width;at+=width;
-              o.unit.ring=rect(o.a,bank.v1,o.b,bank.v2);
-              o.unit.center=centerOf(o.a,bank.v1,o.b,bank.v2);
+              Object.assign(o.unit,cell(bank,o.a,o.b));
             }
           }else room(lo,hi);
         }
