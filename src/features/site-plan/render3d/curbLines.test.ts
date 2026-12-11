@@ -383,6 +383,48 @@ describe('curb and gutter on the single ground mesh', () => {
   }
 });
 
+describe('a curb on a street laid between parcels, on the single ground mesh', () => {
+  // the court plan above with its parcel and a neighbour's across a 40 ft gap to the south: the scene lays a street in
+  // the gap and a curb along each of its edges (Illustrated look). The survey rises to a ridge 1 ft inside the street,
+  // along the parcel's edge, under the curb's gutter: the mesh bends there, as a plan bends at a pad's edge or a tie-in.
+  const elements = [
+    el('bay-1', 'Parking', 'parking-bay', 20, 40, 90, 18, { parkingSpaces: 10 }),
+    el('aisle-1', 'Drive aisle', 'circulation', 20, 16, 90, 24),
+  ];
+  const ring = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(p => frame.fromFeet(p as [number, number]) as number[]);
+  const data0 = buildMassingData(elements, { parcelRing: ring(0, 0, 130, 80), contextParcels: [{ coordinates: [ring(0, -140, 130, -40)] }] });
+  const edge = Math.min(...data0.lawn[0]!.polygon[0]!.map(p => p[1]!)), ridge = edge - 1 * FT;
+  const hill = (_x: number, y: number) => -0.06 * Math.abs(y - ridge);
+  const terrain = { heightAt: hill, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + hill(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
+  const data = { ...data0, trees: [], terrain };
+
+  it('stands its gutter clear of the mesh: no curb top lies within 1/4 in of the ground under it, where it would flicker', () => {
+    const model = buildSiteModel(data, { keepParts: true, light: true });
+    try {
+      const mesh = model.groundMesh!.mesh;
+      const curbs = model.parts.filter(p => /^streets:.*:curb$/.test(p.owner));
+      expect(curbs.length).toBeGreaterThan(0);
+      let tops = 0, close = 0;
+      for (const { geometry } of curbs) {
+        const a = geometry.getAttribute('position');
+        for (let i = 0; i + 2 < a.count; i += 3) {
+          const v = [0, 1, 2].map(k => [a.getX(i + k), a.getY(i + k), a.getZ(i + k)] as const);
+          // an up-facing top (a face standing on the ground meets it, and cannot flicker against it)
+          const u = [0, 1, 2].map(k => v[1]![k]! - v[0]![k]!), w = [0, 1, 2].map(k => v[2]![k]! - v[0]![k]!);
+          const n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+          if (Math.abs(n[2]!) < 0.7 * Math.hypot(n[0]!, n[1]!, n[2]!)) continue;
+          const cx = (v[0]![0] + v[1]![0] + v[2]![0]) / 3, cy = (v[0]![1] + v[1]![1] + v[2]![1]) / 3, cz = (v[0]![2] + v[1]![2] + v[2]![2]) / 3;
+          if (Math.abs(cy - ridge) > 1) continue;
+          tops++;
+          if (Math.abs(cz - mesh.heightAt(cx, cy)) < 0.25 * IN) close++;
+        }
+      }
+      expect(tops).toBeGreaterThan(50);
+      expect(close).toBe(0);
+    } finally { model.dispose(); }
+  });
+});
+
 describe('two curbs that meet at a court corner', () => {
   // As the plan gives them at 468 Ponder Pl: a bay's curb runs to the court's corner and on by a 1/32 in stub, and the
   // drive's curb starts at the stub's end and turns the corner. The paving is on the left of each. Behind the curb the

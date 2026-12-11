@@ -1666,14 +1666,24 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // a mapped street, along every edge where the strip meets ground; open where it meets another street, a mapped road
   // or the plan's own pavement, so junctions and drives stay open
   if (real && streetPavement.length) {
-    const paved = (x: number, y: number) => inMappedFrontage(x, y) || inInferredStreet(x, y) || pavedAt(x, y) || (mappedRoadSegments.length > 0 && distanceToRoad(x, y) < 3.65);
+    // (on the single mesh the plan's own curbs, gutter and back, count as paving here: a street's curb that ran on over a
+    // court's curb at a drive's mouth stood in it, the two tops 6 in up flickering against each other at 451 Ponder Pl)
+    const planCurbs = (groundMesh?.regions ?? []).filter(r => r.owner.startsWith('curb:')).map(r => {
+      const ring = r.rings[0] ?? [];
+      return { rings: r.rings, x0: Math.min(...ring.map(p => p[0]!)), x1: Math.max(...ring.map(p => p[0]!)), y0: Math.min(...ring.map(p => p[1]!)), y1: Math.max(...ring.map(p => p[1]!)) };
+    });
+    const onPlanCurb = (x: number, y: number) => planCurbs.some(c => x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1 && pointInPolygon(x, y, c.rings));
+    const paved = (x: number, y: number) => inMappedFrontage(x, y) || inInferredStreet(x, y) || pavedAt(x, y) || (mappedRoadSegments.length > 0 && distanceToRoad(x, y) < 3.65) || onPlanCurb(x, y);
     streetPavement.forEach(([q], k) => {
       if (!q) return;
       if (q.length < 3) return;
       owner = `streets:gap-${k}:curb`;
       // the curb follows the road's edge, not every notch in the strip (owner, 12-04: "The curbs should be part of the
       // road and more fluid")
-      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: meshed ? 0 : GROUND.streetGap, back: meshed ? 0 : GROUND.parcelLawn }), [206, 198, 183, 255]);
+      // (on the single mesh its gutter stands 3/8 in higher, as paint does: the street's edge is no line of the mesh, and
+      // where the ground under the gutter bends between two points it is laid on, the gutter sank to it and flickered
+      // against the lawn, 27 sq ft at 451 Ponder Pl. Its edge drawn from the plan is ground mesh step 8.)
+      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: meshed ? PAINT_OVER_GROUND_M : GROUND.streetGap, back: meshed ? 0 : GROUND.parcelLawn }), [206, 198, 183, 255]);
     });
   }
 
