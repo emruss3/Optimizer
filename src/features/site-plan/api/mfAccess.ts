@@ -90,6 +90,11 @@ export const ringOf = (el: Element): number[][] | null => {
   return r && r.length >= 4 ? r : null;
 };
 
+/** Every ring of a polygon: the outline and its holes. A parking row that is an island in the aisles sits in a hole of
+ *  the drive (1011 21st Ave N, 12-11), so its gap to the drive is to the hole, not to the outline. */
+const ringsOf = (el: Element): number[][][] =>
+  ((el.geometry?.coordinates ?? []) as unknown as number[][][]).filter(r => Array.isArray(r) && r.length >= 4 && Array.isArray(r[0]));
+
 type Bay = { id: string; ring: number[][]; stalls: number | null };
 
 function bayStalls(el: Element): number | null {
@@ -265,6 +270,8 @@ export function mfAccessSummary(
   streetEdge: number[][] | null = null,
 ): MfAccessSummary {
   const drives = collectDrives(elements);
+  // all rings of each drive (outline and holes), in the same order as drives
+  const driveRings = elements.filter(e => e.type === 'circulation' && ringOf(e) != null).map(ringsOf);
   const bays = collectBays(elements);
   const empty = { curb: false, bays: bays.length, served: 0, drives: drives.length, stallsServed: null as number | null, stallsStriped: null as number | null };
   const edge = curbEdge(parcelRing, streetEdge);
@@ -286,7 +293,7 @@ export function mfAccessSummary(
 
   const servedMask = bays.map(b => {
     for (let i = 0; i < drives.length; i++) {
-      if (ringDistance(b.ring, drives[i]!) <= tolM && curbRoots.has(comps[i]!)) return true;
+      if (curbRoots.has(comps[i]!) && (driveRings[i] ?? [drives[i]!]).some(r => ringDistance(b.ring, r) <= tolM)) return true;
     }
     return false;
   });
