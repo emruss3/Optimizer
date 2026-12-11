@@ -1,5 +1,5 @@
 import clipping from 'polygon-clipping';
-import { computeFloorplate, DEFAULT_CORRIDOR_M, SERVICE_PROGRAM, type ConceptCoreKind } from '../../../components/site-planner/unitLayout';
+import { computeFloorplate, DEFAULT_CORRIDOR_M, SERVICE_PROGRAM, type ConceptCoreKind, type FloorplateExitTravel } from '../../../components/site-planner/unitLayout';
 import { pointInPolygon, polygonArea, type Pt } from '../scene/frame';
 import { fitThreeBedroom } from './threeBedroomStudy';
 import type { SceneBuilding, ScenePolygons } from '../scene/types';
@@ -37,6 +37,8 @@ export interface StudyPlate {
   services: Pt[][];
   /** The use of each back-of-house room, parallel to services. */
   serviceNames: string[];
+  /** Exit-access travel against IBC Table 1017.2 after stair placement (MF-6). */
+  exitTravel?: FloorplateExitTravel;
 }
 const FT = 0.3048;
 const DEFAULT_CORRIDOR_FT = DEFAULT_CORRIDOR_M / FT;
@@ -246,7 +248,7 @@ function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
   if (!plate.units.length) return null;
   const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
   const corridorFt=building.apartmentBrief?.corridorFt??DEFAULT_CORRIDOR_FT;
-  return {footprint,corridors,corridorFt,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),serviceNames:plate.services.map(c=>c.name??'Service'),units:plate.units.map((u,key)=>{
+  return {footprint,corridors,corridorFt,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),serviceNames:plate.services.map(c=>c.name??'Service'),...(plate.exitTravel?{exitTravel:plate.exitTravel}:{}),units:plate.units.map((u,key)=>{
     const ring=u.ring.map(f);
     // a home that fits is its fitted module: the outside wall on the real facade
     return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint,corridorFt)};

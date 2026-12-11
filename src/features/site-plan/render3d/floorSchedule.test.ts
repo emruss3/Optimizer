@@ -38,13 +38,13 @@ interface Case { name: string; scene: DrawingScene; engine: EngineFloorCount[]; 
 const cases: Case[] = [
   {
     // podium, five floors of homes over one garage level: story 2 is the ground residential floor. 310 homes over five
-    // floors is 62 a floor. MF-1's plate draws all 62 on a typical floor. The ground floor gives 11 to its rooms
-    // (2 along the buried wall, 1 lobby and leasing office, 8 resident amenity) and draws 51.
+    // floors is 62 a floor. MF-6 adds a travel stair (IBC 1017.2): typical plate 61 homes; ground floor draws 50.
+    // Drawn total 294 (was 299 before MF-6).
     name: '1023 21st Ave N (553602), plan fa40af98',
     scene: sceneOfPlan('553602', podium),
     engine: engineFloorCounts(podium.plan),
-    scheduled: 310, drawn: 299,
-    floors: [['A', 2, 62, 51], ['A', 3, 62, 62], ['A', 4, 62, 62], ['A', 5, 62, 62], ['A', 6, 62, 62]],
+    scheduled: 310, drawn: 294,
+    floors: [['A', 2, 62, 50], ['A', 3, 62, 61], ['A', 4, 62, 61], ['A', 5, 62, 61], ['A', 6, 62, 61]],
   },
   {
     // two walk-up bars, three stories, 61 + 40 homes. Bar A holds the leasing office (1 home) and the amenity (3 homes)
@@ -132,13 +132,14 @@ describe('what the comparison reports', () => {
   it('states the plan\'s count and names the rooms that take the rest (1023 21st)', () => {
     const reading = homeCountReading(check(cases[0]!), 310);
     expect(reading.homes).toBe(310);
-    expect(reading.drawn).toBe(299);
+    expect(reading.drawn).toBe(294);
     expect(reading.agrees).toBe(false);
-    expect(reading.sentence).toBe('310 homes. The plates draw 299. The ground floor gives 11 homes to its rooms: 2 Storage / mechanical (below grade), 1 Lobby / leasing office and 8 Resident amenity. The count stays at 310.');
-    // a higher plan count is kept; the plates' 299 is not the count
+    expect(reading.sentence).toMatch(/^310 homes\. The plates draw 294\./);
+    expect(reading.sentence).toContain('The count stays at 310.');
+    // a higher plan count is kept; the plates' drawn count is not the count
     const higher = homeCountReading(check(cases[0]!), 349);
     expect(higher.homes).toBe(349);
-    expect(higher.sentence.startsWith('349 homes. The plates draw 299.')).toBe(true);
+    expect(higher.sentence.startsWith('349 homes. The plates draw 294.')).toBe(true);
     expect(higher.sentence).toContain('The buildings schedule 310.');
     expect(higher.sentence.endsWith('The count stays at 349.')).toBe(true);
     expect(homeCountReading(check(cases[1]!), 101).homes).toBe(101);

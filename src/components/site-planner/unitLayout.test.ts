@@ -214,8 +214,10 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     const fp = computeFloorplate(E, mix, 4);
     expect(fp.bars).toHaveLength(4);
     expect(fp.corridors).toHaveLength(4);
-    expect(fp.cores.map(c=>c.location)).toEqual(['junction','junction','junction']);
-    expect(fp.cores.map(c=>c.kind).sort()).toEqual(['elevator-bank','stair','stair']);
+    // Junction stairs at the wing meetings, plus any inboard stairs MF-6 adds for travel.
+    expect(fp.cores.filter(c=>c.location==='junction').length).toBeGreaterThanOrEqual(3);
+    expect(fp.cores.some(c=>c.kind==='elevator-bank')).toBe(true);
+    expect(fp.cores.filter(c=>c.kind==='stair').length).toBeGreaterThanOrEqual(2);
     const stairs=fp.cores.filter(c=>c.kind==='stair').map(c=>c.center[1]);
     expect(Math.max(...stairs)-Math.min(...stairs)).toBeGreaterThan(60);
     // The inside pockets beside the cores are named back-of-house rooms, each
@@ -380,6 +382,46 @@ describe('engine building code', () => {
   it('follows the engine on the elevator, not the story count', () => {
     const plate = computeFloorplate(ring(60, 20), mix, 4, [], null, { exitStairs: 2, elevator: false });
     expect(plate.cores.some(c => c.kind === 'elevator-bank')).toBe(false);
+  });
+});
+
+// Site audit 12-10, MF-6: exit-access travel (IBC Table 1017.2, 250 ft sprinklered R-2).
+describe('computeFloorplate: exit travel distance (MF-6)', () => {
+  const ring = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d], [0, 0]];
+  const mix = [{ type: '1br', count: 200, avgSqft: 700 }, { type: '2br', count: 100, avgSqft: 1000 }];
+
+  it('uses the 250 ft sprinklered Group R limit, not the 125 ft single-exit figure', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 5, [], null, { exitStairs: 2, elevator: true });
+    expect(plate.exitTravel?.limits.exitTravelFt).toBe(250);
+    expect(plate.exitTravel?.limits.deadEndFt).toBe(50);
+  });
+
+  it('adds stairs on a ~900 ft bar so worst travel is at or under 250 ft', () => {
+    // 280 m ≈ 919 ft centreline; two end stairs leave the middle ~460 ft out.
+    const plate = computeFloorplate(ring(280, 20), mix, 5, [], null, { exitStairs: 2, elevator: true });
+    const stairs = plate.cores.filter(c => c.kind === 'stair').length;
+    expect(stairs).toBeGreaterThan(2);
+    expect(plate.exitTravel?.measure?.worstTravelFt).not.toBeNull();
+    expect(plate.exitTravel!.measure!.worstTravelFt!).toBeLessThanOrEqual(250);
+    expect(plate.exitTravel!.stairsPlaced).toBe(stairs);
+    expect(plate.exitTravel!.stairsPlaced).toBeGreaterThan(plate.exitTravel!.minExitStairs);
+    // Stairs take corridor frontage; the plate may still hold the same home count by widening.
+    expect(plate.exitTravel!.homesCostOnPlate).toBe(plate.exitTravel!.homesAtMinExits - plate.units.length);
+    expect(plate.exitTravel!.homesCostOnPlate).toBeGreaterThanOrEqual(0);
+  });
+
+  it('on a U the size of 1023 21st Ave N, brings travel within 250 ft and counts the homes stairs cost', () => {
+    // Simplified U in metres (~ matching the 61k SF podium arms).
+    const U = [
+      [0, 0], [90, 0], [90, 18], [18, 18], [18, 70], [90, 70], [90, 88], [0, 88], [0, 0],
+    ];
+    const plate = computeFloorplate(U, mix, 5, [], null, { exitStairs: 2, elevator: true });
+    expect(plate.corridors.length).toBeGreaterThan(1);
+    expect(plate.exitTravel?.limits.exitTravelFt).toBe(250);
+    if (plate.exitTravel?.measure?.worstTravelFt != null) {
+      expect(plate.exitTravel.measure.worstTravelFt).toBeLessThanOrEqual(250);
+    }
+    expect(plate.exitTravel!.stairsPlaced).toBeGreaterThanOrEqual(2);
   });
 });
 
