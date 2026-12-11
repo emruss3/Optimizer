@@ -46,3 +46,37 @@ export function residualWords(r: UnitMixReconciliation): string | null {
   if (r.residual > 0) return `${r.residual} home${r.residual === 1 ? '' : 's'} without a type in the unit mix (the mix lists ${r.mixUnits} of ${r.plannedUnits})`;
   return `the unit mix lists ${r.mixUnits} homes, ${-r.residual} more than the ${r.plannedUnits} the plan counts`;
 }
+
+/**
+ * The unit program's two drawn columns, named (1011 21st Ave N, live build 32daa61: a column headed "Drawn" summed to
+ * 127, the plan's homes, while the sentence above it said the plates draw 121). "In the plan" is the plan's homes by
+ * type, the count the pro forma keeps; "Plates draw" is what the floor plates draw by type. Null where they agree.
+ */
+export interface ProgramColumns {
+  planMix: Record<string, number>;
+  platesMix: Record<string, number> | null;
+  planTotal: number;
+  platesTotal: number | null;
+  note: string | null;
+}
+
+const mixTotal = (m: Record<string, number>) => Object.values(m).reduce((t, v) => t + (Number.isFinite(v) ? v : 0), 0);
+
+/**
+ * `financed` is the count the pro forma prices (its unit program). The note calls the plan's homes "the count priced
+ * here" only where that count is the plan's; where the pro forma prices another count it says so instead.
+ */
+export function programColumns(planMix: Record<string, number>, platesMix: Record<string, number> | null | undefined, financed?: number | null): ProgramColumns {
+  const planTotal = mixTotal(planMix);
+  const types = [...new Set([...Object.keys(planMix), ...Object.keys(platesMix ?? {})])];
+  const differ = !!platesMix && types.some(t => (planMix[t] ?? 0) !== (platesMix[t] ?? 0));
+  if (!differ) return { planMix, platesMix: null, planTotal, platesTotal: null, note: null };
+  const platesTotal = mixTotal(platesMix!);
+  const gap = planTotal - platesTotal;
+  const n = (v: number) => v.toLocaleString('en-US');
+  const priced = financed == null || !Number.isFinite(financed) ? ''
+    : Math.round(financed) === planTotal ? ', the count priced here' : ` (the pro forma prices ${n(Math.round(financed))})`;
+  const note = `In the plan: the plan's ${n(planTotal)} homes by type${priced}. Plates draw: the ${n(platesTotal)} homes the floor plates draw by type`
+    + `${gap > 0 ? `, ${n(gap)} fewer; the count stays at ${n(planTotal)}` : gap < 0 ? `, ${n(-gap)} more than the plan` : ', the same count in another mix'}.`;
+  return { planMix, platesMix: platesMix!, planTotal, platesTotal, note };
+}

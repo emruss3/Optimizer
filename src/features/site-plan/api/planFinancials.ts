@@ -133,7 +133,7 @@ export interface FinancialsResult {
   };
   operations?: {
     revenue?: Array<{ line: string; amount?: number; units?: number; rent_month?: number }>;
-    expenses?: Array<{ line: string; amount?: number; per_unit?: number }>;
+    expenses?: Array<{ line: string; amount?: number; per_unit?: number; appraised_value?: number; assessment_ratio?: number; rate_per_100?: number }>;
     gross_potential_rent?: number; egi?: number; total_expenses?: number; noi?: number; noi_margin?: number; rent_basis?: string;
   };
   budget?: EngineBudgetLine[];

@@ -283,5 +283,8 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   });
   it.todo('GP-2: the basement volume (the B1 garage level) shows on the Grading tab and in its earthwork');
   it.todo('NUM-8: an accepted edit changes the revision, the stall count and the pricing request together');
-  it.todo('NUM-11 / GP-7 (3D-7): the Grading tab and the 3D read one grading; walk steps and cross-slope agree');
+  // GP-7 / 3D-7: covered by gradingReport.test.ts (mf553602 finished-walk list agrees on the tab and the panel).
+  // NUM-11 step 2 (pass the workspace grade into the 3D) still waits on ground-mesh step 7.
+  it.todo('NUM-11 step 2: the Grading tab and the 3D read one grading object');
+
 });

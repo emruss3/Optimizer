@@ -346,3 +346,34 @@ describe('a wall\'s step that the outline of a finish carries', () => {
     expect(lawn, 'faces along the carried step not owned by the wall').toBe(0);
   });
 });
+
+describe('where the mesh holds the plan to 1/2 in', () => {
+  it('on the parcel and 10 ft round it, and on a mapped street wherever it runs; not on the ground 20 ft off the parcel', () => {
+    const data = plan();
+    const ring = data.lawn[0]!.polygon[0]!;
+    // the middle of the parcel's longest edge, and the way out of the parcel there
+    let best = 0, mid = [0, 0], out = [0, 0];
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const a = ring[i]!, b = ring[i + 1]!, l = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
+      if (l <= best) continue;
+      best = l; mid = [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2];
+      out = [(b[1]! - a[1]!) / l, -(b[0]! - a[0]!) / l];
+    }
+    if (pointInPolygon(mid[0]! + out[0]! * 0.5, mid[1]! + out[1]! * 0.5, [ring])) out = [-out[0]!, -out[1]!];
+    const off = (m: number): [number, number] => [mid[0]! + out[0]! * m, mid[1]! + out[1]! * m];
+    // a mapped street 60 ft off the parcel, along it
+    const along = [-out[1]!, out[0]!], [sx, sy] = off(18);
+    data.roads.push({ id: 'test-far-road', path: [[sx - along[0]! * 40, sy - along[1]! * 40], [sx + along[0]! * 40, sy + along[1]! * 40]] });
+    const model = build(data, true);
+    try {
+      const fine = model.groundMesh!.fine;
+      expect(fine(...off(-2))).toBe(true);
+      expect(fine(...off(2))).toBe(true);
+      // (the ground 20 ft off is the survey, held to 6 in: held to 1/2 in out to 33 ft, the neighbours' lawns were 15,000
+      // of 177,000 triangles at 2400 W Heiman St)
+      expect(fine(...off(6))).toBe(false);
+      expect(fine(...off(18))).toBe(true);
+      expect(fine(...off(30))).toBe(false);
+    } finally { model.dispose(); }
+  });
+});

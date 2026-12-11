@@ -35,6 +35,7 @@ import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeck
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
 export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
 import { ProgressRing } from './ProgressRing';
+import { programColumns } from './unitMixReconcile';
 
 /* ── header ────────────────────────────────────────────────────────────── */
 
@@ -669,6 +670,8 @@ export const FinancialsPage: React.FC<{
   onRun: () => void;
   drawnUnits: number | null;
   drawnMix: Record<string, number> | null;
+  /** what the floor plates draw, by unit type, where they draw other than the plan */
+  platesMix?: Record<string, number> | null;
   planLine: string | null;
   openCheck: string | null;
   /** the existing Financials panel: shown while there is no proforma (its loading, error and unavailable states) */
@@ -683,7 +686,7 @@ export const FinancialsPage: React.FC<{
   /** what the design's takeoff lacks for its product, when it is incomplete */
   takeoffMissing?: string[];
   onDrawPlan?: () => void;
-}> = ({ state, land = null, hasPlan = true, designState, takeoffMissing = [], onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
+}> = ({ state, land = null, hasPlan = true, designState, takeoffMissing = [], onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, platesMix = null, planLine, openCheck, panel, frontier, onViewCheck }) => {
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
@@ -693,6 +696,7 @@ export const FinancialsPage: React.FC<{
   const money = (v: number | null | undefined) => usd(v, true);
   const cap = (s: string) => `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`;
   const financed = f ? (f.unit_program?.units ?? f.units ?? null) : null;
+  const columns = drawnMix ? programColumns(drawnMix, platesMix, financed) : null;
   // no budget line shows a negative cost: credits fold into the line they credit; one that credits nothing is a caveat
   const shownBudget = foldBudgetCredits(f?.budget);
   const flags = [...(f?.flags ?? []), ...shownBudget.issues.map(issue => `caveat: budget · ${issue}`)].map(readFlag);
@@ -890,8 +894,12 @@ export const FinancialsPage: React.FC<{
           <section className="rounded-xl border border-gray-200 bg-white px-5 py-3">{controls}</section>
           <Card title={`Market comps${f.unit_program?.n_comps ? ` · rents from ${f.unit_program.n_comps} comps` : ''}`} testid="financials-page-comps">
             {f.unit_program?.by_type?.length
-              ? <T head={['Type', 'Units financed', ...(drawnMix ? ['Drawn'] : []), 'Share', 'Net SF', 'Rent / month']}
-                  rows={[...f.unit_program.by_type].sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(drawnMix ? [String(drawnMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])} />
+              ? <>
+                <T head={['Type', 'Units financed', ...(columns ? ['In the plan'] : []), ...(columns?.platesMix ? ['Plates draw'] : []), 'Share', 'Net SF', 'Rent / month']}
+                  rows={[...f.unit_program.by_type].sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(columns ? [String(columns.planMix[t.unit_type] ?? 0)] : []), ...(columns?.platesMix ? [String(columns.platesMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])
+                    .concat(columns ? [['Total', String(f.unit_program.by_type.reduce((s, t) => s + (t.units ?? 0), 0)), String(columns.planTotal), ...(columns.platesTotal != null ? [String(columns.platesTotal)] : []), '', '', '']] : [])} />
+                {columns?.note && <p className="mt-1 text-[13px] text-gray-600" data-testid="financials-page-program-columns">{columns.note}</p>}
+              </>
               : <p className="text-sm text-gray-500">The proforma did not report rents by unit type for this plan.</p>}
           </Card>
           {flags.length > 0 && (

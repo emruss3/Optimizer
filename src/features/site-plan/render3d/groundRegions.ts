@@ -39,8 +39,11 @@ export interface GroundPlan {
   /** walk ribbons the scene lays (plan walks not replaced by a graded walk) */
   walks: Array<{ owner: string; path: number[][]; widthM: number; strip: boolean }>;
   walk: { concrete: readonly number[]; strip: readonly number[] };
-  /** drawn by their own code, so only cut out of the ground: graded walks, basins, stoop walks, aprons, pools */
-  cutOut: Array<{ owner: string; polygon: ClipPolygon }>;
+  /** drawn by their own code, so only cut out of the ground: graded walks, basins, stoop walks, aprons, pools. One with
+   *  a `fill` is a region of the mesh in that finish, as high as the plan there and drawn (a basin in Review); a look
+   *  that draws the place itself leaves the part out (the rendering's rain garden: `fill.hidden`). Either way the mesh
+   *  is cut the same, so two looks share it. */
+  cutOut: Array<{ owner: string; polygon: ClipPolygon; fill?: GroundFinish & { hidden?: boolean } }>;
   /** The plan's curb lines (curbLines.ts), each with the paving it edges (its gutter stays on that paving). The curb's
    *  top and back are cut out (the swept curb draws them); its gutter is a concrete finish of the paving. */
   curbs: Array<{ owner: string; path: number[][]; paving: ClipPolygon[] }>;
@@ -48,13 +51,21 @@ export interface GroundPlan {
   /** what a retaining wall's face and a pad's edge are drawn in */
   wall: { slot: string; color: readonly number[] };
   plinth: { slot: string; color: readonly number[] };
+  /** The mapped public streets, as the plan's ground: a 24 ft carriageway (`road.asphalt`), a walk 17 to 22 ft off the
+   *  middle each side (`road.walk`) and the verge to 22 ft (`road.verge`), each at the plan's heights. Their curbs are
+   *  lines the scene gives in `curbs`. */
+  roads?: Array<{ owner: string; path: number[][] }>;
+  road?: { asphalt: { slot: string; color: readonly number[] }; walk: { slot: string; color: readonly number[] }; verge: { slot: string; color: readonly number[] } };
+  /** a frontage apron's bands (frontageGrade apronBands, each within its drive's outline), drawn in `apron` */
+  aprons?: Array<{ owner: string; rings: number[][][] }>;
+  apron?: { slot: string; color: readonly number[] };
   /** cut the mesh on the bends round each pad (the walk's edge, the end of the 10 ft slope away) */
   padBends?: boolean;
 }
 
 /** The order finishes are drawn in. It never sets a height. */
 export const GROUND_PRIORITY = {
-  inferredStreet: 2, neighbour: 5, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
+  inferredStreet: 2, neighbour: 5, roadVerge: 6, roadWalk: 7, road: 8, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
   paving: 60, street: 70, gutter: 72, curb: 75, cutOut: 80,
 } as const;
 
@@ -70,6 +81,18 @@ const inRing = (x: number, y: number, r: number[][]): boolean => {
   }
   return c;
 };
+
+/** The widths of a mapped street's parts, m, as the scene drew them on the old ground (streetDetails): the carriageway
+ *  24 ft, the walk from 17 ft 3 in to 21 ft 8 in off the middle, the verge out to 22 ft. */
+export const MAPPED_ROAD_M = { asphalt: 7.3, walkNear: 5.25, walkFar: 6.6, verge: 13.4 } as const;
+
+/** The outline of a mapped street's carriageway, walks (both sides) or whole verge, along its middle line. */
+export function mappedRoadOutline(path: number[][], part: 'asphalt' | 'walk' | 'verge'): ClipPolygon[] {
+  if (part === 'asphalt') return ribbonOutline(path, MAPPED_ROAD_M.asphalt);
+  if (part === 'verge') return ribbonOutline(path, MAPPED_ROAD_M.verge);
+  const outer = ribbonOutline(path, 2 * MAPPED_ROAD_M.walkFar), inner = ribbonOutline(path, 2 * MAPPED_ROAD_M.walkNear);
+  try { return inner.length ? outer.flatMap(o => polygonClipping.difference(o, ...inner)) : outer; } catch { return []; }
+}
 
 /** A walk ribbon's outline: the scene draws it as a strip to each stretch of its line and a disc at each joint. */
 function ribbonOutline(path: number[][], width: number): ClipPolygon[] {
@@ -94,7 +117,7 @@ export interface GroundRegions {
   lines: GroundLine[];
   /** the square of ground the mesh draws: the site and the land round it, out to where the survey has eased level */
   window: [number, number, number, number];
-  /** on the property (the parcel and 33 ft round it): where the mesh holds the plan to 1/2 in */
+  /** on the property (the parcel, 10 ft round it, and the paving 33 ft round it): where the mesh holds the plan to 1/2 in */
   fine: (x: number, y: number) => boolean;
   /** the plan polygons that are regions: the scene draws no solid for them */
   drawn: Set<Polygon>;
@@ -121,6 +144,13 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   if (plan.neighbourLawn) for (const c of data.contextPolygons) {
     if (c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3) lawn(q => q.neighbourLawn && { owner: 'context-parcels', slot: 'grass|flat', color: q.neighbourLawn }, GROUND_PRIORITY.neighbour, xy([c.polygon[0]!]));
   }
+  // (a mapped street is over the neighbours' lawns, which often run to its middle, and under the parcel and all it holds)
+  const roadRings: number[][][] = [];
+  for (const r of plan.roads ?? []) {
+    for (const o of mappedRoadOutline(r.path, 'verge')) lawn(q => q.road ? { owner: `${r.owner}:verge`, ...q.road.verge } : null, GROUND_PRIORITY.roadVerge, xy(o));
+    for (const o of mappedRoadOutline(r.path, 'walk')) { hard(q => q.road ? { owner: `${r.owner}:walk`, ...q.road.walk } : null, GROUND_PRIORITY.roadWalk, xy(o)); roadRings.push(xy(o)[0]!); }
+    for (const o of mappedRoadOutline(r.path, 'asphalt')) { hard(q => q.road ? { owner: r.owner, ...q.road.asphalt } : null, GROUND_PRIORITY.road, xy(o)); roadRings.push(xy(o)[0]!); }
+  }
   for (const l of data.lawn) if ((l.polygon[0]?.length ?? 0) >= 3) lawn(q => ({ owner: 'site', slot: 'grass|flat', color: q.parcelLawn }), GROUND_PRIORITY.parcel, xy([l.polygon[0]!]));
   if (plan.lotLawn) data.lots.forEach((lot, i) => { if (lot.length >= 3) lawn(q => q.lotLawn && { owner: `lot:${i + 1}`, slot: 'grass|flat', color: q.lotLawn(i) }, GROUND_PRIORITY.lot, xy([lot])); });
   for (const p of data.polygons) {
@@ -134,6 +164,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     if (f.grass) lawn(again, p.stormwaterRole ? GROUND_PRIORITY.stormwater : GROUND_PRIORITY.planted, xy(p.polygon));
     else hard(again, pavingPriority(p.kind), xy(p.polygon));
   }
+  // (a frontage apron is the plan's own paving: the frontage grade it was drawn at is the plan's there)
+  for (const a of plan.aprons ?? []) hard(q => q.apron ? { owner: a.owner, slot: q.apron.slot, color: q.apron.color } : null, GROUND_PRIORITY.driveway, xy(a.rings));
   for (const w of plan.walks) {
     for (const outline of ribbonOutline(w.path, w.widthM)) hard(q => ({ owner: w.owner, slot: 'concrete|flat', color: q.walk.concrete }), GROUND_PRIORITY.walkRibbon, xy(outline));
     if (w.strip) for (const outline of ribbonOutline(w.path, w.widthM / 2)) lawn(q => ({ owner: w.owner, slot: 'grass|flat', color: q.walk.strip }), GROUND_PRIORITY.walkStrip, xy(outline));
@@ -157,7 +189,13 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     for (const g of gutter) if ((g[0]?.length ?? 0) >= 4) hard(curbFinish, GROUND_PRIORITY.gutter, xy(g));
     for (const band of curbStrip(c.path, 0, CURB_BACK_M, joins[ci])) { finishes.push(curbFinish); regions.push({ ...curbFinish(plan)!, priority: GROUND_PRIORITY.curb, rings: xy(band), heightClass: shade++, paved: true, emit: false }); }
   }
-  for (const c of plan.cutOut) {
+  for (const [ci, c] of plan.cutOut.entries()) {
+    if (c.fill) {
+      const filled: Finisher = q => { const f = q.cutOut[ci]?.fill; return f ? only(f) : null; };
+      finishes.push(filled);
+      regions.push({ ...only(c.fill), priority: GROUND_PRIORITY.cutOut, rings: xy(c.polygon), heightClass: shade++, paved: true });
+      continue;
+    }
     const cut: GroundFinish = { owner: c.owner, slot: 'plain|flat', color: [255, 255, 255, 255] };
     finishes.push(() => cut);
     regions.push({ ...cut, priority: GROUND_PRIORITY.cutOut, rings: xy(c.polygon), heightClass: shade++, paved: true, emit: false });
@@ -245,6 +283,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   // crown is a ridge of the mesh and not shaved off by cells that straddle it (0.4 in low along 2400 W Heiman St's
   // street without it, and its running grade out by up to 2.3%).
   for (const l of data.streetLines ?? []) if (l.path.length >= 2) lines.push({ kind: 'crease', path: l.path.map(p => [p[0] ?? 0, p[1] ?? 0]) });
+  // (a mapped street's crown too: cut across, the cells drew it 1/4 in under the plan all along 1023 21st Ave N's streets)
+  for (const r of plan.roads ?? []) lines.push({ kind: 'crease', path: r.path.map(p => [p[0] ?? 0, p[1] ?? 0]) });
 
   // ---- the window: everything the plan draws, grown side by side until the survey has eased to one level all along
   // that side (it does so 200 ft past its own grid). There the mesh's border is level and meets the plate that runs on
@@ -270,7 +310,17 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   }
 
   const parcel = xy([data.lawn[0]?.polygon[0] ?? []])[0]!;
-  const margin = 10;
+  // The plan is held to 1/2 in on the property, on the ground within 10 ft of it, and on the paving within 33 ft of it
+  // (the street in front, its walk and curb, a neighbour's drive). The neighbours' lawns past 10 ft are held to 6 in, as
+  // all ground further off is: they are the survey, not the plan's grading, and held to 1/2 in out to 33 ft they were
+  // 15,000 of 177,000 triangles at 2400 W Heiman St.
+  const margin = 10, near = 3;
+  const pavedBoxes = regions.filter(r => r.paved && (r.rings[0]?.length ?? 0) >= 3).map(r => {
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const v of r.rings[0]!) { a = Math.min(a, v[0]!); b = Math.max(b, v[0]!); c = Math.min(c, v[1]!); d = Math.max(d, v[1]!); }
+    return { ring: r.rings[0]!, x0: a, x1: b, y0: c, y1: d };
+  });
+  const pavedAt = (x: number, y: number): boolean => pavedBoxes.some(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inRing(x, y, b.ring));
   let px0 = Infinity, px1 = -Infinity, py0 = Infinity, py1 = -Infinity;
   for (const p of parcel) { px0 = Math.min(px0, p[0]!); px1 = Math.max(px1, p[0]!); py0 = Math.min(py0, p[1]!); py1 = Math.max(py1, p[1]!); }
   const PN = parcel.length, PX = new Float64Array(PN), PY = new Float64Array(PN);
@@ -288,7 +338,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   const edgeDist = (x: number, y: number): number => Math.sqrt(edgeDist2(x, y));
   const exactFine = (x: number, y: number): boolean => {
     if (inRing(x, y, parcel)) return true;
-    return edgeDist2(x, y, margin * margin) < margin * margin;
+    const d2 = edgeDist2(x, y, near * near);
+    return d2 < near * near || (d2 < margin * margin && pavedAt(x, y));
   };
   // (the mesh asks for every cell's corners and middle: each 1 m square that lies wholly on the property or wholly off
   // it is told once, and only a square the line 33 ft round the parcel crosses is worked out point by point)
@@ -296,7 +347,17 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   const GW = Math.ceil(px1 + margin + 1) - gx0 + 1, GH = Math.ceil(py1 + margin + 1) - gy0 + 1;
   const sqFine = parcel.length >= 3 && GW > 0 && GH > 0 && GW * GH < 4_000_000 ? new Int8Array(GW * GH).fill(-1) : null;
   const HALF_DIAG = Math.SQRT1_2 * SQ + 1e-6;
-  const fine = (x: number, y: number): boolean => {
+  const pavedNear = (x: number, y: number): boolean => pavedBoxes.some(b => x >= b.x0 - SQ && x <= b.x1 + SQ && y >= b.y0 - SQ && y <= b.y1 + SQ);
+  // (a mapped street's carriageway and walks are held to 1/2 in wherever the mesh draws them: its running grade is read
+  // along its whole length, and at 6 in road-5 at 1023 21st Ave N ran at 17.9% where the plan has 10.6%)
+  const roadBoxes = roadRings.filter(r => r.length >= 3).map(ring => {
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const v of ring) { a = Math.min(a, v[0]!); b = Math.max(b, v[0]!); c = Math.min(c, v[1]!); d = Math.max(d, v[1]!); }
+    return { ring, x0: a, x1: b, y0: c, y1: d };
+  });
+  const onRoad = (x: number, y: number): boolean => roadBoxes.some(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inRing(x, y, b.ring));
+  const fine = (x: number, y: number): boolean => propertyFine(x, y) || (roadBoxes.length > 0 && onRoad(x, y));
+  const propertyFine = (x: number, y: number): boolean => {
     if (parcel.length < 3) return true;
     if (x < px0 - margin || x > px1 + margin || y < py0 - margin || y > py1 + margin) return false;
     if (!sqFine) return exactFine(x, y);
@@ -305,7 +366,9 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     if (f < 0) {
       const cx = gx0 + (i + 0.5) * SQ, cy = gy0 + (j + 0.5) * SQ, d = edgeDist(cx, cy);
       // 1: every point of the square is on the property; 0: none is; 2: the square is worked out point by point
-      f = d < margin - HALF_DIAG || (d > HALF_DIAG && inRing(cx, cy, parcel)) ? 1 : d > margin + HALF_DIAG && !inRing(cx, cy, parcel) ? 0 : 2;
+      // (between 10 ft and 33 ft off it, a square no paving reaches is off the property)
+      f = d < near - HALF_DIAG || (d > HALF_DIAG && inRing(cx, cy, parcel)) ? 1 : d > margin + HALF_DIAG && !inRing(cx, cy, parcel) ? 0
+        : d > near + HALF_DIAG && !inRing(cx, cy, parcel) && !pavedNear(cx, cy) ? 0 : 2;
       sqFine[k] = f;
     }
     return f === 2 ? exactFine(x, y) : f === 1;
@@ -385,12 +448,16 @@ export function groundShapeKey(data: MassingData, plan: GroundPlan): string {
     num(f ? (f.grass ? 1 : 2) : 0);
     if (f) str(f.owner);
   }
+  num(plan.roads?.length ?? 0);
+  for (const r of plan.roads ?? []) { str(r.owner); rings([r.path]); }
+  num(plan.aprons?.length ?? 0);
+  for (const a of plan.aprons ?? []) { str(a.owner); rings(a.rings); }
   num(plan.court.outlines.length);
   for (const o of plan.court.outlines) rings(o);
   num(plan.walks.length);
   for (const w of plan.walks) { str(w.owner); num(w.widthM); num(w.strip ? 1 : 0); rings([w.path]); }
   num(plan.cutOut.length);
-  for (const c of plan.cutOut) { str(c.owner); rings(c.polygon); }
+  for (const c of plan.cutOut) { str(c.owner); num(c.fill ? 1 : 0); rings(c.polygon); }
   num(plan.curbs.length);
   for (const c of plan.curbs) { str(c.owner); rings([c.path]); num(c.paving.length); for (const q of c.paving) rings(q); }
   return `${(h1 >>> 0).toString(36)}.${(h2 >>> 0).toString(36)}.${n}`;

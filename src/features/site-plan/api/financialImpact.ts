@@ -62,6 +62,25 @@ export function impactRows(current: FinancialsResult, baseline: FinancialsResult
   ];
 }
 
+/**
+ * What the annual screen's NOI stands on, in words (1011 21st Ave N, live build 32daa61: the planner's preliminary box
+ * read NOI $2.2M with $17.40M land, the Financials page $2.31M at $0 land, with nothing to say why). The screen's real
+ * estate taxes are assessed on a share of its whole cost, land included, so a model run on another land cost pays
+ * another tax bill and states another NOI. Null when the screen reports no tax line.
+ */
+export function noiBasisNote(r: FinancialsResult | null | undefined): string | null {
+  const noi = r?.revenue?.stabilized_noi ?? r?.operations?.noi;
+  const tax = r?.operations?.expenses?.find(e => /real estate tax/i.test(e.line));
+  if (noi == null || !Number.isFinite(noi) || !tax?.amount || !Number.isFinite(tax.amount)) return null;
+  const m2 = (v: number) => `$${(v / 1e6).toFixed(2)}M`;
+  const land = r?.uses?.land, total = r?.uses?.total_uses;
+  const cost = total != null && Number.isFinite(total)
+    ? `, a share of the ${m2(total)} cost${land != null && Number.isFinite(land) ? (land > 0 ? ` with the ${m2(land)} land` : ' at $0 land') : ''}` : '';
+  const on = tax.appraised_value != null && Number.isFinite(tax.appraised_value) ? `, assessed on ${m2(tax.appraised_value)}${cost}` : cost;
+  return `Stabilized NOI ${usd(noi)} is after ${usd(tax.amount)} a year of real estate taxes${on}. `
+    + 'Taxes follow the cost: the pro forma run on another land cost pays another tax bill and states another NOI.';
+}
+
 /** The pricing identity: parcel, plan as priced, and options. Two results compare only on the same options. */
 export function pricingKey(fid: number | null | undefined, sheet: FinancialsSheet | null | undefined, opt: FinancialsOptions): string {
   return `${fid ?? '-'}|${JSON.stringify(sheet ?? null)}|${JSON.stringify(opt)}`;

@@ -20,6 +20,7 @@ import { ordinaryIbc2024ReturnStair } from './multifamilyFloorRoutes';
 import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
 import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { DimensionedUnitPlan } from './UnitStudyView';
+import { feetAndInches } from '../ui/plainWords';
 
 const ink = '#274039';
 const button = 'bs-btn';
@@ -469,7 +470,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   return <dialog ref={dialog} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();onClose();}} onKeyDown={e=>{if(e.key==='Escape')e.stopPropagation();}} className="bs-dialog">
     <div className="bs-shell">
       <header className="bs-header">
-        <div><h2 id={titleId}>Building stack</h2><p>{title} {building&&`· ${building.display.title}`}{building?.apartmentBrief&&` · ${building.apartmentBrief.corridorFt} ft hall from Planner Context`}</p></div>
+        <div><h2 id={titleId}>Building stack</h2><p>{title} {building&&`· ${building.display.title}`}{building?.apartmentBrief&&` · ${feetAndInches(building.apartmentBrief.corridorFt)} hall from Planner Context`}</p></div>
         <button type="button" className="bs-back" onClick={onClose}>Back to site</button>
       </header>
       <div className="bs-tools">

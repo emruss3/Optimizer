@@ -193,3 +193,24 @@ Switch: `max_buildout_garage_option.on` false (`garage_sf_per_stall` 340); `set_
 - On, 1011 21st Ave N: `garage_parking_option` 240,240 GSF (FAR binds), 320 homes at 750 sq ft (410 stalls, 2 garage
   levels under a 72,072 sq ft plate), 274 at 875 (373 stalls, 2 levels), 154 at 1,550; surface maximum 108, so +212.
 - Release `max_buildout_garage_option_off_2026-12-11`. Drift 0.
+
+## 2026-12-11: GRD-6 engine half, townhome mews walks to every door (off)
+
+New `fn_th_v3_walks` (md5 `c245ef77cbc2b7b30a30fc3ca6b7d252`) and its switch `fn_th_v3_walks_apply` (md5
+`6cec91e98ac7081de3857af9bb9462b6`), both with EXECUTE revoked from public, anon and authenticated.
+`fn_generate_th_site_plan_v3_app` md5 `36a7f49f280caaee0bc48db50143a990` to `28bfcb55c3377d802bd59d6741d16075` and
+`fn_generate_th_site_plan_v3_app_opt` `f29ce0cb70d1cdd7d7637d59c8b17fdf` to `57087e1343bf7987a942b4e8e0fb05dd`
+(anchored patch, md5 checked first), behind `th_walks.live` false (session override `th_walks.live`). Release
+`th_walks_off_2026-12-11`; drift 0. SQL and measurements: `supabase/engine_snapshots/th_walks_2026-12-11.sql`.
+Off, as anon with a 20 s limit: 468 Ponder app answer has no `walks`, 40 homes (unchanged). On for one transaction, as
+anon: 2622 W Heiman 44 of 44 doors reach a hard surface, 4 of 4 mews walks tied, 0 garages facing no drive.
+Tests: `select * from training.fn_test_th_walks()` 21 of 21 pass on 451 Ponder, 468 Ponder and 2622 W Heiman.
+Note: release `max_buildout_garage_option_off_2026-12-11` (22:59 UTC, another session) captured an earlier draft of
+`fn_th_v3_walks`; this release supersedes it.
+
+### 2026-12-11 23:05 UTC: th_walks.live switched ON (owner decision)
+
+Owner chose "Switch it on now" on the decision card. `training.ai_config th_walks.live` = true; no function changed
+(drift 0, release `th_walks_off_2026-12-11` still current). Checked as anon with a 20 s limit and no session override:
+451 Ponder app answer carries walks, 58 of 58 doors reach a hard surface, 0 garages facing no drive, 58 homes.
+To switch off: `update training.ai_config set value = jsonb_set(value, '{live}', 'false') where key = 'th_walks';`

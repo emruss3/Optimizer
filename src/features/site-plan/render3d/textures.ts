@@ -547,7 +547,7 @@ export class Surfaces {
       m = water;
     } else if (kind === 'water') {
       m = new THREE.MeshPhysicalMaterial({ color: 0x3f8fa8, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.2, clearcoat: 1, clearcoatRoughness: 0.05 });
-    } else if (kind === 'site-hatch') {
+    } else if (kind === 'site-hatch' || kind === 'site-hatch-ground') {
       const [c, x] = canvas(64);
       x.fillStyle = '#e0edec';
       x.fillRect(0, 0, 64, 64);
@@ -560,7 +560,9 @@ export class Surfaces {
       x.stroke();
       const map = finish(c, 2.7, 2.7, true);
       this.tiles.set(kind, { map, bump: map, bumpScale: 0, roughness: 1 });
-      m = new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, opacity: 0.69, depthWrite: false });
+      // (on the ground mesh the hatch is the ground itself, opaque, its colour already mixed with the lawn's: siteScene hatchOnLawn)
+      m = kind === 'site-hatch-ground' ? new THREE.MeshBasicMaterial({ vertexColors: true, map })
+        : new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, opacity: 0.69, depthWrite: false });
     } else if (kind === RESIDENTIAL_ROOF_SLOT) {
       const [c, paint] = canvas(1024), [n, relief] = canvas(1024);
       paint.putImageData(new ImageData(roofPixels().color.slice(), c.width), 0, 0);

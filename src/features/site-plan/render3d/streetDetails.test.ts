@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import type { RenderSlab } from '../ui/renderModel';
-import { approachGeometry, curbTopOnMesh, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring } from './streetDetails';
+import { approachGeometry, curbOnGround, curbTopOnMesh, CURB_STATION_TOL_M, cutGround, keptStations, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring } from './streetDetails';
 
 describe('street geometry', () => {
   it('meets the building threshold and the pavement on a slope', () => {
@@ -208,7 +208,50 @@ describe('a curb on the single ground mesh', () => {
     // a designed street's curb is the plan's step where that is a curb's (6 1/2 in, 7 3/4 in)
     expect((curbTopOnMesh(1, 1 + 6.5 * IN, true) - 1) / IN).toBeCloseTo(6.5, 6);
     expect((curbTopOnMesh(1, 1 + 7.75 * IN, true) - 1) / IN).toBeCloseTo(7.75, 6);
-    // and 6 in where the plan's step is no curb's (a 10 in drop behind it, 4 in, none)
-    for (const behind of [10, 4, 0]) expect((curbTopOnMesh(1, 1 + behind * IN, true) - 1) / IN).toBeCloseTo(6, 6);
+    // and wherever the plan steps up from the street by 1 in or more, its step (the walk graded 10 in or 4 in over the
+    // street: 4701 Bowfield Dr's plan does both), but 6 in where it does not step up (none, 1/2 in, a drop)
+    for (const behind of [10, 4, 1]) expect((curbTopOnMesh(1, 1 + behind * IN, true) - 1) / IN).toBeCloseTo(behind, 6);
+    for (const behind of [0, 0.5, -3]) expect((curbTopOnMesh(1, 1 + behind * IN, true) - 1) / IN).toBeCloseTo(6, 6);
+  });
+});
+
+describe('the stations a curb on the single ground mesh is built at', () => {
+  const IN = 0.0254;
+  // the curb's top read at every station: the line straight 20 ft along a road graded on one plane, then a 2 in hump
+  const heights = (x: number) => 1 + 0.02 * x + (x > 6 && x < 8 ? 0.05 * Math.sin(Math.PI * (x - 6) / 2) : 0);
+  const at = (x: number) => ({ road: heights(x), top: heights(x) + 6 * IN, back: heights(x) + 6.5 * IN });
+  const tops = (g: ReturnType<typeof curbOnGround>) => {
+    // (the points of the rounded top, 1 3/4 in to 6 in behind the line)
+    const a = g!.getAttribute('position'), out: Array<[number, number]> = [];
+    for (let i = 0; i < a.count; i++) if (Math.abs(a.getY(i)) > 0.04 && Math.abs(a.getY(i)) < 0.155) out.push([a.getX(i), a.getZ(i)]);
+    return out;
+  };
+  it('leaves out the stations a straight run between its neighbours draws within 1/16 in, and keeps the rest', () => {
+    const line = [[0, 0], [12, 0]];
+    const every = curbOnGround(line, x => at(x), undefined, 0.5, 0)!, kept = curbOnGround(line, x => at(x))!;
+    const n = (g: typeof every) => g.getAttribute('position').count / 3;
+    // (24 stations read: on the plane the run is one piece, over the hump it keeps its stations)
+    expect(n(kept)).toBeLessThan(n(every) / 2);
+    // every station read lies within the tolerance of the curb as built: the top at x is read off the built top
+    const topAt = (pts: Array<[number, number]>, x: number) => {
+      // (the highest point of the built top in a thin slice at x)
+      let best = -Infinity;
+      for (const [px, pz] of pts) if (Math.abs(px - x) < 1e-6) best = Math.max(best, pz);
+      return best;
+    };
+    const built = tops(kept);
+    const xs = [...new Set(built.map(([x]) => +x.toFixed(6)))].sort((a, b) => a - b);
+    for (let j = 0; j <= 24; j++) {
+      const x = j * 0.5, i = xs.findIndex(v => v >= x - 1e-6), x0 = xs[Math.max(0, i - (xs[i]! > x + 1e-6 ? 1 : 0))]!, x1 = xs[Math.min(xs.length - 1, i)]!;
+      const z = x1 > x0 ? topAt(built, x0) + (topAt(built, x1) - topAt(built, x0)) * (x - x0) / (x1 - x0) : topAt(built, x0);
+      expect(Math.abs(z - (heights(x) + 6 * IN))).toBeLessThanOrEqual(CURB_STATION_TOL_M + 1e-9);
+    }
+  });
+  it('keeps the first and last station and a station where any point of the section bends', () => {
+    const flat = Array.from({ length: 10 }, (_, j) => [[0, j * 0.01, 0], [0.2, j * 0.01 + 0.15, 0]] as Array<[number, number, number]>);
+    expect(keptStations(flat, 1e-4)).toEqual([0, 9]);
+    // (the back alone bends at station 5)
+    const bent = flat.map((s, j) => [s[0]!, [0.2, s[1]![1] + (j === 5 ? 0.01 : 0), 0]] as Array<[number, number, number]>);
+    expect(keptStations(bent, 1e-4)).toEqual([0, 4, 5, 6, 9]);
   });
 });
