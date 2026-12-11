@@ -19,7 +19,7 @@ describe('apartmentStudyEgress (MF-6 network travel)', () => {
       coreKinds: plate.cores.map(c => c.kind),
       services: [],
       serviceNames: [],
-      exitTravel: plate.exitTravel,
+      ...(plate.exitTravel ? { exitTravel: plate.exitTravel } : {}),
       units: plate.units.map((u, key) => ({
         key, type: u.type, label: u.label, ring: u.ring.map(f), fit: null, reason: null,
       })),

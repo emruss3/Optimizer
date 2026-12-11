@@ -42,7 +42,7 @@ function rowForBuilding(label: string, building: NonNullable<ReturnType<typeof b
   const limits = exitAccessTravelLimits('13');
   const beforeTravel = measureFloorplateExitTravel(before, limits);
   const afterTravel = after.exitTravel?.measure ?? measureFloorplateExitTravel(after, limits);
-  const egress = apartmentStudyEgress({ ...study, exitTravel: after.exitTravel });
+  const egress = apartmentStudyEgress(after.exitTravel ? { ...study, exitTravel: after.exitTravel } : study);
   const row = {
     label,
     homesBefore: before.units.length,
