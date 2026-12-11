@@ -271,36 +271,56 @@ export function nearestStation(profiles: StreetProfile[], x: number, y: number):
   return found ? { z, d: best } : null;
 }
 
-/** nearestStation, answered from a grid of the profiles' segments (each query looks only at nearby cells). */
+/** nearestStation, answered from a grid of the profiles' segments (each query looks only at nearby cells). The grid and
+ *  the segments are flat arrays, and a segment whose squared distance is plainly past the nearest found is not measured
+ *  (the plan reads this for every point near a street: 23% of the 3D ground's time at 2400 W Heiman St). The cells are
+ *  searched, and the segments in each, in the order they always were, so every answer is the one it was. */
 export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, y: number) => { z: number; d: number } | null {
-  type Seg = { ax: number; ay: number; bx: number; by: number; za: number; zb: number };
-  const segs: Seg[] = [];
+  let n = 0;
+  for (const pr of profiles) n += Math.max(0, pr.pts.length - 1);
+  if (!n) return () => null;
+  // segment s: from (S[6s], S[6s+1]) to (S[6s+2], S[6s+3]), its profile's design levels S[6s+4] and S[6s+5]
+  const S = new Float64Array(n * 6);
+  let k = 0, gi0 = Infinity, gi1 = -Infinity, gj0 = Infinity, gj1 = -Infinity;
   for (const pr of profiles) for (let i = 0; i < pr.pts.length - 1; i++) {
     const a = pr.pts[i]!, b = pr.pts[i + 1]!;
-    segs.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1], za: pr.design[i]!, zb: pr.design[i + 1]! });
-  }
-  if (!segs.length) return () => null;
-  const buckets = new Map<number, Seg[]>();
-  const key = (i: number, j: number) => i * 1_000_003 + j;
-  for (const s of segs) {
-    const i0 = Math.floor(Math.min(s.ax, s.bx) / cell), i1 = Math.floor(Math.max(s.ax, s.bx) / cell);
-    const j0 = Math.floor(Math.min(s.ay, s.by) / cell), j1 = Math.floor(Math.max(s.ay, s.by) / cell);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); const l = buckets.get(k); if (l) l.push(s); else buckets.set(k, [s]); }
+    S[k * 6] = a[0]; S[k * 6 + 1] = a[1]; S[k * 6 + 2] = b[0]; S[k * 6 + 3] = b[1]; S[k * 6 + 4] = pr.design[i]!; S[k * 6 + 5] = pr.design[i + 1]!;
+    gi0 = Math.min(gi0, Math.floor(Math.min(a[0], b[0]) / cell)); gi1 = Math.max(gi1, Math.floor(Math.max(a[0], b[0]) / cell));
+    gj0 = Math.min(gj0, Math.floor(Math.min(a[1], b[1]) / cell)); gj1 = Math.max(gj1, Math.floor(Math.max(a[1], b[1]) / cell));
+    k++;
   }
   const all = (x: number, y: number) => nearestStation(profiles, x, y);
+  // a plan with a grid too large to hold (segments thousands of cells apart) keeps the plain scan
+  const ni = gi1 - gi0 + 1, nj = gj1 - gj0 + 1;
+  if (!(ni * nj <= 4_000_000)) return all;
+  // each cell's segments, in segment order
+  const count = new Int32Array(ni * nj + 1);
+  const span = (s: number): [number, number, number, number] => [
+    Math.floor(Math.min(S[s * 6]!, S[s * 6 + 2]!) / cell) - gi0, Math.floor(Math.max(S[s * 6]!, S[s * 6 + 2]!) / cell) - gi0,
+    Math.floor(Math.min(S[s * 6 + 1]!, S[s * 6 + 3]!) / cell) - gj0, Math.floor(Math.max(S[s * 6 + 1]!, S[s * 6 + 3]!) / cell) - gj0];
+  for (let s = 0; s < n; s++) { const [i0, i1, j0, j1] = span(s); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) count[i * nj + j + 1]!++; }
+  for (let c = 0; c < ni * nj; c++) count[c + 1]! += count[c]!;
+  const start = count.slice(), list = new Int32Array(count[ni * nj]!);
+  for (let s = 0; s < n; s++) { const [i0, i1, j0, j1] = span(s); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) list[start[i * nj + j]!++] = s; }
   return (x: number, y: number) => {
-    const ci = Math.floor(x / cell), cj = Math.floor(y / cell);
-    let best = Infinity, z = 0;
+    const ci = Math.floor(x / cell) - gi0, cj = Math.floor(y / cell) - gj0;
+    let best = Infinity, best2 = Infinity, z = 0;
     for (let r = 0; r <= 6; r++) {
-      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
-        if (r > 0 && i > ci - r && i < ci + r && j > cj - r && j < cj + r) continue;
-        const l = buckets.get(key(i, j));
-        if (!l) continue;
-        for (const s of l) {
-          const dx = s.bx - s.ax, dy = s.by - s.ay, l2 = dx * dx + dy * dy || 1;
-          const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / l2));
-          const d = Math.hypot(x - (s.ax + dx * t), y - (s.ay + dy * t));
-          if (d < best) { best = d; z = s.za + (s.zb - s.za) * t; }
+      for (let i = ci - r; i <= ci + r; i++) {
+        if (i < 0 || i >= ni) continue;
+        for (let j = cj - r; j <= cj + r; j++) {
+          if (r > 0 && i > ci - r && i < ci + r && j > cj - r && j < cj + r) continue;
+          if (j < 0 || j >= nj) continue;
+          for (let q = count[i * nj + j]!, q1 = count[i * nj + j + 1]!; q < q1; q++) {
+            const o = list[q]! * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+            const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+            const ex = x - (ax + dx * t), ey = y - (ay + dy * t), e2 = ex * ex + ey * ey;
+            // (plainly farther than the nearest found: its distance, measured, could not be less)
+            if (e2 > best2 * (1 + 1e-9)) continue;
+            const d = Math.hypot(ex, ey);
+            if (e2 < best2) best2 = e2;
+            if (d < best) { best = d; z = S[o + 4]! + (S[o + 5]! - S[o + 4]!) * t; }
+          }
         }
       }
       // every cell within r of the query is searched: a segment nearer than r * cell has been seen

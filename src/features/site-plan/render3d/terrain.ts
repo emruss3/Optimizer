@@ -365,36 +365,56 @@ function indexedEdgeDistance(x: number, y: number, r: AnyRing, ix: RingIndex): n
     ix.cells.set(key, cell);
   }
   if (typeof cell === 'number') return cell;
-  let best = Infinity;
-  for (const e of cell) best = Math.min(best, segmentDistance(x, y, edgeFrom(r, e), r[e]!));
+  let best = Infinity, best2 = Infinity;
+  for (let q = 0; q < cell.length; q++) {
+    const e = cell[q]!, a = edgeFrom(r, e), b = r[e]!;
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    const ex = x - (a[0] + dx * t), ey = y - (a[1] + dy * t), e2 = ex * ex + ey * ey;
+    if (e2 > best2 * NEAR_SQ) continue;
+    if (e2 < best2) best2 = e2;
+    best = Math.min(best, Math.hypot(ex, ey));
+  }
   return best;
 }
 const ringInside = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
   let c = false;
   const edges = crossingEdges(r, y);
   if (edges) {
-    for (const i of edges) {
-      const j = i === 0 ? r.length - 1 : i - 1, [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    for (let q = 0; q < edges.length; q++) {
+      const i = edges[q]!, j = i === 0 ? r.length - 1 : i - 1, a = r[i]!, b = r[j]!, xi = a[0], yi = a[1], xj = b[0], yj = b[1];
       if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
     }
     return c;
   }
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    const a = r[i]!, b = r[j]!, xi = a[0], yi = a[1], xj = b[0], yj = b[1];
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
 };
+/** A squared distance more than this factor past the nearest squared distance found is plainly farther: its distance,
+ *  measured, cannot be the least (a measured distance and the root of its square agree to a few parts in 10^16), so it is
+ *  not measured, and every nearest distance is the one the full scan gives. */
+const NEAR_SQ = 1 + 1e-9;
+/** The nearest of a ring's edges (or a path's segments, `closed` false) to a point: exactly the least Math.hypot of the
+ *  scans that measure every edge, measuring only those that can be it. */
+function nearestEdge(x: number, y: number, r: ReadonlyArray<readonly [number, number] | [number, number]>, closed = true): number {
+  let best = Infinity, best2 = Infinity;
+  for (let i = closed ? 0 : 1, j = closed ? r.length - 1 : 0; i < r.length; j = i++) {
+    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    const ex = x - (a[0] + dx * t), ey = y - (a[1] + dy * t), e2 = ex * ex + ey * ey;
+    if (e2 > best2 * NEAR_SQ) continue;
+    if (e2 < best2) best2 = e2;
+    best = Math.min(best, Math.hypot(ex, ey));
+  }
+  return best;
+}
 export const ringEdgeDistance = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
   const ix = ringIndex(r);
   if (ix) return indexedEdgeDistance(x, y, r, ix);
-  let best = Infinity;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
-    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
-  }
-  return best;
+  return nearestEdge(x, y, r);
 };
 /** How much of the rough grading a point may take, 0 to 1: 0 off the property or inside a held-out area, 1 once it is
  *  LIMIT_BLEND_M inside the line. */
@@ -1371,7 +1391,7 @@ export function gradeDesigned(
     cut = Math.max(cut, e - h); fill = Math.max(fill, h - e);
   }
   // exact at each point (a lattice would blend the curb into the gutter), remembered once asked
-  const memo = new Map<number, number>();
+  const memo = new CentimetreMemo();
   // no grading off the property (owner, 12-08: "If you have to grade off the property, that means the site doesn't
   // balance"): beyond the line the ground is the survey, except the street section where it runs out to the public road; a
   // tie-in cut off at the line is a step there, and the step becomes a wall
@@ -1380,10 +1400,7 @@ export function gradeDesigned(
     if (x < gx0 || y < gy0 || x > gx1 || y > gy1) return survey.heightAt(x, y);
     // the street runs out to the public road with its curb, walk and planting strip: the whole section is built
     if (siteRing && !ringInside(x, y, siteRing)) { const st = street(x, y); if (!st.inside && st.dOut > std.verge.widthM + 0.05) return survey.heightAt(x, y); }
-    const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
-    let h = memo.get(key);
-    if (h === undefined) { h = designed(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
-    return h;
+    return memo.get(x, y, designed);
   };
   const terrain: Terrain = { ...survey, heightAt: shaped, elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT };
   const padList = buildings.map((bd, i) => ({
@@ -1412,6 +1429,49 @@ export function gradeDesigned(
   };
 }
 
+/**
+ * The finished ground at each point the grading has been asked for, to the centimetre: the key is the point's x and y
+ * rounded to 1 cm, as it always was, and the table stops taking new points at `limit`. Open addressing on the two whole
+ * centimetres (the Map it replaces hashed a key too large for a small integer, a heap number per read).
+ */
+export class CentimetreMemo {
+  private kx: Int32Array; private ky: Int32Array; private v: Float64Array; private used: Uint8Array;
+  private mask: number; size = 0;
+  constructor(private readonly limit = 3_000_000, capacity = 1 << 16) {
+    this.kx = new Int32Array(capacity); this.ky = new Int32Array(capacity); this.v = new Float64Array(capacity); this.used = new Uint8Array(capacity);
+    this.mask = capacity - 1;
+  }
+  /** The value remembered for the point's centimetre, else `f(x, y)`, remembered while there is room. */
+  get(x: number, y: number, f: (x: number, y: number) => number): number {
+    const a = Math.round(x * 100), b = Math.round(y * 100);
+    // (a point beyond a whole number of centimetres the table can hold, or not a number, is worked out each time)
+    if (!(a >= -1_073_741_824 && a <= 1_073_741_823 && b >= -1_073_741_824 && b <= 1_073_741_823)) return f(x, y);
+    let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
+    while (this.used[h]) {
+      if (this.kx[h] === a && this.ky[h] === b) return this.v[h]!;
+      h = (h + 1) & this.mask;
+    }
+    const z = f(x, y);
+    if (this.size < this.limit) {
+      // (the slot found free may move when the table grows: the point is put again there)
+      if ((this.size + 1) * 2 > this.mask + 1) { this.grow(); h = this.slot(a, b); }
+      this.used[h] = 1; this.kx[h] = a; this.ky[h] = b; this.v[h] = z; this.size++;
+    }
+    return z;
+  }
+  private slot(a: number, b: number): number {
+    let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
+    while (this.used[h]) h = (h + 1) & this.mask;
+    return h;
+  }
+  private grow(): void {
+    const { kx, ky, v, used } = this;
+    const n = used.length * 2;
+    this.kx = new Int32Array(n); this.ky = new Int32Array(n); this.v = new Float64Array(n); this.used = new Uint8Array(n); this.mask = n - 1;
+    for (let i = 0; i < used.length; i++) if (used[i]) { const h = this.slot(kx[i]!, ky[i]!); this.used[h] = 1; this.kx[h] = kx[i]!; this.ky[h] = ky[i]!; this.v[h] = v[i]!; }
+  }
+}
+
 /** Whether a point lies inside a ring. */
 export function within(x: number, y: number, ring: Array<[number, number]>): boolean {
   let inside = false;
@@ -1433,14 +1493,7 @@ export function within(x: number, y: number, ring: Array<[number, number]>): boo
 /** How far a point is outside a ring, metres; 0 inside it. */
 export function awayFrom(x: number, y: number, ring: Array<[number, number]>): number {
   if (within(x, y, ring)) return 0;
-  let best = Infinity;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[j]!, b = ring[i]!;
-    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
-    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
-  }
-  return best;
+  return nearestEdge(x, y, ring);
 }
 
 /**
@@ -1783,15 +1836,10 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     }
   }
 
-  const memo = new Map<number, number>();
+  const memo = new CentimetreMemo();
   const terrain: Terrain = {
     ...survey,
-    heightAt: (x, y) => {
-      const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
-      let h = memo.get(key);
-      if (h === undefined) { h = shaped(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
-      return h;
-    },
+    heightAt: (x, y) => memo.get(x, y, shaped),
     elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT,
   };
   const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
