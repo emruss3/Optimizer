@@ -1,4 +1,4 @@
-import type { HousePricingBasis } from '../api/planFinancials';
+import type { HousePricingBasis, SalePriceByPlan, SalePriceSearch } from '../api/planFinancials';
 import { missingSaleBasis, runForSale, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 
 export function salePublicationBlock(v: ForSaleValues, r: ForSaleResult): string | null {
@@ -36,6 +36,42 @@ export function saleDesignRows(basis: HousePricingBasis | undefined) {
     beds: null, source: basis.allowanceHomeSf == null ? 'No area assigned' : 'Engine allowance',
   });
   return rows;
+}
+
+/** How one house plan's price was reached, with the engine's two marks: a plan outside the sizes sold, and a price
+ *  above the highest recorded sale (site audit LIVE-3). */
+export function salePlanBasis(p: SalePriceByPlan, search: SalePriceSearch | null): string {
+  const n = (x: number) => Math.round(x).toLocaleString('en-US');
+  const parts: string[] = [];
+  if (p.basis === 'nearest sizes') {
+    const range = p.compSfMin != null && p.compSfMax != null ? ` (${n(p.compSfMin)} to ${n(p.compSfMax)} sq ft)` : '';
+    parts.push(`The ${p.salesUsed != null ? `${n(p.salesUsed)} ` : ''}sales nearest in size${range}`);
+  } else parts.push(search?.bandPct != null ? `Sales within ${Math.round(search.bandPct * 100)}% of this size` : 'Sales near this size');
+  if (p.outsideCompSizes) {
+    parts.push(search?.sfMax != null && p.heatedSf > search.sfMax ? 'larger than any sale'
+      : search?.sfMin != null && p.heatedSf < search.sfMin ? 'smaller than any sale' : 'outside the sizes sold');
+  }
+  if (p.aboveHighestSale) parts.push(`priced above the highest recorded sale${search?.priceMax != null ? ` ($${n(search.priceMax)})` : ''}`);
+  return parts.join('; ');
+}
+
+const TOO_FEW_OF_PRODUCT = 'too_few_new_home_sales_of_this_product';
+
+/** The engine's flag that the plan's own product has too few recorded sales, as a sentence. */
+export function tooFewProductSales(flags: string[] | undefined): string | null {
+  const flag = flags?.find(f => f.startsWith(TOO_FEW_OF_PRODUCT));
+  return flag == null ? null : `Too few sales of this product: ${flag.slice(TOO_FEW_OF_PRODUCT.length).replace(/^:?\s*/, '').replace(/\.$/, '')}.`;
+}
+
+/** The flag that names the sales a price came from. The too-few flag also mentions resale comps, and is not it. */
+export function salePriceSourceFlag(flags: string[]): string | null {
+  return flags.find(f => /^price_from|resale/.test(f) && !f.startsWith(TOO_FEW_OF_PRODUCT)) ?? null;
+}
+
+/** The homes, heated area and gross sales the per-plan prices add up to: gross must equal the engine's gross sales. */
+export function salePlanTotals(rows: SalePriceByPlan[]) {
+  return rows.reduce((t, p) => ({ homes: t.homes + p.homes, heatedSf: t.heatedSf + p.homes * p.heatedSf, gross: t.gross + p.homes * p.price }),
+    { homes: 0, heatedSf: 0, gross: 0 });
 }
 
 /** Compare adverse cases at the selected acquisition price. Do not solve a new land bid for each stress. */
