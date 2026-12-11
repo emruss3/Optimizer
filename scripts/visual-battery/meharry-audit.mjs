@@ -83,6 +83,7 @@ try{
     const viewport=page.locator('[data-testid="massing-3d"][data-ready="true"]');
     await viewport.waitFor({timeout:120000});
     result.checks.firstPaintedViewMs=Date.now()-start;
+    await t('render-views').click({timeout:wait});
     await t('camera-frontage').click({timeout:wait});
     await page.waitForFunction(()=>{
       const shot=document.querySelector('[data-testid="massing-3d"]')?.getAttribute('data-shot');

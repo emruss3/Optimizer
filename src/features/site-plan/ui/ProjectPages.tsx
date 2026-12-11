@@ -18,6 +18,7 @@ import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { returnsLandBasis } from '../finance/supportedLand';
+import { foldBudgetCredits } from '../finance/budgetCredits';
 import { BY_RIGHT_LABEL, FILL_SCENARIO_LABEL, FILL_SCENARIO_TITLE, type CountLimitAction, type CountLimitLine } from '../api/countLimits';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
 import {
@@ -692,7 +693,9 @@ export const FinancialsPage: React.FC<{
   const money = (v: number | null | undefined) => usd(v, true);
   const cap = (s: string) => `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`;
   const financed = f ? (f.unit_program?.units ?? f.units ?? null) : null;
-  const flags = (f?.flags ?? []).map(readFlag);
+  // no budget line shows a negative cost: credits fold into the line they credit; one that credits nothing is a caveat
+  const shownBudget = foldBudgetCredits(f?.budget);
+  const flags = [...(f?.flags ?? []), ...shownBudget.issues.map(issue => `caveat: budget · ${issue}`)].map(readFlag);
   const lv = land?.status === 'done' && land.data?.available ? land.data : null;
   const solving = !!f && land?.status === 'loading';
   const sup = landText(lv?.supported), down = landText(lv?.downside);
@@ -867,9 +870,9 @@ export const FinancialsPage: React.FC<{
               )}
             </div>
           </div>
-          {!!f.budget?.length && (
+          {!!shownBudget.lines.length && (
             <Card title="Construction & sitework budget" testid="financials-page-budget">
-              <T head={['Line', 'Quantity', 'Rate', 'Amount']} rows={f.budget.map(b => [b.line, b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—', b.rate != null ? (b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—', usd(b.amount)])} />
+              <T head={['Line', 'Quantity', 'Rate', 'Amount']} rows={shownBudget.lines.map(b => [b.note ? `${b.line}. ${b.note}` : b.line, b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—', b.rate != null ? (b.rate > 0 && b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—', usd(b.amount)])} />
             </Card>
           )}
         </>

@@ -25,6 +25,8 @@ import { CAMERA_IDLE_MS, elapsedDamping, budgetViewport, ORBIT_DAMPING, isMotion
 import { webGL2Available, renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
+import { SELF_CLOSING_ON_ESCAPE } from '../ui/plannerEscape';
+import { MenuItem, ToolbarMenu } from './ToolbarMenu';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
@@ -243,7 +245,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     if (!present || unitStudyOpen) return;
     // on the way down, and stopped there: Escape leaves Present, not the workspace
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setPresent(false); } };
+    // an open toolbar menu takes Escape first
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector(SELF_CLOSING_ON_ESCAPE)) { e.stopPropagation(); setPresent(false); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [present, unitStudyOpen]);
@@ -464,6 +467,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
       if (e.key === 'Escape') {
+        if (document.querySelector(SELF_CLOSING_ON_ESCAPE)) return; // an open toolbar menu takes it first
         e.preventDefault();
         e.stopImmediatePropagation();
         if (walkMode === 'walking') exitWalk(); else setWalkMode('off');
@@ -1481,36 +1485,24 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-1.5" data-testid="render-toolbar">
-      {!studyData && showy && (
-      <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
-        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
-        {data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
-          <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] text-gray-700 shadow-sm max-w-full whitespace-nowrap">
+        {!present && !previewOnly && !studyData && !referenceStudy && (
+          <div role="radiogroup" aria-label="3D display mode" data-testid="render-display-mode" data-value={look} className="inline-flex rounded border border-gray-200 bg-white p-px">
+            {([['review', 'Review', 'Plain materials for reading the plan'],
+              ['rendering', 'Illustrated', 'Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.']] as const).map(([value, name, tip]) => (
+              <button key={value} type="button" role="radio" aria-checked={look === value} title={tip} data-testid={`render-display-${value}`}
+                onClick={() => setLook(value)}
+                className={`px-1.5 py-0.5 rounded-sm ${look === value ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{name}</button>
+            ))}
+          </div>
         )}
-        {missingHouseStreet && !present && <span className="text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
-        <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
-          {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
-        </select>
-        <input type="range" min={6} max={19} step={0.5} value={sunHour} onChange={e => setSunHour(Number(e.target.value))} className="w-24" data-testid="sun-hour" aria-label="Hour of the sun study" />
-        <span className="tabular-nums w-20">{String(Math.floor(sunHour)).padStart(2, '0')}:{sunHour % 1 ? '30' : '00'} · {Math.round(sun.altitudeDeg)}°</span>
-        <span className="w-px h-4 bg-gray-200" aria-hidden="true" />
-        <ArchStylePicker />
-        {hasMappedAlley && (
-          <label className="inline-flex items-center gap-1.5" title={recordedPavers ? 'The plan records pavers on its alley.' : 'Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.'}>
-            <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
-            Alley pavers
-          </label>
+        {!studyData && showy && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
         )}
-      </div>
-      )}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-full">
-        {!present && !previewOnly && !studyData && !referenceStudy && <select aria-label="3D display mode" data-testid="render-display-mode" value={look}
-          onChange={e => setLook(e.target.value === 'rendering' ? 'rendering' : 'review')} className="rounded border bg-white px-1 py-0.5">
-          <option value="review">Review</option><option value="rendering">Illustrated</option>
-        </select>}
+        {!studyData && showy && missingHouseStreet && !present && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
           title={planLines ? 'Hide the parcel line and hazard areas' : 'Draw the parcel line and hazard areas on the model (the 2D plan carries the envelope and access)'}
-          className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
+          className={`px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
           Plan lines
         </button>
         <button type="button" draggable={walkMode === 'off'} data-testid="camera-walk" aria-pressed={walkMode !== 'off'}
@@ -1523,48 +1515,79 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {walkMode === 'walking' ? 'Exit street view' : 'Street view'}
         </button>
         {walkMode !== 'walking' && <>
-        <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
-        {!studyData && !!GOOGLE_KEY && (
-          <select aria-label="Surroundings" data-testid="render-surroundings" className={btn}
-            value={googleActive ? 'google' : 'illustrated'}
-            onChange={e => selectSurroundings(e.target.value)}
-            title="Google 3D is for the live view. Exports use satellite or illustrated surroundings.">
-            <option value="illustrated">Illustrated</option>
-            <option value="google" disabled={!canGoogle}>Google 3D</option>
-          </select>
-        )}
-        <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
-        {!studyData && <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</button>}
-        {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
-          <button className={btn} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</button>}
-        {groundBasis === 'proposed' && gradedApproach
-          ? <button className={btn} onClick={() => frameWalk(gradedApproach)} data-testid="camera-approach"
-              title={gradeEntry?.state === 'connected' ? 'Show the graded path from the door' : 'Show the landing. There is no modeled connection from it to the street.'}>Front entry</button>
-          : data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Show the modeled front approach">Front entry</button>}
-        {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
-        {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
-        {/* no Section button here: the Section tab above the view is the one place for it (owner, 12-09) */}
-        {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
+        <ToolbarMenu kind="menu" label="Views" testid="render-views" title="Move the camera to a set view">
+          {close => <>
+            <MenuItem close={close} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</MenuItem>
+            <MenuItem close={close} onClick={() => frame('top')} data-testid="camera-top">Top</MenuItem>
+            <MenuItem close={close} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</MenuItem>
+            {!studyData && <MenuItem close={close} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</MenuItem>}
+            {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
+              <MenuItem close={close} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</MenuItem>}
+            {groundBasis === 'proposed' && gradedApproach
+              ? <MenuItem close={close} onClick={() => frameWalk(gradedApproach)} data-testid="camera-approach"
+                  title={gradeEntry?.state === 'connected' ? 'Show the graded path from the door' : 'Show the landing. There is no modeled connection from it to the street.'}>Front entry</MenuItem>
+              : data.slabs.some(s => s.approach?.kind === 'walk') && <MenuItem close={close} onClick={() => frame('approach')} data-testid="camera-approach" title="Show the modeled front approach">Front entry</MenuItem>}
+            {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
+            {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <MenuItem close={close} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</MenuItem>}
+            {/* no Section item here: the Section tab above the view is the one place for it (owner, 12-09) */}
+            {showy && waterSlabs.length > 0 && <MenuItem close={close} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</MenuItem>}
+            {!previewOnly && !present && frontageDrive && groundBasis === 'proposed' &&
+              <MenuItem close={close} onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</MenuItem>}
+            {selectedId && <MenuItem close={close} onClick={focusSelected} data-testid="camera-focus" title="Frame the selected building and orbit around it">Focus on selected building</MenuItem>}
+            <div className="mt-1 flex items-center gap-1 border-t border-gray-100 px-2 pt-1" role="group" aria-label="Orbit">
+              <span className="mr-auto text-gray-500">Orbit</span>
+              <MenuItem close={close} keepOpen className={`${btn} text-sm`} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</MenuItem>
+              <MenuItem close={close} keepOpen className={`${btn} text-sm`} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</MenuItem>
+              <MenuItem close={close} keepOpen className={`${btn} text-sm`} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</MenuItem>
+            </div>
+          </>}
+        </ToolbarMenu>
         {!previewOnly && !present && <button className={btn} type="button" onClick={() => setGradeOpen(v => !v)}
           aria-expanded={gradeOpen} aria-controls="massing-grade-evidence" data-testid="camera-grade-evidence">Grade evidence</button>}
-        {!previewOnly && !present && frontageDrive && groundBasis === 'proposed' &&
-          <button className={btn} type="button" onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</button>}
-        <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
-        {selectedId && <button className={btn} onClick={focusSelected} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>}
         {!previewOnly && !studyData && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
           <button ref={unitStudyButton} className={btn} type="button" aria-haspopup="dialog" data-testid="open-unit-study"
             onClick={() => setUnitStudyKey(scene.identity.key)} title="Review test-fit interiors for a typical apartment floor">Unit test fit</button>}
         {!previewOnly&&!referenceStudy&&onGarageReviewToggle&&<button type="button" className={btn} data-testid="render-garage-review" onClick={onGarageReviewToggle} aria-pressed={!!garageReview}>Garage review</button>}
-        <details className="relative">
-          <summary className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-gray-100">Orbit tools</summary>
-          <div className="absolute right-0 top-full z-20 flex whitespace-nowrap rounded border bg-white p-1 shadow-sm">
-            <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
-        <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
-        <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
-          </div>
-        </details>
         </>}
-        {!studyData && <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>}
+        {!studyData && (showy || (!!GOOGLE_KEY && walkMode !== 'walking')) && (
+          <ToolbarMenu kind="panel" label="Scene" testid="render-scene" title="Sun, context style and surroundings">
+            {() => <div className="flex flex-col gap-2 px-3 py-2 whitespace-nowrap">
+              {showy && <>
+                <label className="flex items-center justify-between gap-2"><span className="text-gray-500">Sun date</span>
+                  <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
+                    {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center justify-between gap-2"><span className="text-gray-500">Time</span>
+                  <input type="range" min={6} max={19} step={0.5} value={sunHour} onChange={e => setSunHour(Number(e.target.value))} className="w-28" data-testid="sun-hour" aria-label="Hour of the sun study" />
+                  <span className="tabular-nums w-20 text-right" title="Time of day and the sun's height above the horizon">{String(Math.floor(sunHour)).padStart(2, '0')}:{sunHour % 1 ? '30' : '00'} · sun {Math.round(sun.altitudeDeg)}°</span>
+                </label>
+                <ArchStylePicker className="flex items-center justify-between gap-2" />
+              </>}
+              {!!GOOGLE_KEY && walkMode !== 'walking' && (
+                <label className="flex items-center justify-between gap-2" title="Google 3D is for the live view. Exports use satellite or illustrated surroundings.">
+                  <span className="text-gray-500">Surroundings</span>
+                  <select aria-label="Surroundings" data-testid="render-surroundings" className="border border-gray-200 rounded px-1 py-0.5 bg-white"
+                    value={googleActive ? 'google' : 'illustrated'}
+                    onChange={e => selectSurroundings(e.target.value)}>
+                    <option value="illustrated">Illustrated</option>
+                    <option value="google" disabled={!canGoogle}>Google 3D</option>
+                  </select>
+                </label>
+              )}
+              {showy && hasMappedAlley && (
+                <label className="inline-flex items-center gap-1.5" title={recordedPavers ? 'The plan records pavers on its alley.' : 'Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.'}>
+                  <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
+                  Alley pavers
+                </label>
+              )}
+            </div>}
+          </ToolbarMenu>
+        )}
+        {!studyData && <>
+          <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
+          <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
+        </>}
       </div>
       {!!referenceStudy?.views.length && (
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
