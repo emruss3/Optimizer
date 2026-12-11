@@ -5,7 +5,7 @@ import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentF
 import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
-import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode } from './ui/overviewLimits';
+import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode, schemesRailMaxGsf } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
 import RezonePanel from './ui/RezonePanel';
@@ -125,8 +125,8 @@ import HbuStrip from './ui/HbuStrip';
 import BuiltHeadline from './ui/BuiltHeadline';
 import ExportReport from './ui/ExportReport';
 import MaxBuildoutHeadline from './ui/MaxBuildoutHeadline';
-import { readablePlanBasis } from './api/planBasisText';
-import { fetchMaxBuildout, captureBasis, captureBasisParts, maxBuildoutMostHomes, parksInStructure, upperBoundFinding, type MaxBuildout } from './api/maxBuildout';
+import { planBasisForParking, planBasisSummaryParts, readablePlanBasis } from './api/planBasisText';
+import { fetchMaxBuildout, captureBasis, maxBuildoutMostHomes, parksInStructure, upperBoundFinding, type MaxBuildout } from './api/maxBuildout';
 import { fetchPlannerNeighbors, type PlannerNeighbors } from './api/neighbors';
 import { fetchParcelTopo, topoView, TopoGrid, type ParcelTopo } from './api/parcelTopo';
 import { buildSheetAnnotations, buildSheetTitleBlock } from './api/sheetAnnotations';
@@ -5109,20 +5109,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [scene, metrics?.siteCoveragePct]);
   // the plan's floor area over the ceiling that applies to how it parks (535 Main St)
   const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode)?.pct ?? null;
-  const basisSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (displayBasis) parts.push(displayBasis.split(' · ').slice(0, 2).join(' · '));
-    // the precondition a sketch rests on is part of the one-line answer, not a receipt (1289 Currey Rd, 2026-11-09)
-    if (metrics?.conditional && !seedViewOn) parts.push(`conditional: ${metrics.conditional}`);
-    parts.push(contextStateLabel(contextState));
-    if (maxBuildout && !draftMode && maxBuildout.max_gsf > 0) {
-      // one claim, one denominator: a structure-parked plan is measured against the structured ceiling
-      const capture = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode);
-      if (capture) parts.push(...captureBasisParts(capture));
-      else parts.push(`${Math.round(maxBuildout.max_gsf).toLocaleString()} GSF upper bound`);
-    }
-    return parts;
-  }, [displayBasis, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
+  const basisSummary = useMemo(() => planBasisSummaryParts({
+    basis: displayBasis,
+    conditional: metrics?.conditional && !seedViewOn ? metrics.conditional : null,
+    contextLabel: contextStateLabel(contextState),
+    capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode) : null,
+    surfaceMaxGsf: maxBuildout && !draftMode ? maxBuildout.max_gsf : null,
+    noParkingRequired: noParkingByCode,
+  }), [displayBasis, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
   const basisTone: BasisTone =
     contextState === 'applied' || contextState === 'standards-direct' ? 'ok'
     : contextState === 'blocked' ? 'bad'
@@ -5178,9 +5172,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const label = unsupportedUse.replace(/_/g, ' ');
       return `${label.charAt(0).toUpperCase() + label.slice(1)} is permitted here, but no engine draws ${label} geometry yet — capacity shown, no plan`;
     }
+    // where the code requires no parking, the engine's stall figures and parking-land clamp are not stated as its basis;
     // the engine's "110/108 stalls" named beside the stalls drawn and the code's requirement (api/surfaceParkingRecord)
-    return displayElements.some(e => e.id.startsWith('mfgen-')) ? planBasisInWords(reconcileBasisStalls(reconcileBasisAccess(displayBasis, mfAccess), metrics), metrics) : displayBasis;
-  }, [displayBasis, displayElements, mfAccess, unsupportedUse, metrics]);
+    const basis = planBasisForParking(displayBasis, noParkingByCode) ?? displayBasis;
+    return displayElements.some(e => e.id.startsWith('mfgen-')) ? planBasisInWords(reconcileBasisStalls(reconcileBasisAccess(basis, mfAccess), metrics), metrics) : basis;
+  }, [displayBasis, displayElements, mfAccess, unsupportedUse, metrics, noParkingByCode]);
   // Street access as a finding with a next step: the reason, the frontage it concerns, what clears it.
   const access = useMemo(
     () => accessFinding({
@@ -7490,7 +7486,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   busy={isGenerating || isGeneratingLots}
                   activeContextId={plannerCtx?.context_id ?? null}
                   onRegenerateWithCurrentContext={handleRegenerateCandidate}
-                  maxGsf={maxBuildout?.max_gsf ?? null}
+                  maxGsf={schemesRailMaxGsf(apartmentMax, maxBuildout)}
                   onUnderwrite={handleUnderwriteCandidate}
                   onCompare={setComparing}
                   // the same conditions as Create another option under Edit plan

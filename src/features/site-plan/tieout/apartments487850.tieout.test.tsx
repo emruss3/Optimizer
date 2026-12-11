@@ -6,14 +6,30 @@
  * What it holds: every view that states this plan's homes states the plan's 127; the header states one maximum for the
  * homes and one for the floor area, on one basis; neither maximum sits below the plan (it read "Units 127 / 73 max" and
  * "SF 111,127 / 113,150 max", both the surface-parking buildout, where the code requires no parking and FAR 3 allows
- * 240,239 GSF); the plates' shortfall is named in full; the plan basis carries no raw JSON; the yield reads one figure.
+ * 240,239 GSF); the plates' shortfall is named in full; the plan basis carries no raw JSON and one capture; the yield
+ * reads one figure. Round 3: the KPI strip, the schemes rail, the scheme comparison, the schemes' pricing call and the
+ * Excel workbook are each read through their own code, and the plan-basis summary through the function the page calls.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
+
+// the schemes' pricing call: a signed-in member, and the homes it is sent (fn_mf_money p_units)
+const authMock = vi.hoisted(() => ({ getSession: vi.fn(async () => ({ data: { session: { user: { id: 'u1' } } } })), onAuthStateChange: vi.fn() }));
+const rpcMock = vi.hoisted(() => vi.fn(async () => ({ data: { available: true, margin_on_cost: 0.1 }, error: null })));
+vi.mock('../../../lib/supabase', () => ({ supabase: { auth: authMock, rpc: rpcMock, from: vi.fn() } }));
 import type { Polygon, MultiPolygon } from 'geojson';
 import capture from './__fixtures__/p487850/capture.json';
 import { tie } from './rows';
-import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { enrichCandidatesWithMoney, seedFamilyPlanToElements, type MfCandidate, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { captureBasis } from '../api/maxBuildout';
+import { financialsSheetOf } from '../api/financialsSheet';
+import { rentalBasis } from '../finance/detailedResult';
+import { selectedRentalScenario } from '../finance/publishScenario';
+import { buildWorkbook } from '../finance/excelExport';
+import type { ProformaSources } from '../finance/sources';
+import KpiStrip from '../ui/KpiStrip';
+import SchemesRail from '../ui/SchemesRail';
+import SchemeCompare from '../ui/SchemeCompare';
 import { frontageLinesInPlanFrame } from '../api/accessFinding';
 import type { ParcelFrontage } from '../api/parcelFrontage';
 import { mfCountLimitLine } from '../api/countLimits';
@@ -21,11 +37,11 @@ import { captureBasisParts, normalizeMaxBuildout } from '../api/maxBuildout';
 import type { ZoningUnitCaps } from '../api/zoningCaps';
 import { impactRows } from '../api/financialImpact';
 import type { FinancialsResult } from '../api/planFinancials';
-import { readablePlanBasis } from '../api/planBasisText';
+import { planBasisForParking, planBasisSummaryParts, readablePlanBasis } from '../api/planBasisText';
 import { buildDrawingScene } from '../scene/buildScene';
 import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
 import { ringIn3857 } from '../ui/parcelRing';
-import { apartmentMaxima } from '../ui/overviewLimits';
+import { apartmentMaxima, parkingByCode, schemesRailMaxGsf } from '../ui/overviewLimits';
 import MaxBuildoutHeadline from '../ui/MaxBuildoutHeadline';
 import ExportReport from '../ui/ExportReport';
 import { hbuChipText, hbuFigures } from '../ui/HbuStrip';
@@ -81,6 +97,44 @@ const homesIn = (text: string) => num(/([\d,]+) homes max/.exec(text)?.[1]);
 const gsfIn = (text: string) => num(/^([\d,]+) GSF/.exec(text)?.[1]);
 const total = (mix: Record<string, number>) => Object.values(mix).reduce((a, b) => a + b, 0);
 const unitProgram = c.engine.metrics.unit_program as { units: number; unit_mix: Record<string, number> };
+const { noParkingRequired } = parkingByCode(limits);
+// what the page's plan-basis summary and KPI utilization read: SiteWorkspace's captureBasis call, with the code's parking
+const pageCapture = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingRequired);
+const plateNote = reading.agrees ? null : reading.sentence;
+// the KPI strip, rendered with what SiteWorkspace hands it (Units, Concept fit, Utilization)
+const kpi = () => render(<KpiStrip metrics={metrics} investment={null} money={null} utilizationPct={pageCapture?.pct ?? null}
+  demonstratedFit={{ homes: reading.homes, gap: plateNote }} />).container;
+const statOf = (root: Element, label: string) => {
+  const el = [...root.querySelectorAll('span')].find(x => x.textContent === label);
+  return el?.nextElementSibling?.textContent ?? null;
+};
+// this draft saved as a scheme: the saved row carries the engine's metrics (fn_list_mf_candidates returns metrics - pins)
+const scheme: MfCandidate = { id: 'draft', createdAt: '2026-12-11T16:50:00Z', seed: 1, pins: [], parentId: null,
+  metrics: c.engine.metrics as MfCandidate['metrics'], contextId: c.engine.context_id ?? 'ctx', contextHash: null };
+const rail = () => render(<SchemesRail candidates={[scheme]} activeId="draft" activeContextId={scheme.contextId} onView={() => undefined} maxGsf={schemesRailMaxGsf(maxima, maxBuildout)} />).container;
+const railHomes = (root: Element) => num(/(\d[\d,]*) u$/.exec([...root.querySelectorAll('span')].map(x => x.textContent ?? '').find(t => / u$/.test(t)) ?? '')?.[1]);
+const railUtil = (root: Element) => num(/^(\d+)%$/.exec(root.querySelector('span[title="Achieved GSF vs the lot\'s legal max buildout"]')?.textContent ?? '')?.[1]);
+const compared = () => render(<SchemeCompare schemes={[{ candidate: scheme, name: 'Option 1' }]} parcelRing={[[0, 0], [1, 0], [1, 1], [0, 0]]}
+  load={() => Promise.resolve(null)} activeId="draft" onView={() => undefined} onUnderwrite={() => undefined} onClose={() => undefined} />).container;
+/** the homes the schemes' pricing call sends (enrichCandidatesWithMoney → fn_mf_money p_units) */
+const homesPriced = async () => {
+  rpcMock.mockClear();
+  await enrichCandidatesWithMoney(c.parcel.ogc_fid, [scheme]);
+  const call = rpcMock.mock.calls.find(x => (x as unknown[])[0] === 'fn_mf_money') as unknown as [string, { p_units: number | null }] | undefined;
+  return call?.[1].p_units ?? null;
+};
+// the Excel workbook as the Financials tab writes it: the sheet's program, the pricing answer, the 08 Rent Roll's units
+const NO_REGISTRY: ProformaSources = { assumptions: [], market: [], market_rent: [], tax: [], staffing: [], income: [], comps: [] };
+const financialsSheet = financialsSheetOf({ elements: mapped.elements, metrics, sfV1Summary: null, thV3Summary: null, townhomeGeometryOnSheet: false,
+  mappedAcres: c.parcel.deeded_acres, lineage: { floors: 6, generatorVersion: (c.engine as { generator_version?: string }).generator_version ?? null }, takeoff: null });
+const workbookHomes = async () => {
+  if (financialsSheet?.kind !== 'mf') return null;
+  const plan = rentalBasis(c.financials, NO_REGISTRY, financialsSheet, c.parcel.deeded_acres, plateNote);
+  const { basis, cases } = selectedRentalScenario(plan, 'Base case', {});
+  const wb = await buildWorkbook({ basis, cases, current: 'Base case', address: '1011 21st Ave N', zoning: 'MUG', planLine: null, fin: c.financials });
+  const ws = wb.getWorksheet('08 Rent Roll Audit')!;
+  return ['C8', 'C9', 'C10', 'C11'].reduce((t, ref) => t + Number(ws.getCell(ref).value ?? 0), 0);
+};
 
 describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build 1d79fa5', () => {
   it('replays the recorded plan: 127 homes, 111,127 GSF, two buildings', () => {
@@ -98,9 +152,21 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     'what limits the count (header line)': num(/^([\d,]+) homes/.exec(maxima.facts.units.limit?.text ?? '')?.[1]),
     'unit schedule (mix)': total(unitProgram.unit_mix),
     'drawing (homes on the buildings)': scene.buildings.reduce((t, b) => t + (b.units?.value ?? 0), 0),
-    'Concept fit / apartment test fit / Financials note': reading.homes,
+    'apartment test fit (the plates\' schedule)': fit.scheduled,
+    'apartment test fit sentence': num(/^([\d,]+) homes/.exec(reading.sentence)?.[1]),
+    'KPI strip Units (rendered)': num(statOf(kpi(), 'Units')),
+    'KPI strip Concept fit (rendered)': num(statOf(kpi(), 'Concept fit')),
+    'schemes rail (this draft saved, rendered)': railHomes(rail()),
+    'scheme comparison Units (rendered)': num(compared().querySelector('[data-testid="compare-units-0"]')?.textContent),
     'pricing answer': c.financials.units,
   }), { atLeast: HOMES });
+
+  it('prices a saved scheme, and writes the workbook, on the plan\'s homes', async () => {
+    // the engine reports a pre-layout estimate under the legacy name; no view may read it as the plan's homes
+    expect(c.engine.metrics.units_est).toBe(72);
+    expect(await homesPriced()).toBe(HOMES);
+    expect(await workbookHomes()).toBe(HOMES);
+  });
 
   // one maximum for the homes and one for the floor area, on one basis, wherever the page states one: the floor-area
   // ceiling with no parking land, since the code requires no parking here. The homes' maximum is that ceiling over this
@@ -112,7 +178,15 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     'exhibit (print report)': gsfIn(exhibit.querySelector('[data-testid="max-buildout-gsf"]')?.textContent ?? ''),
     'highest-and-best strip (k GSF)': Number(/^(\d+)k GSF/.exec(chip)?.[1]) * 1000 === Math.round(maxima.capture!.denominatorGsf / 1000) * 1000 ? maxima.capture!.denominatorGsf : NaN,
     'max buildout ceiling with no parking land': maxBuildout?.structured_parking_ceiling?.gsf,
+    'plan-basis summary (the page\'s captureBasis call)': num(/^([\d,]+) GSF/.exec(planBasisSummaryParts({ basis: mapped.basis, contextLabel: 'context applied', capture: pageCapture, noParkingRequired })[2] ?? '')?.[1]),
+    'schemes rail (the maximum it measures against)': schemesRailMaxGsf(maxima, maxBuildout),
   }; });
+  tie('the floor-area capture, %', () => ({
+    'header (Building SF)': Math.round(maxima.facts.floorArea?.pct ?? NaN),
+    'plan-basis summary': num(/^(\d+)% capture$/.exec(planBasisSummaryParts({ basis: mapped.basis, contextLabel: 'context applied', capture: pageCapture, noParkingRequired }).find(p => /% capture$/.test(p)) ?? '')?.[1]),
+    'KPI strip Utilization (rendered)': num(/^(\d+)%$/.exec(statOf(kpi(), 'Utilization') ?? '')?.[1]),
+    'schemes rail utilization chip (rendered)': railUtil(rail()),
+  }));
   tie('the homes maximum', () => { const { panelText, exhibitText } = views(); return {
     'header (Units max)': num(maxima.facts.units.max),
     'max-buildout panel': homesIn(panelText),
@@ -131,7 +205,7 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(maxima.facts.floorArea?.detail).toContain('the code requires no parking here (Urban Zoning Overlay)');
     // the surface-parking bound rides along as a named comparison, not as the maximum
     expect(captureBasisParts(maxima.capture!)).toEqual([
-      '240,240 GSF floor-area ceiling', '46% capture', 'surface-parking bound 113,150 GSF (98%: the code requires no parking here)',
+      '240,240 GSF floor-area ceiling', '46% capture', 'surface-parking bound 113,150 GSF, not a limit here: the code requires no parking here',
     ]);
     // the code's own floor-area limit is FAR 3 × 80,080 sf: the ceiling is that, within a square foot of rounding
     expect(Math.abs(maxima.capture!.denominatorGsf - (maxBuildout?.entitlement_capacity?.max_gfa_sqft ?? 0))).toBeLessThanOrEqual(1);
@@ -181,8 +255,19 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(shown).not.toMatch(/[{}[\]]/);
     expect(shown).not.toMatch(/\b\d{5,}\b/);
     expect(shown).not.toMatch(/_/);
-    expect(shown).toBe('Achieved 111,127 GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.');
+    expect(shown).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.');
     expect(mapped.basis).toBe(shown);
+  });
+
+  it('states one capture on the plan-basis line, and no parking figure where the code requires none', () => {
+    expect(noParkingRequired).toBe(true);
+    // the "Plan basis:" line (SiteWorkspace basisShown) and the summary the disclosure prints (basisSummary)
+    expect(planBasisForParking(mapped.basis, noParkingRequired)).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories; access connected.');
+    const line = planBasisSummaryParts({ basis: `${mapped.basis} · score 0.708`, contextLabel: 'context applied', capture: pageCapture, noParkingRequired }).join(' · ');
+    expect(line).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories; access connected. · score 0.708 · context applied · 240,240 GSF floor-area ceiling · '
+      + '46% capture · surface-parking bound 113,150 GSF, not a limit here: the code requires no parking here');
+    expect(line.match(/\d+(?:\.\d+)?%/g)).toEqual(['46%']);
+    expect(line).not.toMatch(/stalls|clamp parking/);
   });
 
   it('reads one yield on cost: the card prints what the KPI strip prints', () => {

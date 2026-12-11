@@ -255,3 +255,18 @@ export function apartmentMaxima(i: ApartmentMaximaInput): ApartmentMaxima {
       : { ...surfaceMaxStatement(mb), homes: ceilings.units.max, homesBasis: ceilings.units.max != null ? homesBasis : null };
   return { facts: { units, floorArea }, capture, shortfall, statement };
 }
+
+/**
+ * The floor area the schemes rail measures each saved scheme's utilization against. Where the code requires no parking,
+ * the floor-area ceiling the header states applies to every apartment scheme on the parcel, so the rail reads it too
+ * (1011 21st Ave N, 12-11: the rail's chip read 98% of the 113,150 GSF surface-parking bound beside a header of 46% of
+ * 240,240). Otherwise the buildout's surface-parking bound, as before.
+ */
+export function schemesRailMaxGsf(
+  maxima: Pick<ApartmentMaxima, 'statement'> | null | undefined,
+  maxBuildout: Pick<MaxBuildout, 'max_gsf'> | null | undefined,
+): number | null {
+  const s = maxima?.statement;
+  if (s && s.label === 'floor-area ceiling' && s.gsf > 0) return s.gsf;
+  return maxBuildout?.max_gsf ?? null;
+}

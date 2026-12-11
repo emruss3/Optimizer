@@ -34,6 +34,7 @@ import {
 import { isEntryRouteKind } from '../scene/entryRoute';
 import { mfCountLimitsOf, noParkingRequiredBasis, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
 import { readablePlanBasis } from './planBasisText';
+import { planHomesOf } from './planHomes';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -437,7 +438,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         achievedFAR: mNum(m.far) ?? 0,
         parkingRatio: mNum(m.parking_ratio_provided) ?? 0,
         openSpacePct: mNum(m.open_space_pct) ?? 0,
-        totalUnits: mNum(m.units_est),
+        totalUnits: planHomesOf(m as Record<string, unknown>) ?? undefined,
         stallsProvided: stallsDrawn ?? stallsReported,
         stallsRequired: mNum(m.stalls_required),
         stallsDrawn,
@@ -2179,7 +2180,8 @@ export async function enrichCandidatesWithMoney(
   const shown = await Promise.all(
     candidates.slice(0, SCHEMES_MONEY_LIMIT).map(async c => {
       const gfa = Number(c.metrics.gfa_sqft);
-      const units = Number(c.metrics.units_est);
+      // the plan's homes, as the rail and the header state them (never the pre-layout estimate)
+      const units = planHomesOf(c.metrics) ?? NaN;
       if (!Number.isFinite(gfa) || gfa <= 0) return c;
       const m = await fetchMfMoney(ogcFid, gfa, Number.isFinite(units) ? units : undefined);
       return { ...c, marginOnCost: m?.available ? m.margin_on_cost ?? null : null };

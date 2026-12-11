@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { readablePlanBasis } from './planBasisText';
+import { planBasisForParking, planBasisSummaryParts, readablePlanBasis } from './planBasisText';
 
 describe('readablePlanBasis: the engine plan basis as a person reads it', () => {
   it('drops a labelled JSON value at the start with its label (1011 21st Ave N, 12-11)', () => {
     expect(readablePlanBasis('plan feedback: {} Achieved 111127 GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking_land; access connected.'))
-      .toBe('Achieved 111,127 GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.');
+      .toBe('Achieved 111,127 GSF with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.');
   });
 
   it('inside a sentence takes only the one label word, never the words before it', () => {
@@ -16,5 +16,32 @@ describe('readablePlanBasis: the engine plan basis as a person reads it', () => 
     expect(readablePlanBasis('110/108 stalls [] score 0.708')).toBe('110/108 stalls score 0.708');
     expect(readablePlanBasis(null)).toBeNull();
     expect(readablePlanBasis('{}')).toBeNull();
+  });
+
+  it('drops only the engine\'s unnamed capture after "Achieved N GSF", not other percentages', () => {
+    expect(readablePlanBasis('Achieved 52000 GSF (87.5%) with 1 building(s); coverage 40%')).toBe('Achieved 52,000 GSF with 1 building(s); coverage 40%');
+  });
+});
+
+describe('planBasisForParking: where the code requires no parking (1011 21st Ave N, 12-11, round 3)', () => {
+  const text = 'Achieved 111,127 GSF with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.';
+  it('drops the engine\'s stall figures and parking-land clamp', () => {
+    expect(planBasisForParking(text, true)).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories; access connected.');
+    expect(planBasisForParking('Achieved 9,000 GSF with 1 building(s), 3 stories, 12/10 stalls; clamp parking_land.', true)).toBe('Achieved 9,000 GSF with 1 building(s), 3 stories.');
+  });
+  it('leaves the text as it is where the code requires parking', () => {
+    expect(planBasisForParking(text, false)).toBe(text);
+    expect(planBasisForParking(null, true)).toBeNull();
+  });
+  it('states one capture in the summary: the plan against its one maximum', () => {
+    const parts = planBasisSummaryParts({
+      basis: text + ' · score 0.708', contextLabel: 'context applied', noParkingRequired: true,
+      capture: { denominatorGsf: 240240, label: 'floor-area ceiling', pct: 46.26, comparison: { gsf: 113150, label: 'surface-parking bound', pct: 98.2, why: 'the code requires no parking here' } },
+    });
+    expect(parts).toEqual([
+      'Achieved 111,127 GSF with 2 building(s), 6 stories; access connected. · score 0.708', 'context applied',
+      '240,240 GSF floor-area ceiling', '46% capture', 'surface-parking bound 113,150 GSF, not a limit here: the code requires no parking here',
+    ]);
+    expect(parts.join(' · ').match(/\d+(?:\.\d+)?%/g)).toEqual(['46%']);
   });
 });

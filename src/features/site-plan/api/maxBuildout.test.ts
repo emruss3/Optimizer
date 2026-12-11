@@ -176,7 +176,7 @@ describe('captureBasis: one claim, one denominator (535 Main St, audit 2026-11-2
     expect(captureBasisParts(c!)).toEqual([
       '423,765 GSF structured-parking ceiling',
       '55% capture',
-      'surface-parking bound 199,950 GSF (116%: this plan parks in a structure)',
+      'surface-parking bound 199,950 GSF, not a limit here: this plan parks in a structure',
     ]);
   });
 

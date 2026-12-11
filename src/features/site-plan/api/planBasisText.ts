@@ -1,9 +1,13 @@
+import { captureBasisParts, type CaptureBasis } from './maxBuildout';
+
 /**
  * The engine's plan basis as a person reads it. The engine writes it for a log: "plan feedback: {} Achieved 111127
  * GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking_land; access connected." (1011 21st Ave N,
  * 2026-12-11, audit item 4: raw JSON in text people read). This drops JSON objects and arrays, puts thousands
- * separators in whole numbers of five digits or more, and turns snake_case words into words. It never changes a figure
- * outside a JSON value, and removes no word but a JSON value's label.
+ * separators in whole numbers of five digits or more, and turns snake_case words into words. It removes no word but a
+ * JSON value's label, and no figure but a JSON value and the engine's unnamed capture after "Achieved N GSF": that
+ * "(100.0%)" is the floor area over the generator's own target, and stood on the line beside the page's capture of the
+ * floor-area maximum ("46% capture") as a second capture with no basis named (12-11, round 3).
  */
 export function readablePlanBasis(raw: string | null | undefined): string | null {
   if (raw == null) return null;
@@ -15,8 +19,49 @@ export function readablePlanBasis(raw: string | null | undefined): string | null
   s = s.replace(new RegExp(String.raw`(^|[.;]\s+)[A-Za-z][\w-]*(?: [A-Za-z][\w-]*){0,2}:\s*${json}\s*`, 'g'), '$1');
   s = s.replace(new RegExp(String.raw`\b[A-Za-z][\w-]*:\s*${json}\s*`, 'g'), '');
   s = s.replace(/(\{[^{}]*\}|\[[^[\]]*\])/g, '');
+  s = s.replace(/(\bAchieved [\d,]+ GSF) \(\d+(?:\.\d+)?%\)/g, '$1');
   s = s.replace(/\b\d{5,}\b/g, d => Number(d).toLocaleString('en-US'));
   s = s.replace(/\b([a-z]+(?:_[a-z]+)+)\b/g, w => w.replace(/_/g, ' '));
   s = s.replace(/\s{2,}/g, ' ').replace(/\s+([.;,])/g, '$1').trim();
   return s || null;
+}
+
+/**
+ * The plan basis where the code requires no parking (an Urban Zoning Overlay parcel): the engine's stall figures
+ * ("110/108 stalls", its count against a requirement the code does not make) and its parking-land clamp ("clamp parking
+ * land") go, so the line does not say parking limits a plan the header says parking does not limit. The page states the
+ * plan's parking once, from its one parking record (NUM-9), and the limit line says what the parking land cost (1011
+ * 21st Ave N, 12-11). Elsewhere the text is returned as it is.
+ */
+export function planBasisForParking(text: string | null | undefined, noParkingRequired: boolean): string | null {
+  if (text == null) return null;
+  if (!noParkingRequired) return text;
+  let s = text;
+  s = s.replace(/,\s*\d[\d,]*\s*\/\s*\d[\d,]*\s+stalls\b/gi, '');
+  s = s.replace(/(^|;)\s*clamp parking[ _]land\s*(?=;|\.|$)/gi, '$1');
+  s = s.replace(/;\s*;/g, ';').replace(/;\s*\./g, '.').replace(/\s{2,}/g, ' ').trim();
+  return s || null;
+}
+
+/** The plan-basis summary's parts: the plan's basis, its condition, the context, then the floor area against its one maximum. */
+export function planBasisSummaryParts(i: {
+  basis: string | null | undefined;
+  conditional?: string | null | undefined;
+  contextLabel: string;
+  /** the plan measured against the maximum the header states, from captureBasis */
+  capture: CaptureBasis | null;
+  /** the buildout's surface-parking bound, said alone where the plan has no floor area to measure */
+  surfaceMaxGsf?: number | null | undefined;
+  noParkingRequired: boolean;
+}): string[] {
+  const parts: string[] = [];
+  const basis = planBasisForParking(i.basis, i.noParkingRequired);
+  if (basis) parts.push(basis.split(' · ').slice(0, 2).join(' · '));
+  // the precondition a sketch rests on is part of the one-line answer, not a receipt (1289 Currey Rd, 2026-11-09)
+  if (i.conditional) parts.push(`conditional: ${i.conditional}`);
+  parts.push(i.contextLabel);
+  // one claim, one denominator: a structure-parked plan is measured against the structured ceiling
+  if (i.capture) parts.push(...captureBasisParts(i.capture));
+  else if (i.surfaceMaxGsf != null && i.surfaceMaxGsf > 0) parts.push(`${Math.round(i.surfaceMaxGsf).toLocaleString()} GSF upper bound`);
+  return parts;
 }

@@ -444,7 +444,9 @@ export function captureBasis(
 export function captureBasisParts(c: CaptureBasis): string[] {
   const n = (v: number) => Math.round(v).toLocaleString();
   const parts = [`${n(c.denominatorGsf)} GSF ${c.label}`, `${Math.round(c.pct)}% capture`];
-  if (c.comparison) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF (${Math.round(c.comparison.pct)}%: ${c.comparison.why ?? 'this plan parks in a structure'})`);
+  // the bound the plan is not measured against is named without a percentage: a second capture on the same line read as
+  // a second maximum (1011 21st Ave N, 12-11: "46% capture" beside "surface-parking bound 113,150 GSF (98% …)")
+  if (c.comparison) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF, not a limit here: ${c.comparison.why ?? 'this plan parks in a structure'}`);
   return parts;
 }
 

@@ -1,4 +1,5 @@
 import type { MfCandidate } from './generateMfPlan';
+import { planHomesOf } from './planHomes';
 
 type ReplayCounts = { units: number | null; gsf: number | null; stalls: number | null; buildings: number };
 const number = (value: unknown): number | null =>
@@ -11,7 +12,7 @@ export function optionReplayMismatch(candidate: MfCandidate, drawn: ReplayCounts
     return 'the generator returned a different design context';
   }
   const fields = [
-    ['units', candidate.metrics.units_est, drawn.units],
+    ['units', planHomesOf(candidate.metrics), drawn.units],
     ['gross SF', candidate.metrics.gfa_sqft, drawn.gsf],
     ['parking stalls', candidate.metrics.stalls, drawn.stalls],
     ['buildings', candidate.metrics.bars, drawn.buildings],
