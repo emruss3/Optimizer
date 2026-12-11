@@ -52,6 +52,21 @@ describe('surface-stall decision receipt', () => {
     });
     expect(r.receipts.filter(s=>s.reasons.includes('overlapping-stall'))).toHaveLength(2);
   });
+  it('reads an aisle short of 24 ft by drawing precision as 24 ft, and one short by inches as short', () => {
+    const near = el('aisle','circulation',rect(12,16.06,42,23.94));
+    expect(evidence([bay,near,el('entrance','circulation',rect(40,0,14,16.06))])).toMatchObject({eligible:2, geometryPass:2});
+    const short = el('aisle','circulation',rect(12,16.5,42,23.5));
+    expect(evidence([bay,short,el('entrance','circulation',rect(40,0,14,16.5))])).toMatchObject({eligible:0, geometryPass:0});
+  });
+  it('paves round an island of stalls, not over it: the island fronts on the loop drive', () => {
+    // a 2-row island in a loop drive whose hole is the island
+    const island = el('island','parking',rect(30,30,18,36),{stalls:4});
+    const loop = { ...el('loop','circulation',rect(6,6,66,84)), geometry:{type:'Polygon',coordinates:[rect(6,6,66,84), rect(30,30,18,36)]} } as Element;
+    const street = el('mouth','circulation',rect(30,0,24,6));
+    const r = evidence([island,loop,street]);
+    expect(r).toMatchObject({eligible:4, geometryPass:4});
+    expect(mfAccessSummary([island,loop,street],parcel,3,road)).toMatchObject({served:1, stallsServed:4});
+  });
   it('rejects drawn pavement lacking the specified clear aisle depth', () => {
     const narrow = el('aisle','circulation',rect(12,20,42,20));
     expect(evidence([bay,narrow,entrance])).toMatchObject({eligible:0, geometryPass:0});

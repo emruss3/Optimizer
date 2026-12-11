@@ -64,9 +64,12 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   console.info('West Heiman geometry screens', plans.map(([id,p])=>({id,units:p.metrics?.totalUnits,fit:p.fit?.units,strictEligible:p.strict.eligible,aisleFit:p.strict.geometryPass,floors:p.floorLedger.length,issues:p.floorLedger.reduce((n,f)=>n+(f.area?.issues.length??0),0),unmatchedOpenings:p.floorLedger.flatMap(f=>f.units).reduce((n,u)=>n+u.openingCount-u.elevationOpenings,0),gross:p.areaReconciliation,fitMix:p.fit?.mix})));
   const base=plans.find(([id])=>id==='audited')![1];
   expect(base.metrics).toMatchObject({totalUnits:64,totalBuiltSF:63617,stallsRequired:142});
+  // the two islands inside the drive loop (13 and 10 stalls) front on the drive's inner edge: 143 reached, not 120, and
+  // the "24.85 ft" break was the gap to the loop's outer edge (NUM-9: a drive's holes are its edges too). The 13-stall
+  // island's 14 fitted stalls are usable (60, was 46); 34 pass the screen (was 0 on a third of an inch of aisle).
   expect(base.road).toMatchObject({stallsStriped:143,stallsServed:143});
   expect(base.receipt.usable).toBe(60);
-  expect(base.gap?.gapFt).toBeCloseTo(24.85,1);
+  expect(base.gap).toBeNull();
   const trial=plans.find(([id])=>id==='frontageTrial')![1];
   expect(trial.metrics).toMatchObject({totalUnits:95,totalBuiltSF:71630,stallsRequired:122});
   expect(trial.road.stallsServed).toBe(122);
@@ -74,7 +77,7 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   expect(trial.gap).toBeNull(); // legacy proximity screen only
   expect(trial.strict).toMatchObject({geometryPass:122,eligible:122,frontage:'mapped-model'});
   expect(trial.strict.connected.length).toBeGreaterThan(0);
-  expect(base.strict.eligible).toBe(0);
+  expect(base.strict.eligible).toBe(34); // still far short of the 142 the plan is held to
   expect(trial.floorLedger).toHaveLength(5);
   expect(trial.areaReconciliation).toMatchObject({status:'within-tolerance',target:71630});
   expect(trial.areaReconciliation.modeledSf).toBeCloseTo(71633.893,2);

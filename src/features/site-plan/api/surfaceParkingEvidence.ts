@@ -105,6 +105,9 @@ function connectedDrives(drives: Ring[], frontage: Ring, ftPerUnit: number) {
   return queue.map(i => drives[i]!);
 }
 
+/** How far an aisle may fall short of its clear depth and still read as the depth drawn: drawing precision, 1.2 in. */
+export const DRAWING_PRECISION_FT = 0.1;
+
 /**
  * Model-only screening of drawn surface stalls. Keeps the legacy near-contact
  * screen separate. No source stripe IDs, approved curb cut, turning-path or
@@ -130,15 +133,20 @@ function readSurfaceParkingEvidence(input: SurfaceEvidenceInput) {
     .map(ringOf).filter((r): r is Ring => r != null);
   const blockedPolygons = blocked.map(polygon);
   const driveElements = elements.filter(e => e.type === 'circulation' && e.properties?.closed !== true
-    && e.properties?.parkingExcluded !== true && e.properties?.schematic !== true);
-  const drives = driveElements.map(ringOf).filter((r): r is Ring => r != null);
+    && e.properties?.parkingExcluded !== true && e.properties?.schematic !== true && ringOf(e) != null);
+  const drives = driveElements.map(ringOf) as Ring[];
+  // the drive as drawn, holes included: a loop round an island of stalls is paved round the island, not over it
+  const driveShapes = driveElements.map(e => (e.geometry.coordinates as Ring[]).filter(r => Array.isArray(r) && r.length >= 4).map(r => r as Point[]) as Polygon);
   const eps = 0.02 / (ftPerUnit ** 2);
+  // an aisle pad short of the drawn pavement by no more than the drawing's precision along its front (1011 21st Ave N:
+  // 0.2 to 0.3 sq ft of each 216 sq ft pad, a third of an inch, failed every stall on three bays)
+  const precision = DRAWING_PRECISION_FT / ftPerUnit;
   // Do not route through a closed or obstructed approach. Keep the local aisle
   // calculation separate so it can still describe parking with no street tie.
   const connected = modeled ? connectedDrives(drives.filter(r => !blockedPolygons.some(
     b => area(intersection(polygon(r),b)) > eps)), mappedFrontage,ftPerUnit) : [];
   const pavement = (rings: Ring[]) => {
-    const [first, ...rest] = rings.map(polygon);
+    const [first, ...rest] = rings.map(r => driveShapes[drives.indexOf(r)] ?? polygon(r));
     if (!first) return [];
     const merged = union(first, ...rest);
     return blockedPolygons.length ? difference(merged, ...blockedPolygons) : merged;
@@ -177,15 +185,19 @@ function readSurfaceParkingEvidence(input: SurfaceEvidenceInput) {
       return polygon([u,v,offset(v),offset(u),u]);
     });
     const covered = (pads: Polygon[], surface: MultiPolygon) =>
-      !!surface.length && pads.some(pad => area(difference(pad,surface)) <= eps);
+      !!surface.length && pads.some(pad => area(difference(pad,surface)) <= Math.max(eps, distance(pad[0]![0]!, pad[0]![1]!) * precision));
     const clearAisle = covered(aislePads,localPavement);
+    // how much of the clear aisle in front of the stall is not paved, sq ft (the better front of a single row)
+    const aisleShortSf = aislePads.length
+      ? Math.round(Math.min(...aislePads.map(pad => localPavement.length ? area(difference(pad,localPavement)) : area([pad]))) * ftPerUnit ** 2 * 10) / 10
+      : null;
     if (!clearAisle) reasons.push('aisle-clearance');
     const geometryPass = !reasons.length;
     const reachesMappedFrontage = modeled ? covered(aislePads,tracedPavement) : null;
     if (!modeled) reasons.push('frontage-unknown');
     else if (!reachesMappedFrontage) reasons.push('no-drawn-street-path');
     return { id:stall.id, bayId:stall.bayId, footprint:stall.footprint, geometryPass, reachesMappedFrontage,
-      eligible: geometryPass && reachesMappedFrontage === true, reasons };
+      eligible: geometryPass && reachesMappedFrontage === true, reasons, aisleShortSf };
   });
   return { receipts, connected, aisleWidthFt, frontage: modeled ? 'mapped-model' as const : 'unknown' as const,
     geometryPass: receipts.filter(r => r.geometryPass).length,
