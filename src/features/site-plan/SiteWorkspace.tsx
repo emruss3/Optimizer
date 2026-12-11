@@ -7720,6 +7720,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           violations={violations}
           lineageFlags={planLineage?.flags ?? []}
           acres={mappedAcres ?? parcel.deeded_acres ?? null}
+          acresBasis={grossAcres(siteAcreage)?.basis ?? null}
           onClose={() => setExportOpen(false)}
         />
       )}
