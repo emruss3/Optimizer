@@ -14,6 +14,7 @@ import type { Element, SiteMetrics } from '../../../engine/types';
 import type { Polygon } from 'geojson';
 import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { ringDistance } from './mfAccess';
+import { requiredByCode } from './parkingRequired';
 import { createGroundFrame } from '../scene/frame';
 import { GARAGE_LEVEL_FT, garageLevelCounts } from '../scene/garageLevels';
 import { nearestDriveFrontageContact } from './entryAnchor';
@@ -103,6 +104,7 @@ export interface ParkingAccessPoint {
 
 /** How the parcel ring passed into the facility builder was obtained. */
 export type ParcelRingSource = 'real' | 'synthesized' | 'none';
+const CLIENT_PLATE_MODELED = 'client garage plate is modeled, not authoritative supply';
 
 export interface ParkingAisle {
   id: string;
@@ -357,9 +359,11 @@ export function parkingSupplyTruth(
     const n = stallCountOf(e);
     return n != null ? s + n : s;
   }, 0);
+  // a plan whose only parking is a garage draws no surface stalls: 0, not an unknown (NUM-9)
+  const garageOnly = elements.some(e => e.type === 'parking' && e.properties?.structured === true && !isSchematicParking(e));
   const drawnSurfaceCount = surface.length
     ? (surface.every(e => stallCountOf(e) != null) ? drawnSurface : null)
-    : (num(metrics?.stallsDrawn) ?? null);
+    : (num(metrics?.stallsDrawn) ?? (garageOnly ? 0 : null));
 
   const auth = elements.filter(isAuthoritativeStructured);
   const schematic = elements.filter(isSchematicParking);
@@ -384,8 +388,10 @@ export function parkingSupplyTruth(
   } else if (schematic.length) {
     unknown.push('schematic garage outline is not counted as supply');
   }
-  if (clientOperable.length) {
-    unknown.push('client garage plate is modeled, not authoritative supply');
+  // a plate the app lays out stall by stall, level by level, is drawn supply (NUM-9: api/parkingRecord); only a plate
+  // whose stalls are not laid out is the engine's model
+  if (clientOperable.length && !metrics?.garageLevelStalls?.length) {
+    unknown.push(CLIENT_PLATE_MODELED);
   }
 
   const modeled = num(metrics?.stallsModeled)
@@ -395,11 +401,8 @@ export function parkingSupplyTruth(
     ?? num(metrics?.stallsStructured)
     ?? null;
 
-  const codeRequired = metrics?.parkingStatus === 'not_evaluated'
-    ? null
-    : (num(metrics?.stallsRequired) != null && (metrics!.stallsRequired as number) > 0
-      ? num(metrics!.stallsRequired)
-      : null);
+  // a 0 with its code basis (the Urban Zoning Overlay requires none) is the requirement, not an unknown (NUM-9)
+  const codeRequired = requiredByCode(metrics);
   if (metrics?.parkingStatus === 'not_evaluated') {
     unknown.push('code requirement not evaluated');
   } else if (codeRequired == null && metrics != null) {
@@ -859,26 +862,47 @@ export function parkingFacilityFromElements(
       : undefined);
 
   if (ring && structured.length && primary.geometry?.type === 'Polygon') {
+    const targetOf=(li:number)=>useAllocation?allocation[li]!:authoredZones?0:perLevel+(li<claim%levels.length?1:0);
+    // Connected layout: each level is laid out to its share of the garage's stalls. A level that cannot hold its share
+    // passes the rest to a level with room, so the plan draws the stalls it counts (NUM-9, owner rule "fix the lower
+    // number upward": 1023 21st Ave N laid 196 of B1's 202 while P1 had room for 192 and was asked for 151).
+    const multiLevel=!haveAuthoredGeometry&&byElev.length>=2&&byElev[0]!.id!==byElev[byElev.length-1]!.id;
+    const layoutLevel=(li:number,target:number):ConnectedGarageLayout=>{
+      const level=levels[li]!;
+      const exclusions=[...authoredReservations.filter(r=>r.floorIndex===level.index).map(r=>r.polygon),
+        ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
+      const elevAt=byElev.findIndex(l=>l.id===level.id);
+      const layoutOpts: GarageLayoutOptions={
+        ramp:multiLevel?{riseFt:adjacentRise,lower:elevAt>=0&&elevAt<byElev.length-1,upper:elevAt>0}:null,
+      };
+      if(garageEntries.length)layoutOpts.entries=garageEntries;
+      if(streetDeck&&level.id===streetDeck.id)layoutOpts.streetLevel=true;
+      if(haveAuthoredGeometry)layoutOpts.cores=false;
+      return level.slab
+        ?connectedGarageLayout(level.slab,target,'module',0,exclusions,layoutOpts)
+        :{stalls:[],aisles:[],edges:[]};
+    };
+    const laid:Array<ConnectedGarageLayout|null>=levels.map(()=>null);
+    if(opts.layout==='connected'){
+      levels.forEach((_,li)=>{laid[li]=layoutLevel(li,targetOf(li));});
+      if(useAllocation&&!authoredZones){
+        let short=levels.reduce((t,_,li)=>t+Math.max(0,targetOf(li)-laid[li]!.stalls.length),0);
+        for(let li=0;short>0&&li<levels.length;li++){
+          if(laid[li]!.stalls.length<targetOf(li)||!levels[li]!.slab)continue;
+          const more=layoutLevel(li,targetOf(li)+short);
+          const gain=more.stalls.length-laid[li]!.stalls.length;
+          if(gain>0){laid[li]=more;short-=gain;}
+        }
+      }
+    }
     for (let li = 0; li < levels.length; li++) {
       const level = levels[li]!;
       const z = level.elevationFt ?? 0;
-      const target=useAllocation?allocation[li]!:authoredZones?0:perLevel+(li<claim%levels.length?1:0);
+      const target=targetOf(li);
       if(authoredZones&&!useAllocation&&claim>0&&li===0)unknown.push('Deck zone stall counts do not reconcile with the garage total; no zone stall layout generated');
       if(opts.layout==='connected'){
         if(useAllocation)level.candidateStalls=target;
-        const exclusions=[...authoredReservations.filter(r=>r.floorIndex===level.index).map(r=>r.polygon),
-          ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
-        const elevAt=byElev.findIndex(l=>l.id===level.id);
-        const multiLevel=!haveAuthoredGeometry&&byElev.length>=2&&byElev[0]!.id!==byElev[byElev.length-1]!.id;
-        const layoutOpts: GarageLayoutOptions={
-          ramp:multiLevel?{riseFt:adjacentRise,lower:elevAt>0,upper:elevAt>=0&&elevAt<byElev.length-1}:null,
-        };
-        if(garageEntries.length)layoutOpts.entries=garageEntries;
-        if(streetDeck&&level.id===streetDeck.id)layoutOpts.streetLevel=true;
-        if(haveAuthoredGeometry)layoutOpts.cores=false;
-        const candidate: ConnectedGarageLayout=level.slab
-          ?connectedGarageLayout(level.slab,target,'module',0,exclusions,layoutOpts)
-          :{stalls:[],aisles:[],edges:[]};
+        const candidate=laid[li]!;
         const key=(id:string)=>level.id+id.slice('module'.length);
         for(const s of candidate.stalls){
           const id=key(s.id);
@@ -1126,6 +1150,11 @@ export function parkingFacilityFromElements(
       return rep!=null&&n<rep?`${garageLevelLabel(l.index)} ${n}/${rep}`:null;
     }).filter(Boolean).join(', '):'';
     unknown.push(`${claim-placed} garage stall${claim-placed===1?'':'s'} short of the reported ${claim}${detail?` (${detail})`:''}`);
+  }
+  // a client plate laid out stall by stall on every level is drawn supply, not the engine's model (NUM-9)
+  if(opts.layout==='connected'&&isClientOperableGarage(primary)&&levels.length&&levels.every(l=>l.stallIds.length>0)){
+    const at=unknown.indexOf(CLIENT_PLATE_MODELED);
+    if(at>=0)unknown.splice(at,1);
   }
   // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
   // Real ring + drive miss → 0. Real ring + connected → graph count.

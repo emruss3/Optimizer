@@ -87,7 +87,9 @@ export function complianceFindings(input: {
     // When the detailed surface screen is present, use that exact basis.
     // Null is not eligible supply, and a coarse route trace cannot upgrade it.
     const supply = surface !== undefined ? surface : (p?.reachable ?? p?.fitted ?? null);
-    const counted = p ? (p.drawn ?? p.structured ?? p.reported ?? null) : null;
+    // drawn: surface bays and garage levels together (NUM-9)
+    const counted = p ? ((p.structured != null ? p.structured + (p.drawn ?? 0) : p.drawn) ?? p.reported ?? null) : null;
+    const required = p && p.required != null ? `${p.required.toLocaleString()} required${p.requiredBasis ? ` by code (${p.requiredBasis})` : ''}` : null;
     const untraced = input.openItems.some(s => /routes to the .* stalls not checked/.test(s));
     out.push({
       key: 'parking',
@@ -97,9 +99,12 @@ export function complianceFindings(input: {
         : surface != null && p.required != null ? `${surface} modeled fit and access of ${p.required} required${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
         : highGrade ? `Driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit`
         : surface === null ? 'Modeled surface fit and access not evaluated'
-        : untraced ? `${counted ?? '—'} stalls counted; routes to them not checked`
+        : untraced ? `${counted ?? '—'} stalls drawn${required ? `, ${required}` : ''}; routes to them not checked`
+        // a garage the app lays out: the stalls it draws first, then how many a car reaches, then the requirement (NUM-9)
+        : p.required != null && supply != null && p.garageLevels && counted != null
+          ? `${counted.toLocaleString()} stalls drawn, ${supply === counted ? 'all' : supply.toLocaleString()} reachable from the street, ${required}`
         : p.required != null && supply != null ? `${supply} reachable of ${p.required} required`
-        : p.required != null ? `${counted ?? '—'} counted against ${p.required} required`
+        : p.required != null ? `${counted ?? '—'} drawn against ${required}`
         : `${counted} counted; requirement not evaluated`,
       status: input.routeUnresolved || highGrade ? 'unresolved'
         : !p || (counted == null && p.required == null) ? 'not-verified'

@@ -24,6 +24,7 @@ import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
 import { expandLargePoolDeck } from './largePoolDeck';
+import { garageLevelStalls, withGarageLayout } from './parkingRecord';
 import {
   attachParkingFacilityToElements,
   metricsFromParkingFacility,
@@ -534,6 +535,10 @@ export interface SeedFamilyParking extends SeedGarageDetails {
   pct_of_max_need?: number | null;
   stalls_required_at_placed?: number | null;
   stalls_target_at_max?: number | null;
+  /** The code basis of stalls_required, e.g. "Urban Zoning Overlay: no minimum (Metro 2022)". */
+  legal_basis?: string | null;
+  /** The market ratio's stalls where the code asks for fewer (never a requirement). */
+  market_target?: number | null;
   /** 2026-10-07 wrap: the garage under the deck — its footprint, levels and
    *  stalls; the surface `bays` are the visitor strip only. */
   garage?: SeedFamilyGarage | null;
@@ -1670,6 +1675,12 @@ export function seedFamilyPlanToElements(
         // requirement for one house: unknown, not zero (1289 Currey Rd read
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
+        // a requirement of 0 is a requirement when the code says why (the Urban Zoning Overlay requires none, NUM-9)
+        ...(!opts.house && stallsRequired != null && typeof resp.parking?.legal_basis === 'string' && resp.parking.legal_basis.trim()
+          // the code's part only: "Urban Zoning Overlay: no minimum (Metro 2022); stalls toward market ratio 1.388" names
+          // the market ratio after the semicolon, which is a target, not the basis of a requirement
+          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() } : {}),
+        ...(num(resp.parking?.market_target) != null ? { parkingMarketTarget: num(resp.parking?.market_target)! } : {}),
         stallsDrawn: stallsDrawn ?? undefined,
         stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined
@@ -1712,8 +1723,19 @@ export function seedFamilyPlanToElements(
     : (synthesizedRing ? 'synthesized' as const : 'none' as const);
   const planRevision = opts.planRevision
     ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
+  // the garage plate the app builds under a podium is laid out stall by stall on each level (the Building stack's garage
+  // plans), with its routes traced from the curb: those stalls are the plan's parking, counted as drawn, with the
+  // engine's count kept as modeled (NUM-9). An engine-drawn garage keeps the engine's own count. Laid out before the
+  // facility record, so the record and the metrics say the same thing about the plate.
+  const garageLevels = metrics && operableClientGarage && !authoritativeGarage && !opts.house
+    ? garageLevelStalls(elements, { parcelRing, parcelRingSource, frontageLines: frontageLines.length ? frontageLines : null })
+    : null;
+  const recordMetrics = metrics && garageLevels?.length ? withGarageLayout(metrics, garageLevels) : metrics;
+  // the record attached to the garage is the same connected layout the garage levels were counted from, so the plan
+  // carries one stall count (NUM-9: the default layout's record said 68 placed beside the levels' 353)
   const parkingFacility = parkingFacilityFromElements(elements, {
-    metrics,
+    ...(garageLevels?.length ? { layout: 'connected' as const } : {}),
+    metrics: recordMetrics,
     parcelRing,
     parcelRingSource,
     planRevision,
@@ -1721,7 +1743,11 @@ export function seedFamilyPlanToElements(
     frontageLines: frontageLines.length ? frontageLines : null,
   });
   const outElements = attachParkingFacilityToElements(elements, parkingFacility);
-  const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
+  const facilityMetrics = metricsFromParkingFacility(recordMetrics, parkingFacility);
+  // the facility record clears a client plate's reachable count; the garage layout traced its own routes
+  const outMetrics = facilityMetrics && recordMetrics?.stallsReachable != null && garageLevels?.length
+    ? { ...facilityMetrics, stallsReachable: recordMetrics.stallsReachable }
+    : facilityMetrics;
   if (parkingFacility?.schematic) {
     flags.push('parking_facility_schematic');
   } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {

@@ -46,7 +46,17 @@ import podium from '../render3d/__fixtures__/21st-ave-n-553602-podium.json';
 import { buildDrawingScene } from '../scene/buildScene';
 import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
-import { parkingCounts } from '../ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced, stallsOverRequired } from '../ui/parkingCounts';
+import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } from '../ui/tabulationRows';
+import { apartmentParkingInput, exhibitSchedule } from '../api/exhibitSchedule';
+import { schemeStalls } from '../api/parkingRecord';
+import { builtSummary } from '../ui/BuiltHeadline';
+import { adequacyStat, stallsStat } from '../ui/KpiStrip';
+import { savedSchemeStalls } from '../ui/SchemesRail';
+import { drawingStalls } from '../scene/buildScene';
+import { renderSitePlanSheet } from '../scene/sheetSvg';
+import { buildStackParking } from '../render3d/buildingStack';
+import { complianceFindings } from '../api/complianceSummary';
 import { reconcileUnitMix } from '../ui/unitMixReconcile';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 import topo667574 from './__fixtures__/topo-667574.json';
@@ -160,7 +170,8 @@ export function replayApartments553602() {
   const capture = podium as unknown as { plan: SeedFamilyResponse; topo: unknown; parcelGeometry: unknown; frontage: unknown; roads: Array<{ geom: unknown }> };
   const answer = capture.plan.metrics as { units?: number; gsf?: number; stories?: number; floors?: number; stalls?: number; unit_mix?: Record<string, number> };
   const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon)!;
-  const mapped = seedFamilyPlanToElements(capture.plan, { parcelRing, frontageLines: frontageLinesInPlanFrame(capture.frontage as ParcelFrontage) });
+  const frontageLines = frontageLinesInPlanFrame(capture.frontage as ParcelFrontage);
+  const mapped = seedFamilyPlanToElements(capture.plan, { parcelRing, frontageLines });
   const metrics = mapped.metrics!;
   const site = measureSite({
     parcelId: 553602, elements: mapped.elements, parcelGeometry: capture.parcelGeometry, topo: capture.topo, frontage: capture.frontage, roads: capture.roads,
@@ -182,6 +193,52 @@ export function replayApartments553602() {
     answer, basisLine: mapped.basis ?? '', metrics, site, sheet, request, workbook,
     figures: siteFigures(site, sheet, request),
     parking: parkingCounts(metrics),
+    /** every place the apartment page states a parking count (NUM-9), each read by the workspace's own code */
+    parkingViews: {
+      /** the plan header (BuiltHeadline) */
+      header: builtSummary(metrics, mapped.elements),
+      /** the KPI strip's Stalls figure and hover line */
+      kpi: stallsStat(metrics),
+      /** the Building stack's garage plans and its scheme evidence, with the parcel and street the workspace passes */
+      garage: buildStackParking(site.scene, mapped.elements, metrics, parcelRing, frontageLines[0] ?? null),
+      /** the Schedule (TabulationPanel): the unit table's "Pkg req" total, the Stalls line, the Ratio and the receipt */
+      schedule: (() => {
+        const { rows } = tabulationRows(mapped.elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'), metrics);
+        return { pkgReqTotal: rows.reduce((t, r) => t + r.pkgReq, 0), stalls: tabulationStalls(metrics), ratio: tabulationRatio(metrics), receipt: parkingReceipt(metrics) };
+      })(),
+      /** the Results tab: "Stalls" drawn / required and the parking ratio */
+      results: { stalls: stallsOverRequired(metrics), ratio: metrics.parkingRatio.toFixed(2) },
+      /** the "Parking stalls" fact in the workspace dock and Concept fit */
+      fact: parkingFact(metrics, metrics.totalUnits ?? null),
+      /** sheet A-01's decision schedule, Parking row (the workspace's apartment input; the facility's reachable count) */
+      exhibit: exhibitSchedule({ ...apartmentParkingInput(metrics), stallsUsable: metrics.stallsReachable ?? null }).find(r => r.label === 'Parking') ?? null,
+      /** Compare schemes: this scheme with its drawing replayed */
+      compare: schemeStalls(typeof answer.stalls === 'number' ? answer.stalls : null, mapped.elements),
+      /** the KPI strip's "Parking" adequacy figure (null when the generator gives no share of need) */
+      adequacy: adequacyStat(metrics),
+      /** the drawing sheet: its "PARKING STALLS" figure, the note it prints when the counts disagree, and the scene's
+       *  schedule the render job's quantities read (render3d/exportJob) */
+      sheet: (() => {
+        const model = renderSitePlanSheet(site.scene, { project: '1023 21st Ave N', date: '' }, 'tabloid');
+        return {
+          figure: model.figures.find(f => f.label === 'PARKING STALLS')?.value ?? null,
+          mismatchNote: /The parking drawn totals|do not add up to the scheme schedule/.test(model.svg),
+          schedule: site.scene.schedule,
+          renderJob: drawingStalls(site.scene.schedule),
+        };
+      })(),
+      /** the Schemes rail: the figure saved with the scheme (its saved metrics are the engine's answer) */
+      rail: savedSchemeStalls(capture.plan.metrics as Record<string, number | string | null>),
+      /** the facility record attached to the garage element (the 2D/3D read its ramps and counts) */
+      facilityRecord: mapped.elements.filter(e => e.properties?.parkingFacilityId != null)
+        .map(e => ({ placed: e.properties?.parkingFacilityPlaced as number | null, reachable: e.properties?.parkingFacilityReachable as number | null })),
+      /** Code Compliance's parking row, with the open items the workspace passes it */
+      checks: complianceFindings({
+        contextState: 'applied', checks: { checks: [], failed: [], graded: 0, noAccess: null }, violations: [], actionableFlags: 0, rejected: 0,
+        openItems: (() => { const n = parkingStallsUntraced(mapped.elements, metrics); return n != null ? [`routes to the ${n.toLocaleString()} stalls not checked`] : []; })(),
+        parking: parkingCounts(metrics), routeUnresolved: false, hasTopo: true, planDrawn: true,
+      }).find(f => f.key === 'parking') ?? null,
+    },
     /** the unit schedule the header and the Financials panel show beside the financed mix (financialsDrawnMix) */
     drawnMix: Object.fromEntries(schedule.rows.filter(r => r.units > 0).map(r => [r.type, r.units])) as Record<string, number>,
     drawing: {

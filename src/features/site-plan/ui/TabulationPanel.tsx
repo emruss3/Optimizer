@@ -1,30 +1,9 @@
 import React, { useMemo } from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
-import {
-  corridorEfficiency,
-  PARKING_RATIO_DEFAULTS,
-  type UnitMixEntry,
-} from '../../../engine/model';
+import { corridorEfficiency } from '../../../engine/model';
 import type { PlannerContextResponse } from '../api/plannerContext';
 import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
-
-const TYPE_LABELS: Record<UnitMixEntry['type'], string> = {
-  studio: 'Studio',
-  '1br': '1 Bed',
-  '2br': '2 Bed',
-  '3br': '3 Bed',
-  townhome: 'Townhome',
-};
-
-interface Row {
-  label: string;
-  units: number;
-  pct: number;
-  avgSqft: number;
-  pkgReq: number;
-  /** homes the plan counts that the unit mix gives no type */
-  untyped?: boolean;
-}
+import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } from './tabulationRows';
 
 /** Short side of an element's bbox in metres — plate depth for efficiency. */
 function plateDepthM(el: Element): number {
@@ -57,65 +36,7 @@ const TabulationPanel: React.FC<{
     [elements]
   );
 
-  const { rows, mixOverNote } = useMemo<{ rows: Row[]; mixOverNote: string | null }>(() => {
-    let mixOverNote: string | null = null;
-    const byType = new Map<UnitMixEntry['type'], { units: number; sf: number }>();
-    for (const b of buildings) {
-      const mix = (b.properties?.unitMix as UnitMixEntry[] | undefined) ?? [];
-      for (const e of mix) {
-        const cur = byType.get(e.type) ?? { units: 0, sf: 0 };
-        cur.units += e.count;
-        cur.sf += e.count * e.avgSqft;
-        byType.set(e.type, cur);
-      }
-    }
-    let total = [...byType.values()].reduce((s, v) => s + v.units, 0);
-    if (total === 0) return { rows: [], mixOverNote: null };
-
-    // The plan's count against the mix (audit 11-26, 535 Main St: 131 over
-    // 129): the difference is its own row, not two invented homes in the
-    // largest type, so the total still matches the headline.
-    const kpiTotal = metrics?.totalUnits;
-    const residual = kpiTotal != null && kpiTotal > 0 ? Math.round(kpiTotal) - total : 0;
-    if (residual > 0) total += residual;
-    // A detached house rides the 'townhome' mix slot (the mix has no house
-    // type); on a sheet of houses only, the row says what it is — the single
-    // house on 0 Riverfront Dr was tabulated as a "Townhome" (2026-11-04).
-    const allHouses = buildings.length > 0 && buildings.every(b => b.properties?.house === true || b.properties?.singleFamilyHouse === true);
-    const rows = (Object.keys(TYPE_LABELS) as UnitMixEntry['type'][])
-      .filter(t => byType.has(t))
-      .map(t => {
-        const v = byType.get(t)!;
-        const ratio = PARKING_RATIO_DEFAULTS[t];
-        return {
-          label: allHouses && t === 'townhome' ? (v.units === 1 ? 'Single-family house' : 'Single-family houses') : TYPE_LABELS[t],
-          units: v.units,
-          pct: (v.units / total) * 100,
-          avgSqft: v.units ? v.sf / v.units : 0,
-          pkgReq: Math.ceil(v.units * ratio),
-        } as Row;
-      });
-    if (residual > 0) {
-      rows.push({ label: 'No type in the unit mix', units: residual, pct: (residual / total) * 100, avgSqft: 0, pkgReq: 0, untyped: true });
-    } else if (residual < 0) {
-      mixOverNote = `The unit mix lists ${total} homes, ${-residual} more than the ${Math.round(kpiTotal!)} the plan counts.`;
-    }
-    // The requirement the plan is held to is the engine's (its ratio, with
-    // guest and accessible stalls where it counts them). The per-type column
-    // splits THAT figure by units (largest remainder), so the table's total
-    // is the header's: 0 Whites Creek Pike (2026-11-09) tabulated 80 stalls
-    // required from typology defaults under a header that said 92.
-    const engineRequired = metrics?.stallsRequired;
-    if (typeof engineRequired === 'number' && engineRequired > 0 && total > 0) {
-      const raw = rows.map(r => (r.units / total) * engineRequired);
-      const floors = raw.map(Math.floor);
-      let left = Math.round(engineRequired) - floors.reduce((s, v) => s + v, 0);
-      const order = raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0]);
-      for (let k = 0; left > 0 && k < order.length; k++, left--) floors[order[k]![1]] += 1;
-      rows.forEach((r, i) => { r.pkgReq = floors[i] ?? 0; });
-    }
-    return { rows, mixOverNote };
-  }, [buildings, metrics?.totalUnits, metrics?.stallsRequired]);
+  const { rows, mixOverNote } = useMemo(() => tabulationRows(buildings, metrics), [buildings, metrics]);
 
   const totals = useMemo(() => {
     const units = rows.reduce((s, r) => s + r.units, 0);
@@ -141,11 +62,7 @@ const TabulationPanel: React.FC<{
 
   // Receipts: the compiled context's provenance, always visible.
   const receipts = useMemo(() => {
-    const parkingBasis = metrics?.parkingStatus === 'not_evaluated'
-      ? 'Parking requirement: not evaluated for this sketch'
-      : typeof metrics?.stallsRequired === 'number' && metrics.stallsRequired > 0
-        ? `Parking required: ${metrics.stallsRequired} from the engine, split by units${metrics.parkingStatus === 'needs_verification' ? ' · provided count needs verification' : ''}`
-        : 'Parking ratios: typology defaults';
+    const parkingBasis = parkingReceipt(metrics);
     if (!plannerCtx) return `Context not compiled — plan uses standard defaults · ${parkingBasis}`;
     const c = plannerCtx.context;
     const n = (c.precedent as { n_comps?: number } | undefined)?.n_comps;
@@ -163,7 +80,7 @@ const TabulationPanel: React.FC<{
       parkingBasis,
     ].filter(Boolean);
     return parts.join(' · ');
-  }, [plannerCtx, metrics?.stallsRequired, metrics?.parkingStatus]);
+  }, [plannerCtx, metrics]);
 
   if (rows.length === 0) return null;
 
@@ -238,12 +155,12 @@ const TabulationPanel: React.FC<{
               {metrics.stallsEligibleSurface ?? '—'} / {notEvaluated ? 'not evaluated' : metrics.stallsRequired ?? '—'} modeled
             </b></>
           ) : (
-            <>Stalls <b>{metrics?.stallsProvided ?? 0} / {notEvaluated ? 'not evaluated' : (metrics?.stallsRequired ?? 0)}</b></>
+            <>Stalls <b data-testid="tab-stalls-line">{tabulationStalls(metrics)}</b></>
           )}
         </span>
         {metrics?.totalUnits ? (
           <span>
-            Ratio <b>{((metrics.stallsProvided ?? 0) / metrics.totalUnits).toFixed(2)}/u</b>
+            Ratio <b data-testid="tab-ratio">{tabulationRatio(metrics)}/u</b>
           </span>
         ) : null}
       </div>
