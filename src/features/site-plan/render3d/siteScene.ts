@@ -1482,7 +1482,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       ms.regions = performance.now() - regionsStart;
       // (off the property a cell is 52 ft where the plan lies within 6 in of it, and 26 ft at least elsewhere: the far
       // ground, at 26 ft, was 22,000 of 177,000 triangles at 2400 W Heiman St)
-      mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine, open, rootCells: 16, minOutCells: 8 });
+      // (the ground beside each of the plan's walls 8 in high or more is checked against the plan, as the grading audit
+      // checks it, and a place where the plan steps off every line there is listed as the plan's)
+      mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine, open, rootCells: 16, minOutCells: 8,
+        wallsToCheck: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).map(w => w.path) });
       Object.assign(ms, mesh.stats.ms);
       built.delete(key);
       built.set(key, { cut, mesh, open });
