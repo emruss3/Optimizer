@@ -62,3 +62,29 @@ level with no credit. Then on, through PostgREST as anon (`fn_plan_financials_ap
 app plan uses $130,891,186 -> $140,770,989; 553602 stored plan $139,430,890 -> $138,798,849; 558613 stored plan (cold)
 $197,390,731 -> $189,703,929. Homes financed unchanged: 349, 349, 515. Release recorded (84); drift 0 after; grants
 unchanged (anon: `fn_plan_financials_app` only).
+
+## 2026-12-11: changes A and B from the 12-11 engine handoff (`docs/handoff/2026-12-11/engine/`)
+
+Applied by one session, at the owner's word ("continue with both"). Before each: drift empty, no engine run active, and
+the latest migrations were the garage-rate pair above, so nothing else had changed the engine. `fn_engine_drift` does
+not cover these three functions, so their md5s are recorded here and their sources are in `exports-2026-12-11/`.
+
+| Release | Function | md5 before | md5 after |
+|---|---|---|---|
+| `proforma_garage_fold_off_2026-12-11`, then `proforma_garage_fold_on_2026-12-11` | `fn_plan_proforma` | `7dbf7bbd8127311b33351b137a74a39a` | `4d1c1af54732982468d26ce8aa8ab663` |
+| `planner_street_lines_off_2026-12-11`, then `planner_street_lines_on_2026-12-11` | `fn_planner_neighbors` | `ce15d406a5b51bf12488a758d9ec6416` | `61c97eadaadbc40ce41da6a7a114ee3b` |
+| (same) | `fn_planner_street_lines` (new) | none | `7bda679dbfdbc9a81efce80f552e0330` |
+
+**A. Garage budget without a negative line** (`mf_garage_cost.fold_credit` now true). Off, the 1023 21st Ave N app
+request was byte-identical to before. On, through PostgREST as anon: 1023 21st Ave N 349 homes, total uses
+$140,299,393 (unchanged), budget $133,444,877, hard $85,543,864, 38 lines (was 39), none negative; line 1 "Building
+hard cost, garage priced by level below" 306,033 sq ft x $196.82 = $60,232,356. Cold path 2700 Charlotte Ave (558613):
+515 homes, $189,703,929 (unchanged), 17 lines, none negative, $232.17 per sq ft. Drift 0 after.
+
+**B. Mapped street lines for the planner** (`planner_street_lines.on` now true; `merge_into_roads` false, so `roads`
+is unchanged). Off, all ten test parcels returned byte-identical output (owner channel and anon, md5 per parcel equal
+to the handoff's B1). On, through PostgREST as anon: every status 200, the existing keys byte-identical, no
+`street_lines_error`; TIGER streets / rails: 1011 21st Ave N (487850) 14 / 1 (the Nashville & Eastern RR), 1023 21st
+Ave N 12 / 1, 2400 W Heiman 16 / 9, 4701 Bowfield (682644) 16 / 0, 2700 Charlotte Ave (cold) 20 / 8; 92 to 215 ms a
+call, up to 7 KB more. Error paths unchanged. Anon may call `fn_planner_street_lines` (null while off);
+`transport_line_2274` still answers 401. Drift 0 after. The app does not read `mapped_streets` yet (ground mesh step 8).

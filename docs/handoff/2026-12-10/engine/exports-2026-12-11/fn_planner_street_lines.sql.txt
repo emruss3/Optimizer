@@ -1,0 +1,90 @@
+-- fn_planner_street_lines as live after the 2026-12-11 releases; md5(pg_get_functiondef) 7bda679dbfdbc9a81efce80f552e0330
+CREATE OR REPLACE FUNCTION public.fn_planner_street_lines(p_ogc_fid integer, p_radius_ft numeric DEFAULT 500, p_osm_roads jsonb DEFAULT '[]'::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'extensions', 'pg_temp'
+AS $function$
+declare
+  v_cfg jsonb;
+  v_out jsonb;
+begin
+  -- Mapped street centre lines and rail lines round a parcel, for fn_planner_neighbors (owner 2026-12-11: the 3D paves
+  -- "a street that's not part of the parcel w/ a huge hill in the middle"; the app may pave outside the parcel only
+  -- inside a mapped right-of-way, and OSM public.roads alone maps almost none of the harness sites).
+  -- Off (training.ai_config planner_street_lines.on is not true and no session setting planner.street_lines = on): null,
+  -- and fn_planner_neighbors returns exactly what it returned before. Security definer because the browser calls
+  -- fn_planner_neighbors as anon (security invoker), and anon cannot read transport_line_2274 or training.ai_config.
+  select value into v_cfg from training.ai_config where key = 'planner_street_lines';
+  if coalesce(nullif(current_setting('planner.street_lines', true), ''),
+              case when coalesce(v_cfg->'on' = 'true'::jsonb, false) then 'on' else 'off' end) <> 'on' then
+    return null;
+  end if;
+  v_cfg := coalesce(v_cfg, '{}'::jsonb);
+  if p_ogc_fid is null or p_ogc_fid <= 0 then return null; end if;
+
+  with k as (
+    select least(2000, greatest(100, coalesce((v_cfg->>'radius_ft')::numeric, greatest(coalesce(p_radius_ft, 500) + 200, 700)))) as rad,
+           coalesce((v_cfg->>'dedup_ft')::numeric, 30) as dedup_ft,
+           coalesce((v_cfg->>'min_piece_ft')::numeric, 10) as min_piece_ft,
+           least(200, coalesce((v_cfg->>'max_lines')::int, 120)) as max_lines,
+           array(select jsonb_array_elements_text(coalesce(v_cfg->'street_mtfcc', '["S1100","S1200","S1400","S1630","S1640","S1730"]'::jsonb))) as street_mtfcc,
+           coalesce(v_cfg->'merge_into_roads' = 'true'::jsonb, false) as merge_into_roads,
+           pa.geom_2274 as g
+    from public.parcels pa
+    where pa.ogc_fid = p_ogc_fid and pa.geom_2274 is not null),
+  osm as materialized (
+    select st_collect(st_transform(st_setsrid(st_geomfromgeojson(r.e->>'geom'), 4326), 2274)) as lines
+    from k, jsonb_array_elements(case when jsonb_typeof(p_osm_roads) = 'array' then p_osm_roads else '[]'::jsonb end) with ordinality r(e, n)
+    where r.n <= 60 and jsonb_typeof(r.e->'geom') = 'object'),
+  cand as materialized (
+    select l.id, l.kind, l.mtfcc, l.name, l.source, round(st_distance(l.geom_2274, k.g)) as d,
+           (st_dump(st_linemerge(st_collectionextract(st_clipbybox2d(l.geom_2274, st_expand(st_envelope(k.g), k.rad)::box2d), 2)))).geom as pg
+    from k join public.transport_line_2274 l
+      on l.geom_2274 && st_expand(st_envelope(k.g), k.rad) and st_dwithin(l.geom_2274, k.g, k.rad)
+    where l.kind = 'rail' or l.mtfcc = any (k.street_mtfcc)),
+  pc as materialized (
+    select c.*, st_length(c.pg) as len,
+           array(select st_lineinterpolatepoint(c.pg, f / 4.0) from generate_series(0, 4) f) as probe,
+           row_number() over (order by case c.mtfcc when 'S1400' then 1 when 'S1200' then 2 when 'S1100' then 3 when 'S1640' then 4 when 'S1630' then 5 when 'S1730' then 6 else 7 end,
+                                       (c.name is null), (c.name ~* '^(US Hwy|State Hwy|State Rte|I- ?[0-9])'), c.id, st_length(c.pg) desc) as rk
+    from cand c where st_length(c.pg) >= (select min_piece_ft from k)),
+  st as materialized (
+    select pc.*,
+           coalesce(st_dwithin(pc.pg, osm.lines, k.dedup_ft)
+                    and (select bool_and(st_dwithin(q, osm.lines, k.dedup_ft)) from unnest(pc.probe) q), false) as in_osm,
+           exists (select 1 from pc o where o.kind <> 'rail' and o.rk < pc.rk and st_dwithin(o.pg, pc.pg, k.dedup_ft)
+                     and (select bool_and(st_dwithin(q, o.pg, k.dedup_ft)) from unnest(pc.probe) q)) as dup
+    from pc cross join k left join osm on osm.lines is not null
+    where pc.kind <> 'rail'),
+  kept as (select * from st where not in_osm and not dup order by d, rk limit (select max_lines from k)),
+  rl as (select * from pc where kind = 'rail' order by d, rk limit (select max_lines from k))
+  select jsonb_build_object(
+    'mapped_streets', coalesce((select jsonb_agg(jsonb_build_object(
+        'geom', st_asgeojson(st_transform(st_simplifypreservetopology(kept.pg, 3), 4326), 6)::jsonb,
+        'name', kept.name,
+        'highway', case kept.mtfcc when 'S1100' then 'motorway' when 'S1200' then 'primary' when 'S1400' then 'residential'
+                                   when 'S1630' then 'motorway_link' when 'S1640' then 'tertiary' when 'S1730' then 'service' else 'road' end,
+        'class', case kept.mtfcc when 'S1100' then 'primary' when 'S1200' then 'secondary' when 'S1400' then 'local'
+                                 when 'S1630' then 'ramp' when 'S1640' then 'service_drive' when 'S1730' then 'alley' else 'other' end,
+        'mtfcc', kept.mtfcc, 'source', 'tiger', 'distance_ft', kept.d) order by kept.d, kept.rk) from kept), '[]'::jsonb),
+    'rails', coalesce((select jsonb_agg(jsonb_build_object(
+        'geom', st_asgeojson(st_transform(st_simplifypreservetopology(rl.pg, 3), 4326), 6)::jsonb,
+        'name', rl.name, 'mtfcc', rl.mtfcc, 'source', 'tiger', 'distance_ft', rl.d) order by rl.d, rl.rk) from rl), '[]'::jsonb),
+    'street_lines_counts', jsonb_build_object(
+        'osm_roads', coalesce(jsonb_array_length(case when jsonb_typeof(p_osm_roads) = 'array' then p_osm_roads end), 0),
+        'tiger_pieces', (select count(*) from st),
+        'tiger_kept', (select count(*) from kept),
+        'tiger_dropped_on_osm', (select count(*) from st where in_osm),
+        'tiger_dropped_duplicate', (select count(*) from st where dup and not in_osm),
+        'rails', (select count(*) from rl)),
+    'street_lines_basis', 'Census TIGER street centre lines (MTFCC ' || array_to_string(k.street_mtfcc, ', ') || ') within ' || k.rad
+        || ' ft of the parcel, clipped to that box, as LineStrings; a piece is left out when its two ends and its quarter, half and three-quarter points all lie within '
+        || k.dedup_ft || ' ft of the OSM lines in roads, or of one higher-ranked TIGER piece. rails: TIGER R-class lines, never paved (2026-12-11)',
+    'merge_into_roads', k.merge_into_roads)
+  into v_out
+  from k;
+  return v_out;
+end
+$function$
+

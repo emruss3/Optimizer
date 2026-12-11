@@ -1,0 +1,423 @@
+-- fn_plan_proforma as live after the 2026-12-11 releases; md5(pg_get_functiondef) 4d1c1af54732982468d26ce8aa8ab663
+CREATE OR REPLACE FUNCTION public.fn_plan_proforma(p_ogc_fid integer, p_plan jsonb, p_opt jsonb DEFAULT '{}'::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+declare
+  v_set text := coalesce(p_opt->>'assumption_set', (select set_id from cost.assumption_set where is_default order by created_on desc limit 1));
+  v_esc numeric := nullif(p_opt->>'escalation_annual','')::numeric;
+  v_target numeric := nullif(p_opt->>'target_margin_on_cost','')::numeric;
+  tk jsonb := public.fn_plan_takeoff(p_plan);
+  v_product text; hs_mkt jsonb;
+  asm jsonb; k text; a jsonb; f numeric;
+  val jsonb := '{}'::jsonb;
+  flags jsonb := '[]'::jsonb; lines jsonb := '[]'::jsonb; need text[]; missing text[] := '{}';
+  n numeric; gsf numeric; home_sf numeric; sellable numeric;
+  hard numeric := 0; cost_ex_land numeric := 0; land numeric; land_src text; lc jsonb; lb jsonb; pv record;
+  pr jsonb; bp jsonb; by_plan jsonb; mix jsonb; price_psf numeric; gdv numeric; total numeric; sc jsonb; site_amt numeric; fees jsonb;
+  wall_sf numeric := coalesce(nullif(p_plan #>> '{metrics,retaining_wall_sf}','')::numeric, 0);
+  site_asm jsonb; wall_rate numeric; wall_amt numeric := 0;
+  earth_cy numeric := coalesce(nullif(p_plan #>> '{metrics,earthwork_cy}','')::numeric, 0); earth_rate numeric;
+  -- cut and borrow (owner, 12-08): the cut and fill of the app's graded surface, priced as excavation plus imported borrow
+  ew_cut numeric := nullif(p_plan #>> '{metrics,earthwork_cut_cy}','')::numeric;
+  ew_fill numeric := nullif(p_plan #>> '{metrics,earthwork_fill_cy}','')::numeric;
+  borrow_rate numeric; haul_load numeric; haul_cy numeric; haul_loads numeric;
+  -- structured parking (proforma_garage_levels): the garage levels the plan carries, as budget lines
+  gc jsonb; g_src text; g_on boolean; g_sfps numeric; g_lv_a int; g_lv_b int; g_st_a numeric; g_st_b numeric; g_sf_a numeric; g_sf_b numeric;
+  g_in int; g_i int; g_qty numeric; g_stl numeric; g_lbl text; g_key text; g_rate numeric; g_h numeric; g_cy numeric; g_sa jsonb; g_unpriced numeric := 0; g_dig numeric; g_cr numeric; g_fold boolean; g_b jsonb;
+begin
+  v_product := coalesce(p_opt->>'product', tk->>'product');
+  asm := cost.fn_assumptions(v_set, v_product);
+  if asm = '{}'::jsonb then
+    return jsonb_build_object('available', false, 'reason', format('no assumptions for product %s in set %s', v_product, v_set), 'takeoff', tk);
+  end if;
+  need := case when v_product like 'mf%' then array['hard_cost_psf','soft_pct','dev_fee_pct','financing_pct','efficiency']
+               else array['vertical_psf','gc_fee_per_home','site_per_lot','soft_pct','financing_pct'] end;
+  for k, a in select * from jsonb_each(asm) loop
+    f := 1;
+    if p_opt #>> array['overrides', k] is not null then
+      val := val || jsonb_build_object(k, (p_opt #>> array['overrides', k])::numeric);
+      asm := jsonb_set(asm, array[k], a || jsonb_build_object('source', 'caller override', 'basis', 'Override', 'proxy', false));
+      continue;
+    end if;
+    if v_esc is not null and (a->>'unit') like '$%' and a->>'as_of' is not null then
+      f := power(1 + v_esc, greatest(0, (current_date - (a->>'as_of')::date)) / 365.25);
+    end if;
+    val := val || jsonb_build_object(k, (a->>'value')::numeric * f);
+    if (a->>'proxy')::boolean then flags := flags || to_jsonb('proxy:' || k); end if;
+    if a->>'caveat' is not null then flags := flags || to_jsonb('caveat:' || k || ' - ' || (a->>'caveat')); end if;
+  end loop;
+  select array_agg(x) into missing from unnest(need) x where val->>x is null;
+  if missing is not null then
+    return jsonb_build_object('available', false, 'reason', 'missing cost inputs: ' || array_to_string(missing, ', '), 'product', v_product, 'assumption_set', v_set, 'takeoff', tk);
+  end if;
+
+  -- Retaining-wall construction rate from the site product (face SF = gradeSite length × height)
+  if wall_sf > 0 then
+    site_asm := cost.fn_assumptions(v_set, 'site');
+    wall_rate := (site_asm #>> '{retaining_wall_sf,value}')::numeric;
+    if wall_rate is not null then
+      wall_amt := wall_sf * wall_rate;
+      if (site_asm #>> '{retaining_wall_sf,proxy}')::boolean then flags := flags || to_jsonb('proxy:retaining_wall_sf'::text); end if;
+      if site_asm #>> '{retaining_wall_sf,caveat}' is not null then
+        flags := flags || to_jsonb(('caveat:retaining_wall_sf - ' || (site_asm #>> '{retaining_wall_sf,caveat}'))::text);
+      end if;
+      flags := flags || to_jsonb('retaining_wall_construction_from_gradeSite_face_sf'::text);
+    end if;
+  end if;
+
+  n := (tk->>'units')::numeric;
+  if v_product like 'mf%' then
+    gsf := (tk->>'gsf')::numeric;
+    if gsf is null or gsf <= 0 then return jsonb_build_object('available', false, 'reason', 'plan has no building area', 'takeoff', tk); end if;
+    -- sitework priced separately from the building (owner, 12-09: "Sitework and hard costs should be priced
+    -- separately"), when the plan sends its own quantities: the building takes the vertical share of the all-in GC
+    -- rate, the site is priced from the plan through fn_site_cost as subdivisions are
+    if coalesce(p_plan->>'site_takeoff', '') = 'plan' and val->>'vertical_share' is not null and coalesce((p_opt->>'site_per_lot_only')::boolean, false) is not true then
+      sc := public.fn_site_cost(p_ogc_fid, p_plan, v_set);
+    end if;
+    if sc is not null and (sc->>'available')::boolean then
+      hard := gsf * (val->>'hard_cost_psf')::numeric * (val->>'vertical_share')::numeric;
+      lines := lines || jsonb_build_object('line','Building hard cost (vertical; sitework priced separately)','qty',gsf,'qty_unit','GSF','rate',round((val->>'hard_cost_psf')::numeric * (val->>'vertical_share')::numeric,2),'amount',round(hard),'input','hard_cost_psf x vertical_share');
+      lines := lines || (sc->'lines');
+      site_amt := (sc->>'total')::numeric;
+      hard := hard + site_amt;
+      flags := flags || (sc->'flags') || to_jsonb(format('mf_sitework_from_plan: building at %s%% of the all-in GC rate, site from the plan quantities', round((val->>'vertical_share')::numeric * 100, 1))::text);
+    else
+      hard := gsf * (val->>'hard_cost_psf')::numeric;
+      lines := lines || jsonb_build_object('line','Hard cost (GC contract, all in)','qty',gsf,'qty_unit','GSF','rate',round((val->>'hard_cost_psf')::numeric,2),'amount',round(hard),'input','hard_cost_psf');
+    end if;
+    if wall_amt > 0 and not coalesce(sc->'lines' @> '[{"input":"site:retaining_wall_sf"}]'::jsonb, false) then
+      lines := lines || jsonb_build_object('line','Retaining wall (CIP construction)','qty',round(wall_sf,1),'qty_unit','SF face','rate',round(wall_rate,2),'amount',round(wall_amt),'input','retaining_wall_sf');
+      hard := hard + wall_amt;
+    end if;
+    -- elevators on a garden-rate plan: the garden rate has no conveying (mf_building_program.elevator_car_cost, DELUX final draw)
+    if v_product = 'mf_garden' and coalesce(nullif(p_plan #>> '{building_code,elevator_cars}', '')::int, 0) > 0
+       and nullif(public.fn_mf_building_program_cfg()->>'elevator_car_cost', '') is not null then
+      lines := lines || jsonb_build_object('line', 'Elevators (garden rate has none)', 'qty', (p_plan #>> '{building_code,elevator_cars}')::int, 'qty_unit', 'car',
+        'rate', (public.fn_mf_building_program_cfg()->>'elevator_car_cost')::numeric,
+        'amount', round((p_plan #>> '{building_code,elevator_cars}')::int * (public.fn_mf_building_program_cfg()->>'elevator_car_cost')::numeric), 'input', 'elevator_cars',
+        'source', 'DELUX WeHo final draw 2026-05-26: elevators $305,800 + shaft scaffolding $35,000, two cars', 'basis', 'Actual');
+      hard := hard + (p_plan #>> '{building_code,elevator_cars}')::int * (public.fn_mf_building_program_cfg()->>'elevator_car_cost')::numeric;
+    end if;
+    -- structured parking (site audit 2026-12-10, LIVE-4; release proforma_garage_levels). Off unless training.ai_config
+    -- mf_garage_cost.enabled, or guc mf.garage_cost = 'on' for one transaction. A garage level is a line (SF of garage x
+    -- $ / SF); the levels the all-in podium contract already built are shown inside the building rate; a below-grade
+    -- level adds its excavation and export when the site is priced from the plan.
+    select c.value, c.source into gc, g_src from training.ai_config c where c.key = 'mf_garage_cost';
+    gc := coalesce(gc, '{}'::jsonb);
+    g_on := case nullif(current_setting('mf.garage_cost', true), '') when 'on' then true when 'off' then false
+                 else coalesce((gc->>'enabled')::boolean, false) end;
+    if g_on then
+      g_sfps := coalesce(nullif(p_plan #>> '{parking,garage,sf_per_stall}', '')::numeric,
+                         ((select c.value from training.ai_config c where c.key = 'mf_podium')->>'garage_sf_per_stall')::numeric);
+      g_lv_b := greatest(coalesce(nullif(p_plan #>> '{metrics,garage_levels_below}', '')::numeric, nullif(p_plan #>> '{parking,levels_below_grade}', '')::numeric, 0), 0)::int;
+      g_lv_a := greatest(coalesce(nullif(p_plan #>> '{metrics,garage_levels_above}', '')::numeric,
+                         (select max(nullif(b->>'podium_levels', '')::numeric)
+                            from jsonb_array_elements(case when jsonb_typeof(p_plan->'buildings') = 'array' then p_plan->'buildings' else '[]'::jsonb end) b),
+                         nullif(p_plan #>> '{parking,garage,levels}', '')::numeric,
+                         case when coalesce(nullif(p_plan #>> '{parking,ground_level_stalls}', '')::numeric, 0) > 0 then 1 end, 0), 0)::int;
+      g_st_a := coalesce(nullif(p_plan #>> '{metrics,garage_stalls_above}', '')::numeric, nullif(p_plan #>> '{parking,ground_level_stalls}', '')::numeric,
+                         nullif(p_plan #>> '{parking,garage,stalls}', '')::numeric, 0);
+      g_st_b := coalesce(nullif(p_plan #>> '{metrics,garage_stalls_below}', '')::numeric, g_lv_b * nullif(p_plan #>> '{parking,stalls_per_level}', '')::numeric, 0);
+      g_sf_a := coalesce(nullif(p_plan #>> '{metrics,garage_sf_above}', '')::numeric,
+                         nullif(p_plan #>> '{parking,garage,levels}', '')::numeric * nullif(p_plan #>> '{parking,garage,area_sqft}', '')::numeric,
+                         g_st_a * g_sfps, 0);
+      g_sf_b := coalesce(nullif(p_plan #>> '{metrics,garage_sf_below}', '')::numeric, g_st_b * g_sfps, 0);
+      -- a browser can send anything: no negative level, stall or area reaches the lines (review 2026-12-10)
+      g_st_a := greatest(g_st_a, 0); g_st_b := greatest(g_st_b, 0); g_sf_a := greatest(g_sf_a, 0); g_sf_b := greatest(g_sf_b, 0);
+      if g_lv_a = 0 and g_sf_a > 0 then g_lv_a := 1; end if;
+      if g_lv_b = 0 and g_sf_b > 0 then g_lv_b := 1; end if;
+      -- only the podium contract rate built a garage; the garden rate has none, so on a garden-rate plan no level is
+      -- "inside the building rate" (review 2026-12-10)
+      g_in := case when v_product = 'mf_podium' then greatest(coalesce((gc->>'levels_in_building_rate')::numeric, 0), 0)::int else 0 end;
+      for g_i in 1..(g_lv_a + g_lv_b) loop
+        if g_i <= g_lv_a then
+          g_qty := g_sf_a / g_lv_a; g_stl := g_st_a / g_lv_a; g_lbl := 'P' || g_i || ', above grade'; g_key := 'garage_above_psf';
+          g_rate := coalesce(nullif(p_opt #>> '{overrides,garage_above_psf}', '')::numeric, nullif(gc->>'above_grade_psf', '')::numeric);
+        else
+          g_qty := g_sf_b / g_lv_b; g_stl := g_st_b / g_lv_b; g_lbl := 'B' || (g_i - g_lv_a) || ', below grade'; g_key := 'garage_below_psf';
+          g_rate := coalesce(nullif(p_opt #>> '{overrides,garage_below_psf}', '')::numeric, nullif(gc->>'below_grade_psf', '')::numeric);
+        end if;
+        if g_qty <= 0 then continue; end if;
+        if g_i <= g_in then
+          lines := lines || jsonb_build_object('line', format('Structured parking, level %s (%s stalls): inside the building rate', g_lbl, round(g_stl)),
+            'qty', round(g_qty), 'qty_unit', 'SF garage', 'amount', 0, 'input', 'garage_in_building_rate', 'source', g_src);
+        elsif g_rate is null then
+          lines := lines || jsonb_build_object('line', format('Structured parking, level %s (%s stalls): no rate loaded', g_lbl, round(g_stl)),
+            'qty', round(g_qty), 'qty_unit', 'SF garage', 'amount', 0, 'input', g_key, 'source', g_src);
+          g_unpriced := g_unpriced + g_qty;
+        else
+          lines := lines || jsonb_build_object('line', format('Structured parking, level %s (%s stalls)', g_lbl, round(g_stl)),
+            'qty', round(g_qty), 'qty_unit', 'SF garage', 'rate', round(g_rate, 2), 'amount', round(g_qty * g_rate), 'input', g_key,
+            'source', case when p_opt #>> array['overrides', g_key] is not null then 'caller override' else g_src end, 'proxy', true);
+          hard := hard + g_qty * g_rate;
+        end if;
+      end loop;
+      -- the garage the podium rate already built (DELUX WeHo: its garage package per GSF), taken out of the building once
+      -- every garage level of this plan is priced by its own area (release proforma_garage_delux_2026-12-11)
+      g_cr := nullif(gc->>'building_rate_garage_psf_gsf', '')::numeric;
+      if g_cr is not null and v_product = 'mf_podium' and g_in = 0 and g_unpriced = 0 and g_sf_a + g_sf_b > 0 then
+        -- folded into the building line so no budget line is negative (owner, 2026-12-11: "Why would we ever have
+        -- negative costs?"); the same dollars to the cent, `hard` is reduced below exactly as before. Off unless
+        -- mf_garage_cost.fold_credit, or guc mf.garage_fold = 'on' / 'off' for one transaction
+        -- (release proforma_garage_fold_off_2026-12-11)
+        g_fold := case nullif(current_setting('mf.garage_fold', true), '') when 'on' then true when 'off' then false
+                       else coalesce((gc->>'fold_credit')::boolean, false) end;
+        g_b := lines->0;
+        if g_fold and coalesce(g_b->>'input', '') in ('hard_cost_psf', 'hard_cost_psf x vertical_share')
+           and (g_b->>'amount')::numeric >= round(gsf * g_cr) then
+          lines := jsonb_set(lines, '{0}', g_b || jsonb_build_object(
+            'line', case when g_b->>'input' = 'hard_cost_psf' then 'Hard cost (GC contract, all in), garage priced by level below'
+                         else 'Building hard cost, garage priced by level below (vertical; sitework priced separately)' end,
+            'rate', (g_b->>'rate')::numeric - round(g_cr, 2),
+            'amount', (g_b->>'amount')::numeric - round(gsf * g_cr),
+            'gross_rate', g_b->'rate', 'gross_amount', g_b->'amount',
+            'garage_taken_out', jsonb_build_object('qty', round(gsf), 'qty_unit', 'GSF', 'rate', round(g_cr, 2), 'amount', round(gsf * g_cr), 'source', g_src),
+            'note', format('DELUX''s garage ($%s per GSF) is taken out of the podium building rate ($%s per GSF), and each garage level is priced by its area on its own line, so the garage is counted once',
+                           to_char(round(g_cr, 2), 'FM999,990.00'), to_char((g_b->>'rate')::numeric, 'FM999,990.00'))));
+          flags := flags || to_jsonb(format('structured_parking_credit_folded: the building line is at %s per GSF, the podium building rate %s less %s per GSF of DELUX''s garage (%s taken out); each garage level is priced by its area; no budget line is negative',
+            to_char((g_b->>'rate')::numeric - round(g_cr, 2), 'FM999,990.00'), to_char((g_b->>'rate')::numeric, 'FM999,990.00'),
+            to_char(round(g_cr, 2), 'FM999,990.00'), to_char(round(gsf * g_cr), 'FM999,999,999'))::text);
+        else
+          lines := lines || jsonb_build_object('line', 'Garage inside the building rate, taken out (each garage level is priced by its area)',
+            'qty', round(gsf), 'qty_unit', 'GSF', 'rate', -round(g_cr, 2), 'amount', -round(gsf * g_cr), 'input', 'garage_in_building_rate', 'source', g_src, 'proxy', true);
+          if g_fold then
+            flags := flags || to_jsonb('structured_parking_credit_not_folded: no building line could take the garage credit without going below zero, so it is shown as its own line'::text);
+          end if;
+        end if;
+        hard := hard - gsf * g_cr;
+        flags := flags || to_jsonb(format('structured_parking_out_of_building_rate: %s GSF x %s per GSF of garage taken out of the podium rate; the garage is priced by level', round(gsf), round(g_cr, 2))::text);
+      end if;
+      if g_lv_a + g_lv_b > 0 then
+        flags := flags || to_jsonb(format('structured_parking: %s level(s) above grade (%s SF, %s stalls), %s below (%s SF, %s stalls); the building rate carries the first %s',
+          g_lv_a, round(g_sf_a), round(g_st_a), g_lv_b, round(g_sf_b), round(g_st_b), g_in)::text);
+      end if;
+      if g_unpriced > 0 then
+        flags := flags || to_jsonb(format('structured_parking_unpriced: %s SF of garage beyond the building rate has no rate in mf_garage_cost', round(g_unpriced))::text);
+      end if;
+      -- the basement: its volume leaves the site. Only when the site is priced from the plan: the all-in rate is a
+      -- contract that carried its own excavation and shoring
+      if g_sf_b > 0 and coalesce((gc->>'excavate')::boolean, true) then
+        if sc is not null and (sc->>'available')::boolean then
+          g_h := coalesce(nullif(p_plan #>> '{metrics,garage_level_height_ft}', '')::numeric, nullif(gc->>'level_height_ft', '')::numeric);
+          g_cy := coalesce(nullif(p_plan #>> '{metrics,basement_cut_cy}', '')::numeric, g_sf_b * g_h / 27);
+          g_sa := cost.fn_assumptions(v_set, 'site');
+          -- basement dig at the DELUX cost (rock, haul-off and shoring included) when loaded; else the site excavation rate
+          g_dig := nullif(gc->>'basement_dig_cy', '')::numeric;
+          earth_rate := coalesce(g_dig, (g_sa #>> '{excavation_cy,value}')::numeric);
+          haul_load := (g_sa #>> '{haul_off_load,value}')::numeric;
+          haul_cy := (g_sa #>> '{rule_haul_cy_per_load,value}')::numeric;
+          if g_cy > 0 and earth_rate is not null then
+            lines := lines || jsonb_build_object('line', format('Earthwork excavation (basement: %s garage level(s) below grade, %s SF%s)', g_lv_b, to_char(round(g_sf_b), 'FM999,999,999'),
+                case when g_dig is not null then '; rock, shoring and haul-off included' else '' end),
+              'qty', round(g_cy), 'qty_unit', 'CY', 'rate', round(earth_rate, 2), 'amount', round(g_cy * earth_rate), 'input', 'site:excavation_cy', 'proxy', true,
+              'source', case when g_dig is not null then g_src else g_sa #>> '{excavation_cy,source}' end,
+              'basis', case when g_dig is not null then 'Actual (DELUX WeHo pay application 23)' else g_sa #>> '{excavation_cy,basis}' end,
+              'as_of', case when g_dig is not null then '2024-06-17' else g_sa #>> '{excavation_cy,as_of}' end);
+            hard := hard + g_cy * earth_rate; site_amt := coalesce(site_amt, 0) + g_cy * earth_rate;
+            if g_dig is null and haul_load is not null and haul_cy > 0 then
+              haul_loads := ceil(g_cy / haul_cy);
+              lines := lines || jsonb_build_object('line', format('Export surplus (basement spoil, haul off, %s CY)', to_char(round(g_cy), 'FM999,999,999')),
+                'qty', haul_loads, 'qty_unit', 'load', 'rate', round(haul_load, 2), 'amount', round(haul_loads * haul_load), 'input', 'site:haul_off_load', 'proxy', true,
+                'source', g_sa #>> '{haul_off_load,source}', 'basis', g_sa #>> '{haul_off_load,basis}');
+              hard := hard + haul_loads * haul_load; site_amt := site_amt + haul_loads * haul_load;
+            elsif g_dig is null then
+              flags := flags || to_jsonb('basement_export_unpriced: no haul-off rate in the cost set'::text);
+            end if;
+            flags := flags || to_jsonb(case when g_dig is not null
+              then format('basement_excavation_from_garage_levels: %s CY at %s per CY (DELUX WeHo actual: garage excavation with rock and haul-off, and shoring); dewatering and wall waterproofing not priced', round(g_cy), round(g_dig, 2))
+              else format('basement_excavation_from_garage_levels: %s CY, all exported; excludes rock, shoring, dewatering and waterproofing', round(g_cy)) end);
+          else
+            flags := flags || to_jsonb('basement_excavation_unpriced: no level height, volume or excavation rate'::text);
+          end if;
+        else
+          flags := flags || to_jsonb('basement_excavation_inside_all_in_rate: the plan sends no site quantities, so no basement line is added; the all-in contract rate is taken to carry its own excavation (that project''s basement depth is not on record)'::text);
+        end if;
+      end if;
+    end if;
+    lines := lines || jsonb_build_object('line','Developer fee','qty',round(hard),'qty_unit','$ hard cost','rate',round((val->>'dev_fee_pct')::numeric,4),'amount',round(hard * (val->>'dev_fee_pct')::numeric),'input','dev_fee_pct');
+    cost_ex_land := hard * (1 + (val->>'dev_fee_pct')::numeric);
+    sellable := gsf * (val->>'efficiency')::numeric;
+  else
+    if n is null or n <= 0 then return jsonb_build_object('available', false, 'reason', 'plan has no homes or lots', 'takeoff', tk); end if;
+    hs_mkt := case when nullif(p_opt->>'home_sf','') is null and tk->>'home_sf' is null
+                   then public.fn_res_market_home_size(p_ogc_fid, case when v_product = 'th' then 'th' else 'sfd' end) end;
+    home_sf := coalesce(nullif(p_opt->>'home_sf','')::numeric, (tk->>'home_sf')::numeric,
+                        case when coalesce((hs_mkt->>'available')::boolean, false) then (hs_mkt->>'home_sf')::numeric end, (val->>'home_sf')::numeric);
+    if home_sf is null then return jsonb_build_object('available', false, 'reason', 'no home size', 'takeoff', tk); end if;
+    if p_opt->>'home_sf' is not null or tk->>'home_sf' is not null then flags := flags - 'proxy:home_sf';
+    elsif coalesce((hs_mkt->>'available')::boolean, false) then flags := (flags - 'proxy:home_sf') || to_jsonb('home_size_from_local_homes: ' || (hs_mkt->>'basis'));
+    elsif hs_mkt is not null then flags := flags || to_jsonb('home_size_is_the_assumption: ' || coalesce(hs_mkt->>'reason', 'no local homes')); end if;
+    if (p_plan ? 'pave_wkt' or coalesce(p_plan->>'site_takeoff', '') = 'plan') and coalesce((p_opt->>'site_per_lot_only')::boolean, false) is not true then
+      sc := public.fn_site_cost(p_ogc_fid, p_plan, v_set);
+    end if;
+    if sc is not null and (sc->>'available')::boolean then
+      -- fn_site_cost already includes retaining-wall construction when face SF is present
+      lines := lines || (sc->'lines'); site_amt := (sc->>'total')::numeric; flags := (flags - 'proxy:site_per_lot') || (sc->'flags');
+    else
+      lines := lines || jsonb_build_object('line','Sitework','qty',n,'qty_unit','lot','rate',round((val->>'site_per_lot')::numeric),'amount',round(n * (val->>'site_per_lot')::numeric),'input','site_per_lot');
+      site_amt := n * (val->>'site_per_lot')::numeric; flags := flags || to_jsonb('sitework_priced_per_lot_not_from_takeoff'::text);
+      if wall_amt > 0 then
+        lines := lines || jsonb_build_object('line','Retaining wall (CIP construction)','qty',round(wall_sf,1),'qty_unit','SF face','rate',round(wall_rate,2),'amount',round(wall_amt),'input','retaining_wall_sf');
+        site_amt := site_amt + wall_amt;
+      end if;
+      -- the engine grading's cut/fill, priced on top of the per-lot sitework when the plan sends it
+      if earth_cy > 0 then
+        earth_rate := (cost.fn_assumptions(v_set, 'site') #>> '{excavation_cy,value}')::numeric;
+        if earth_rate is not null and coalesce(p_plan->>'earthwork_pricing', '') = 'cut_and_borrow' and ew_cut is not null and ew_fill is not null then
+          -- every CY cut at the excavation rate (TDOT 203-01 includes disposing of surplus off site); the net import at borrow (203-03)
+          borrow_rate := (cost.fn_assumptions(v_set, 'site') #>> '{borrow_cy,value}')::numeric;
+          lines := lines || jsonb_build_object('line', case when ew_cut > ew_fill
+              then 'Earthwork excavation (cut, surplus loaded for export)'
+              else 'Earthwork excavation (cut, placed as fill on site)' end,
+            'qty', round(ew_cut), 'qty_unit', 'CY', 'rate', round(earth_rate, 2), 'amount', round(ew_cut * earth_rate), 'input', 'site:excavation_cy');
+          site_amt := site_amt + ew_cut * earth_rate;
+          -- surplus cut leaves the site by the truckload (owner, 12-08: "You just have to pay per load")
+          if ew_cut > ew_fill then
+            haul_load := (cost.fn_assumptions(v_set, 'site') #>> '{haul_off_load,value}')::numeric;
+            haul_cy := (cost.fn_assumptions(v_set, 'site') #>> '{rule_haul_cy_per_load,value}')::numeric;
+            if haul_load is not null and haul_cy > 0 then
+              haul_loads := ceil((ew_cut - ew_fill) / haul_cy);
+              lines := lines || jsonb_build_object('line', format('Export surplus (haul off, %s CY)', to_char(round(ew_cut - ew_fill), 'FM999,999,999')),
+                'qty', haul_loads, 'qty_unit', 'load', 'rate', round(haul_load, 2), 'amount', round(haul_loads * haul_load), 'input', 'site:haul_off_load');
+              site_amt := site_amt + haul_loads * haul_load;
+            else
+              flags := flags || to_jsonb('earthwork_export_unpriced: no haul-off rate in the cost set'::text);
+            end if;
+          end if;
+          if ew_fill > ew_cut then
+            if borrow_rate is null then
+              borrow_rate := earth_rate;
+              flags := flags || to_jsonb('earthwork_import_priced_at_excavation_rate'::text);
+            end if;
+            lines := lines || jsonb_build_object('line', 'Import fill (borrow)', 'qty', round(ew_fill - ew_cut), 'qty_unit', 'CY', 'rate', round(borrow_rate, 2), 'amount', round((ew_fill - ew_cut) * borrow_rate), 'input', 'site:borrow_cy');
+            site_amt := site_amt + (ew_fill - ew_cut) * borrow_rate;
+          end if;
+          flags := flags || to_jsonb(format('earthwork_balance: cut %s CY, fill %s CY, %s', round(ew_cut), round(ew_fill),
+            case when ew_fill > ew_cut then 'import ' || round(ew_fill - ew_cut) || ' CY' when ew_cut > ew_fill then 'export ' || round(ew_cut - ew_fill) || ' CY' else 'balanced' end))
+            || to_jsonb('earthwork_from_app_grading_cut_and_borrow'::text);
+        elsif earth_rate is not null then
+          lines := lines || jsonb_build_object('line','Earthwork (cut/fill model)','qty',round(earth_cy),'qty_unit','CY','rate',round(earth_rate,2),'amount',round(earth_cy * earth_rate),'input','site:excavation_cy');
+          site_amt := site_amt + earth_cy * earth_rate;
+          flags := flags || to_jsonb('earthwork_from_engine_grading_added_to_per_lot_sitework'::text) || to_jsonb('proxy:excavation_cy'::text);
+        end if;
+      end if;
+    end if;
+    lines := lines || jsonb_build_object('line','Vertical construction','qty',n * home_sf,'qty_unit','home SF','rate',round((val->>'vertical_psf')::numeric,2),'amount',round(n * home_sf * (val->>'vertical_psf')::numeric),'input','vertical_psf');
+    lines := lines || jsonb_build_object('line','GC fee','qty',n,'qty_unit','home','rate',round((val->>'gc_fee_per_home')::numeric),'amount',round(n * (val->>'gc_fee_per_home')::numeric),'input','gc_fee_per_home');
+    hard := site_amt + n * (home_sf * (val->>'vertical_psf')::numeric + (val->>'gc_fee_per_home')::numeric);
+    cost_ex_land := hard;
+    sellable := n * home_sf;
+  end if;
+  lines := lines || jsonb_build_object('line','Soft costs and design','qty',round(hard),'qty_unit','$ hard cost','rate',round((val->>'soft_pct')::numeric,4),'amount',round(hard * (val->>'soft_pct')::numeric),'input','soft_pct');
+  lines := lines || jsonb_build_object('line','Financing','qty',round(hard),'qty_unit','$ hard cost','rate',round((val->>'financing_pct')::numeric,4),'amount',round(hard * (val->>'financing_pct')::numeric),'input','financing_pct');
+  cost_ex_land := cost_ex_land + hard * ((val->>'soft_pct')::numeric + (val->>'financing_pct')::numeric);
+
+  fees := public.fn_dev_fees(v_product, n, hard, p_opt || jsonb_build_object(
+    'jurisdiction', coalesce(p_opt->>'jurisdiction', cost.fn_parcel_jurisdiction(p_ogc_fid)),
+    'quantities', jsonb_strip_nulls(jsonb_build_object(
+        'disturbed_sf', coalesce(case when coalesce(p_plan->>'site_takeoff', '') = 'plan' then nullif(p_plan #>> '{metrics,disturbed_sf}', '')::numeric end, round(nullif(p_plan->>'site_acres', '')::numeric * 43560)),
+        'water_main_lf', coalesce(case when coalesce(p_plan->>'site_takeoff', '') = 'plan' then nullif(p_plan #>> '{metrics,water_main_lf}', '')::numeric end, (sc #>> '{quantities,street_ft}')::numeric + (sc #>> '{quantities,drive_ft}')::numeric),
+        'sewer_main_lf', coalesce(case when coalesce(p_plan->>'site_takeoff', '') = 'plan' then nullif(p_plan #>> '{metrics,sewer_main_lf}', '')::numeric end, (sc #>> '{quantities,street_ft}')::numeric + (sc #>> '{quantities,drive_ft}')::numeric)))
+      || coalesce(p_opt->'quantities', '{}'::jsonb)));
+  lines := lines || (fees->'lines'); cost_ex_land := cost_ex_land + (fees->>'total')::numeric; flags := flags || (fees->'flags');
+  if p_opt->>'land_price' is not null then
+    land := (p_opt->>'land_price')::numeric; land_src := 'caller';
+  else
+    lc := cost.fn_land_comps(p_ogc_fid, jsonb_strip_nulls(jsonb_build_object('use', case when v_product like 'mf%' then 'multifamily' end)) || coalesce(p_opt->'land_comp', '{}'::jsonb) || jsonb_build_object('assumption_set', v_set));
+    select coalesce(landval, 0)::numeric landval, coalesce(improvval, 0)::numeric improvval into pv from public.parcels where ogc_fid = p_ogc_fid;
+    if coalesce((lc->>'available')::boolean, false) then
+      land := (lc->>'land_price')::numeric; land_src := 'recorded land sales';
+      lb := lc || jsonb_build_object('method', 'recorded land sales');
+      flags := flags || coalesce(lc->'flags', '[]'::jsonb);
+    else
+      land := pv.landval; land_src := 'county appraised land value';
+      lb := jsonb_build_object('method', 'county appraised land value', 'land_price', round(land), 'why_no_comps', lc->'reason',
+              'searched', lc->'searched', 'subject', lc->'subject', 'other_zoning_nearby_not_used', lc->'other_zoning_nearby_not_used');
+      flags := flags || to_jsonb('land_from_county_appraisal_no_land_sales'::text);
+    end if;
+    if pv.improvval > 0 then
+      lb := lb || jsonb_build_object('existing_building_appraised', pv.improvval);
+      flags := flags || to_jsonb('existing_building_not_in_land_price'::text);
+    end if;
+  end if;
+  if lb is null then lb := jsonb_build_object('method', 'caller', 'land_price', round(land)); end if;
+  land := coalesce(land, 0);
+  lines := lines || jsonb_build_object('line','Land','amount',round(land),'input',land_src);
+  total := cost_ex_land + land;
+
+  select jsonb_agg(l || case when asm ? (l->>'input') then jsonb_build_object('source', asm #> array[l->>'input','source'], 'basis', asm #> array[l->>'input','basis'],
+            'as_of', asm #> array[l->>'input','as_of'], 'from_project', asm #> array[l->>'input','from_project'], 'proxy', asm #> array[l->>'input','proxy'])
+            when l->>'input' = 'retaining_wall_sf' and site_asm is not null then jsonb_build_object('source', site_asm #> '{retaining_wall_sf,source}', 'basis', site_asm #> '{retaining_wall_sf,basis}',
+            'as_of', site_asm #> '{retaining_wall_sf,as_of}', 'proxy', site_asm #> '{retaining_wall_sf,proxy}')
+            else '{}'::jsonb end)
+    into lines from jsonb_array_elements(lines) l;
+
+  if p_opt->>'price_psf' is not null then
+    price_psf := (p_opt->>'price_psf')::numeric; pr := jsonb_build_object('source', 'caller');
+  else
+    pr := null;
+    if v_product not like 'mf%' and coalesce(((select c.value from training.ai_config c where c.key = 'sale_price_by_product') ->> 'on')::boolean, false) then
+      mix := coalesce(case when jsonb_typeof(p_plan->'home_mix') = 'array' then
+                 (select case when count(*) > 0 and coalesce(sum(case when jsonb_typeof(h->'homes') = 'number' then (h->>'homes')::numeric end), 0) = n
+                               and coalesce(bool_and(case when jsonb_typeof(h->'heated_sf') = 'number' and jsonb_typeof(h->'homes') = 'number'
+                                                          then (h->>'heated_sf')::numeric > 0 and (h->>'homes')::numeric > 0 else false end), false)
+                              then p_plan->'home_mix' end
+                    from jsonb_array_elements(p_plan->'home_mix') h) end,
+               jsonb_build_array(jsonb_build_object('design', 'All homes', 'heated_sf', home_sf, 'homes', n)));
+      if p_plan ? 'home_mix' and mix is distinct from p_plan->'home_mix' then
+        flags := flags || to_jsonb('home_mix_not_used: its homes do not add up to the plan or a size is missing. One home size is priced'::text);
+      end if;
+      select cost.fn_new_home_price_by_product(pp.lat::numeric, pp.lon::numeric, case when v_product = 'th' then 'th' else 'sfd' end,
+               (select jsonb_agg((t.h->>'heated_sf')::numeric order by t.o) from jsonb_array_elements(mix) with ordinality t(h, o)), v_set)
+        into bp from public.parcels pp where pp.ogc_fid = p_ogc_fid and pp.lat is not null;
+      if coalesce((bp->>'available')::boolean, false) and jsonb_array_length(bp->'prices') = jsonb_array_length(mix) then
+        by_plan := (select jsonb_agg(jsonb_build_object('design', t.h->>'design', 'homes', (t.h->>'homes')::numeric, 'heated_sf', (t.h->>'heated_sf')::numeric)
+                                     || (((bp->'prices')->(t.o::int - 1)) - 'home_sf'::text) order by t.o)
+                      from jsonb_array_elements(mix) with ordinality t(h, o));
+        price_psf := round((select sum((x->>'homes')::numeric * (x->>'price')::numeric) from jsonb_array_elements(by_plan) x) / nullif(sellable, 0), 6);
+        pr := jsonb_build_object('by_product', bp - 'prices', 'n_comps', bp->'n', 'confidence', 'new-home sales of the same product, public records');
+        flags := flags || to_jsonb('price_from_new_home_sales: ' || (bp->>'n') || ' recorded sales, ' || (bp->>'search') || ', latest ' || (bp->>'latest_sale') || '. Untrended. Priced by product and home size');
+        if exists (select 1 from jsonb_array_elements(by_plan) x where (x->>'outside_comp_sizes')::boolean) then
+          flags := flags || to_jsonb(format('home_size_outside_the_sales: recorded sales run from %s to %s sq ft; a plan outside that range is priced from the %s nearest in size',
+                                            bp #>> '{finished_sf,min}', bp #>> '{finished_sf,max}', bp->>'min_n'));
+        end if;
+      else
+        flags := flags || to_jsonb('too_few_new_home_sales_of_this_product: ' || coalesce(bp->>'reason', 'no parcel location') || '. Price falls back to new-home sales of every product, then to resale comps');
+      end if;
+    end if;
+    if pr is null and v_product not like 'mf%' then
+      select (select cost.fn_new_home_pricing(pp.lat::numeric, pp.lon::numeric, w) || jsonb_build_object('search', w->>'search', 'search_step', w->>'step', 'dense', w->'dense', 'lookback_months', w->'lookback_months') from cost.fn_new_home_window(pp.lat::numeric, pp.lon::numeric, v_set) w) || jsonb_build_object('min_n', (q.a2 #>> '{new_home_min_n,value}')::int)
+        into pr from public.parcels pp, (select cost.fn_assumptions(v_set, 'price_res') a2) q where pp.ogc_fid = p_ogc_fid and pp.lat is not null;
+      if coalesce((pr->>'n')::int, 0) >= coalesce((pr->>'min_n')::int, 1) then
+        flags := flags || to_jsonb('price_from_new_home_sales: ' || (pr->>'n') || ' recorded new-home sales, ' || (pr->>'search') || ', latest ' || (pr->>'latest_sale') || '. Untrended');
+        pr := jsonb_build_object('new_home', pr, 'n_comps', pr->'n', 'confidence', 'new-home sales, public records');
+      else
+        flags := flags || to_jsonb('too_few_new_home_sales_nearby: ' || coalesce(pr->>'n', '0') || ' found. Price is from resale comps');
+        pr := null;
+      end if;
+    end if;
+    if pr is null then pr := public.fn_local_pricing(p_ogc_fid); end if;
+    price_psf := coalesce(price_psf, (pr #>> '{new_home,price_psf,p50}')::numeric, (pr #>> '{price_per_building_sf,p50}')::numeric);
+    if coalesce(pr->>'confidence','unknown') in ('insufficient','low') then flags := flags || to_jsonb('pricing_confidence_' || (pr->>'confidence')); end if;
+  end if;
+  if v_esc is null then flags := flags || to_jsonb('costs_not_escalated'::text); end if;
+  if price_psf is not null and price_psf > 0 then gdv := sellable * price_psf; else flags := flags || to_jsonb('no_local_sales_pricing'::text); end if;
+
+  return jsonb_strip_nulls(jsonb_build_object(
+    'available', true, 'version', 'uw_v1', 'product', v_product, 'assumption_set', v_set,
+    'takeoff', tk, 'budget', lines,
+    'hard_cost', round(hard), 'cost_ex_land', round(cost_ex_land), 'land', round(land), 'land_basis', jsonb_strip_nulls(lb), 'total_cost', round(total),
+    'cost_per_unit', case when n > 0 then round(total / n) end,
+    'revenue', jsonb_strip_nulls(jsonb_build_object('basis', 'for-sale value from local sales, price per building SF', 'sellable_sf', round(sellable), 'price_psf', price_psf, 'price_by_plan', by_plan, 'price_search', pr->'by_product',
+        'n_sales', pr->'n_comps', 'confidence', pr->'confidence', 'gdv', round(gdv))),
+    'margin_on_cost', case when gdv is not null and total > 0 then round((gdv - total) / total, 4) end,
+    'residual_land_value', case when gdv is not null and v_target is not null then round(gdv / (1 + v_target) - cost_ex_land) end,
+    'escalation_annual', v_esc, 'target_margin_on_cost', v_target,
+    'flags', flags));
+end
+$function$
+
