@@ -289,10 +289,12 @@ describe('the curb the takeoff prices', () => {
       try {
         expect(!!model.groundMesh).toBe(groundMesh !== false);
         // the length drawn: each curb's top is a strip 0.105 m wide, 6 in above its paving's edge; its area over that width
-        // (on the mesh the paving's edge is the mesh's own: the plan's reading there)
+        // (on the mesh the curb's top is set from the plan's own paving at its line, which the mesh holds to 1/2 in
+        // between its points)
         let top = 0;
         for (const line of data.curbs) {
-          const paving = curbSeat(line.path, model.groundMesh ? model.groundMesh.mesh.heightAt : model.grade!.pavementHeightAt!);
+          const plan = model.grade!.terrain;
+          const paving = curbSeat(line.path, model.groundMesh ? (x, y) => plan.heightAt(x, y) : model.grade!.pavementHeightAt!);
           for (const p of model.parts.filter(q => q.owner === `curb:${line.id}`)) {
             const a = p.geometry.getAttribute('position');
             for (let i = 0; i + 2 < a.count; i += 3) {

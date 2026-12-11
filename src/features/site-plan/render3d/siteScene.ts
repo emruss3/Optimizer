@@ -2154,14 +2154,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // (only a street's: the plan designs that curb's step. Beside a court or a drive the ground behind the line is
       // whatever the tie-in made it, and where it happened to stand 5 1/2 to 8 in over the paving the curb took that
       // height: 5.5 to 6.4 in over the paving at 468 Ponder Pl, where the plan asks 6 in)
-      const m = groundMesh.mesh, designed = /street/.test(c.kind);
+      // (its top is set from the plan itself, read 3/4 in to each side of the line: the mesh holds the plan to 1/2 in
+      // between its points, and a top set from the mesh's stood up to 0.2 in off the plan's own step at 4701 Bowfield
+      // Dr's streets and 1/16 in over 6 in on 1023 21st Ave N's court. The face still starts from the mesh's paving and
+      // the back runs down to the mesh's ground.)
+      const m = groundMesh.mesh, designed = /street/.test(c.kind), P = grade!.terrain;
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
-        const road = m.heightAt(x - ox * 0.02, y - oy * 0.02), line = m.heightAt(x + ox * 0.02, y + oy * 0.02);
+        const road = m.heightAt(x - ox * 0.02, y - oy * 0.02), planRoad = P.heightAt(x - ox * 0.02, y - oy * 0.02), line = P.heightAt(x + ox * 0.02, y + oy * 0.02);
         // (the ground behind is read at the mesh's own edge there, 1/8 in past the curb's back: read 3/4 in past it,
         // on ground rising toward a driveway's mouth the back stopped short of the ground's edge and the sky showed
         // through between them, 4701 Bowfield Dr)
         const back = m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003));
-        return { road, top: curbTopOnMesh(road, line, designed), back };
+        return { road, top: curbTopOnMesh(planRoad, line, designed), back };
       }, joins[ci]), CURB_CONCRETE, true);
       continue;
     }
