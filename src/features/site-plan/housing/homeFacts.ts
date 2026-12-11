@@ -57,12 +57,24 @@ function readFacts(home: HomeDesign): HomeFacts {
 }
 
 /**
- * What the pro forma would sell this home for. The for-sale model prices every home at one rate per heated sq ft (its
- * sale price for the blended home over the blended heated area), so a design's price is that rate times its own heated
- * area: the same sum the phase editor makes. Null until the plan is priced, or where the design states no area.
+ * What the pro forma would sell this home for. Prefer a price the engine returned for this heated area
+ * (`revenue.price_by_plan`, when `sale_price_by_product.on` is on). Otherwise the for-sale model prices every home at
+ * one rate per heated sq ft times this design's heated area. Null until the plan is priced, or where the design states
+ * no area.
  */
-export function homePrice(facts: Pick<HomeFacts, 'heatedSf'>, pricePerHeatedSf: number | null | undefined): number | null {
-  if (!facts.heatedSf || !pricePerHeatedSf || !Number.isFinite(pricePerHeatedSf) || pricePerHeatedSf <= 0) return null;
+export function homePrice(
+  facts: Pick<HomeFacts, 'heatedSf'>,
+  pricePerHeatedSf: number | null | undefined,
+  priceByHeatedSf?: ReadonlyMap<number, number> | Record<number, number> | null,
+): number | null {
+  if (!facts.heatedSf) return null;
+  const keyed = priceByHeatedSf instanceof Map
+    ? priceByHeatedSf.get(facts.heatedSf)
+    : priceByHeatedSf?.[facts.heatedSf];
+  if (typeof keyed === 'number' && Number.isFinite(keyed) && keyed > 0) {
+    return Math.round(keyed / 1000) * 1000;
+  }
+  if (!pricePerHeatedSf || !Number.isFinite(pricePerHeatedSf) || pricePerHeatedSf <= 0) return null;
   // to the nearest $1,000: the rate is a market figure, not a quote
   return Math.round((facts.heatedSf * pricePerHeatedSf) / 1000) * 1000;
 }

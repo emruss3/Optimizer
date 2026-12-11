@@ -142,3 +142,39 @@ describe('3D-only catalogue preview when zoning height is unavailable', () => {
     expect(await previewStarterHomesInBackground(base, boundary, null, () => false)).toBeNull();
   });
 });
+
+describe('SF-5: starter picks the higher-margin home that fits when prices are known', () => {
+  it('tries the higher-margin design first among offered homes that fit', () => {
+    const base = plan();
+    const boundary = boundingTestParcel(base);
+    // without margins: compact fallback on the narrow first lot (existing behaviour)
+    const plain = placeStarterHomesWithReport(base, boundary, 35);
+    const firstId = residentialHomes(plain.elements)[0]!.properties.housingDesignId as string;
+    // invent margins that make a different offered design win when both could be tried: give the
+    // design that would otherwise lose a much higher margin so the sort prefers it. On Delk lot 1
+    // only the compact fallback fits, so use Brittany where several pack homes fit.
+    const b = sfV1ToElements(brittany.plan as unknown as SfV1Response).elements;
+    const site = brittany.siteBoundary as Element['geometry'];
+    const without = placeStarterHomesWithReport(b, site, 35);
+    const withMargins = placeStarterHomesWithReport(b, site, 35, Number.POSITIVE_INFINITY, {
+      'tn-middle-gh02-v1': 200_000,
+      'tn-middle-mj02-v1': 50_000,
+      'tn-middle-mj01-v1': 40_000,
+      'tn-middle-ga02-v1': 30_000,
+    });
+    // same number of homes placed (margin never leaves a lot empty)
+    expect(withMargins.report.filter(r => r.placed).length).toBe(without.report.filter(r => r.placed).length);
+    // first lot prefers the high-margin Compact Terrace (gh02) when it fits
+    const lot1 = residentialHomes(b)[0]!;
+    const placedId = residentialHomes(withMargins.elements).find(h => h.id === lot1.id)?.properties.housingDesignId;
+    expect(placedId).toBe('tn-middle-gh02-v1');
+    expect(firstId).toBeTruthy();
+  });
+
+  it('keeps widest-first when margins are absent (switch off)', () => {
+    const base = plan();
+    const a = placeStarterHomes(base, boundingTestParcel(base), 35);
+    const b = placeStarterHomes(base, boundingTestParcel(base), 35, null);
+    expect(a.map(e => e.properties.housingDesignId ?? null)).toEqual(b.map(e => e.properties.housingDesignId ?? null));
+  });
+});

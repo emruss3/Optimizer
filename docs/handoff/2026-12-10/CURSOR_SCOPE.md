@@ -359,7 +359,7 @@ These block or shape items. Ask the owner; do not decide them in code.
 | 5 | Database size | Large (2 dedicated cores, about $110 a month) now, XL for launch; about 2 minutes down | More engine slots; changes every load-test number | CAP-8; then CAP-5 |
 | 6 | Research off production | A second Supabase project for training and experiments (about $15 to $110 a month) | Removes about half the top database load | CAP-7 |
 | 7 | Load test on live | A quiet window on live, or a test on a copy | CAP-5 can run | CAP-5 run |
-| 8 | Turn on sale comps by product (`sale_price_by_product.on`) | On or off; `dense_then_widen` is still open in `RELEASES.md` | Detached homes priced from detached sales (Bowfield $214 to $170 a sq ft) | SF-5; LIVE-3 on live |
+| 8 | Turn on sale comps by product (`sale_price_by_product.on`) | **On** (2026-12-11, owner yes); `dense_then_widen` still open/false | Detached homes priced from detached sales (Bowfield $214 to $170 a sq ft) | SF-5; LIVE-3 on live |
 | 9 | Turn on garage cost (`mf_garage_cost.enabled`) and load a garage rate | On after the app sends the quantities | The garage and the basement get cost lines (553602 basement 27,703 CY, about $893,421 plus $1,154,500 export) | LIVE-4 / GP-2 on live; NUM-9 structured count |
 | 10 | Make `solver-floors` a required check; raise 488278's floor (97.2% against 83%) | Yes or no | A red check blocks merges; floors only ratchet up | MAX-1, PROC-2 |
 | 11 | Market parking outside the overlay, and the frontage drafter | Keep the market ratio as a stand-in for the code minimum, or use the code; fix the drafter that sizes buildings to stalls | 468 Ponder draws 101 to 117 homes against a legal cap of 134 | MAX-2 engine parts |
@@ -420,7 +420,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
 | LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | in progress: engine draws 161 stalls on long bays (cohort cmp3_1211); reach check reads drive holes (#548); not yet re-seen on live — inferred; claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | Engine |
-| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | merged (#519 app); waiting on owner (decision 8: turn on `sale_price_by_product`) — verified (git; ledger Built branch stale); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 19 |
+| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | engine **ON** live 2026-12-11 (release `sale_price_by_product_on_2026-12-11`, 86); app merged (#519); `dense_then_widen` still false — verified (anon + SQL) | 19 |
 | LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | merged (#547 garage cost); engine live 2026-12-11 with DELUX rates, and the negative garage line folded into the building rate (release `proforma_garage_fold_on_2026-12-11`, #553); GP-2 basement on Grading tab not started — verified (git #547; anon tests in `engine/RELEASES.md`); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 18 |
 | LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | live-seen utilities with NUM-6 (#522, 2026-12-10); Batch 16 rest not started — verified (ledger) | 16 |
 | LIVE-7 | No land price returned | P1 | M | waiting on owner (decision 13: land price) — verified (ledger) | Engine |
@@ -444,7 +444,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | not started; part waiting on ground mesh — verified (ledger) | 22, 39 |
 | 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | not started — verified (ledger) | 21 |
 | SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger) | 31 |
-| SF-5 | Auto mix ignores price | P1 | M | waiting on owner (decision 8: sale comps on); investigating with LIVE-3 — verified (ledger) | 30 |
+| SF-5 | Auto mix ignores price | P1 | M | engine switch on; Homes panel uses price_by_plan when present; starter margin ranking landed (optional margins); auto-mix not yet rewired to pass margins at solve — in PR | 30 |
 | SF-8 | Fill all lots with a mix | P1 | M to L | not started — verified (ledger) | 27 |
 | SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | not started; stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table) | 26 |

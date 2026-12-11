@@ -63,6 +63,8 @@ interface Props {
   onUnlockHome?: (houseId: string) => void;
   /** The pro forma's sale price per heated sq ft, once the plan is priced: a home's price is this times its heated area. */
   pricePerHeatedSf?: number | null;
+  /** When the engine priced each house plan (`revenue.price_by_plan`), keyed by heated sq ft → sale price. */
+  priceByHeatedSf?: ReadonlyMap<number, number> | Record<number, number> | null;
   /** Show, in 3D, a home that fits on every empty lot at once (a preview with its own Apply). It was reachable only from
    *  a banner in the 3D view and from the second panel. */
   onPreviewEmptyLots?: (() => void) | undefined;
@@ -148,6 +150,7 @@ export default function HomeStudio({
   governingRulesLoaded = false,
   projectMissing = null,
   pricePerHeatedSf = null,
+  priceByHeatedSf = null,
   onPreviewEmptyLots,
 }: Props) {
   // Explicit empty list means “no SF stock for this session” (MF/CS) — do not
@@ -719,7 +722,7 @@ export default function HomeStudio({
                       {listed.map((r, i) => {
                         const key = authoredHomeKey(r.design);
                         const facts = homeFacts(r.design);
-                        const cells = homeFactCells(facts, homePrice(facts, pricePerHeatedSf));
+                        const cells = homeFactCells(facts, homePrice(facts, pricePerHeatedSf, priceByHeatedSf));
                         const fits = isStudyCatalogCandidate(r);
                         const firstRefused = refusedOpen && i === rows.length;
                         return (

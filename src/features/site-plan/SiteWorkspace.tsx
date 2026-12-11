@@ -135,7 +135,7 @@ import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
 import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
-import { drawnMixToPrice, fetchPlanFinancials, financialsPlan, financialsReasonText, pricingSheetWithDrawnMix, type Financials, type FinancialsOptions } from './api/planFinancials';
+import { drawnMixToPrice, fetchPlanFinancials, financialsPlan, financialsReasonText, pricingSheetWithDrawnMix, salePricesByPlan, type Financials, type FinancialsOptions } from './api/planFinancials';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -5034,6 +5034,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [homeRateKept, setHomeRateKept] = useState<{ parcel: string; rate: number } | null>(null);
   useEffect(() => { if (homeRateNow != null) setHomeRateKept({ parcel: parcelIdStr, rate: homeRateNow }); }, [homeRateNow, parcelIdStr]);
   const homePricePerHeatedSf = homeRateNow ?? (homeRateKept?.parcel === parcelIdStr ? homeRateKept.rate : null);
+  // SF-5 / LIVE-3: when the engine priced each house plan, the Homes table uses those prices (by heated sq ft)
+  const homePriceByHeatedSf = useMemo(() => {
+    const rows = salePricesByPlan(pricedFin);
+    if (!rows?.length) return null;
+    const m = new Map<number, number>();
+    for (const r of rows) if (r.heatedSf > 0 && r.price > 0) m.set(r.heatedSf, r.price);
+    return m.size ? m : null;
+  }, [pricedFin]);
   const detailed = useMemo((): DetailedHeadline | null => {
     if (!selectedModel || saleBlockReason) return null;
     return selectedModel.kind === 'rental' ? selectedRentalHeadline(selectedModel.selected, selectedModel.caseName)
@@ -6735,6 +6743,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           onCancelPreview={() => setHouseStudy(null)}
           onUnlockHome={handleUnlockHome}
           pricePerHeatedSf={homePricePerHeatedSf}
+          priceByHeatedSf={homePriceByHeatedSf}
           onPreviewEmptyLots={canPreviewHomes ? openHomePreview : undefined}
           onTargetLot={id => {
             setHouseStudy(null);

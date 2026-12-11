@@ -53,6 +53,9 @@ describe('the facts a developer needs, one rule per fact (owner, 12-10: "All of 
     expect(homePrice(dogwood, null)).toBeNull();
     expect(homePrice(dogwood, 0)).toBeNull();
     expect(homePrice({ heatedSf: null }, 286)).toBeNull();
+    // SF-5 / LIVE-3: when the engine priced this heated area, prefer that price over the blended rate
+    expect(homePrice(dogwood, 286, { [dogwood.heatedSf!]: 516_094 })).toBe(516_000);
+    expect(homePrice(dogwood, 286, new Map([[dogwood.heatedSf!, 516_094]]))).toBe(516_000);
   });
 
   it('the table\'s beds and heated area are the ones the lot stores and the pro forma prices once the home is applied', () => {

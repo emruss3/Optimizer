@@ -5,7 +5,7 @@ same as before. Engine drift was empty before the first change and after the las
 
 | Item | Migration (UTC) | Release recorded | Switch (off) | Who turns it on |
 |---|---|---|---|---|
-| LIVE-3 for-sale prices by product and size | `sale_price_by_product_off_2026_12_10` (22:10) | `sale_price_by_product_off_2026-12-10` | `training.ai_config` `sale_price_by_product.on` | Owner (see below) |
+| LIVE-3 for-sale prices by product and size | `sale_price_by_product_off_2026_12_10` (22:10); on 2026-12-11 | `sale_price_by_product_off_2026-12-10`; `sale_price_by_product_on_2026-12-11` (release 86) | `sale_price_by_product.on`: **ON since 2026-12-11, owner yes (decision 8)**; `dense_then_widen` still **false** (open) | Done. Bowfield blended $214 → $170/sf (98 detached sales); by-plan gdv ~$18.3M; Ponder $544,832/home; apartments path unchanged. Anon PostgREST 200. |
 | MAX-2 parking caps homes only where the code requires parking | `mf_parking_binds_only_where_required` (22:11, applied by another session) | captured by `proforma_garage_levels_off_2026-12-10` (recorded after it) | `mf_parking_binds.only_where_required`, `.report`: **ON since 2026-12-10, owner: "yes, turn on the parking switch"** | Done. Through PostgREST as anon, 553602 now returns 349 homes, building area binding |
 | LIVE-4 garage cost from the drawn garage | `proforma_garage_levels_off_2026_12_10` (22:12); 12-11: `proforma_garage_delux_2026_12_11`, `mf_garage_cost_on_2026_12_11` | `proforma_garage_levels_off_2026-12-10`; 12-11: `proforma_garage_delux_2026-12-11` (release 84) | `mf_garage_cost.enabled`: **ON since 2026-12-11, owner: "Yes ... We went below grade for Delux, so you can get some pricing for earthwork and concrete package, etc. there"** | Done, with DELUX rates (eng-garage-cost/rates-delux.md) |
 | MAX-1 gate basis for `solver-floors` | `mf_capture_basis_off_2026_12_10` | `mf_capture_basis_off_2026-12-10` | `mf_capture_basis.objective_aware`: **ON since 2026-12-10, owner: "turn on the solver-floors switch"** | Done. 553450 target 104,500 sq ft (110 homes) through PostgREST |
@@ -40,8 +40,9 @@ adds a homes floor of 110 on 553450 against the app plan. With the parameter off
 
 ## Open before switching on
 
-- LIVE-3: the Bowfield figure rests on one cluster of sales 3.5 to 4 mi away (`eng-sale-comps/proposal.md` 5a);
-  `dense_then_widen` is the owner's call; the app does not yet send `home_mix`, so plans are priced at one blended size.
+- LIVE-3: **switched on 2026-12-11** (`sale_price_by_product.on` true, release 86). The Bowfield figure still rests on one
+  cluster of sales 3.5 to 4 mi away (`eng-sale-comps/proposal.md` 5a); `dense_then_widen` remains **false** (owner's call,
+  still open). App sends `home_mix` (#519).
 - LIVE-4: the app must send the garage quantities, file the three inputs under the building in `costLedger.ts`, and
   show the basement on the Grading tab. No garage rate is loaded; `levels_in_building_rate` 1 is an assumption.
 - MAX-2: run the cohort (control and test, one parcel per call) before switching on.
@@ -214,6 +215,22 @@ Owner chose "Switch it on now" on the decision card. `training.ai_config th_walk
 (drift 0, release `th_walks_off_2026-12-11` still current). Checked as anon with a 20 s limit and no session override:
 451 Ponder app answer carries walks, 58 of 58 doors reach a hard surface, 0 garages facing no drive, 58 homes.
 To switch off: `update training.ai_config set value = jsonb_set(value, '{live}', 'false') where key = 'th_walks';`
+
+## 2026-12-11: LIVE-3 switched on (`sale_price_by_product.on`)
+
+Owner yes to decision 8 (chat 2026-12-11): turn on sale comps by product. `dense_then_widen` left **false** (still open
+in this file). No function body change: the 12-10 release already carried the behaviour behind the parameter.
+
+**Before.** Drift empty. Config `on: false`, `dense_then_widen: false`. Bowfield (682644) blended: **$214** per sq ft,
+42 sales (mixed product), gdv $22,187,434.
+
+**After** (`update … jsonb_set(value, '{on}', 'true')` only). Config `on: true`, `dense_then_widen: false` unchanged.
+Bowfield blended: **$170.09** per sq ft, **98** detached sales at 4 mi / 12 months, gdv $17,634,644; with the audit
+home_mix, by-plan gdv $18,313,012 (six plan prices). 468 Ponder: $544,832 a home, 14 attached sales. Through PostgREST
+as anon: `fn_new_home_comps` (product sfd) 200, 98 comps all `sfd`; `fn_plan_financials_app` with home_mix 200 and
+`revenue.price_by_plan`. Release `sale_price_by_product_on_2026-12-11` = **86** (function-hash count); drift empty after.
+Home counts are not read by this path (proposal risk 8b): no change to site-plan engines; `solver-floors` floors
+unchanged by this switch.
 
 ### 2026-12-11 (late) Handoff C: court and floors so the drive meets the street (off)
 
