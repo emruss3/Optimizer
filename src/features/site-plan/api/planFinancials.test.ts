@@ -106,6 +106,18 @@ describe('sitework itemized from the plan (owner, 12-08: "Itemize from the plan"
     expect(plan.site_takeoff).toBe('plan');
     expect(plan.metrics).toMatchObject({ pave_sf: 117307, water_main_lf: 1697, manholes: 10, street_ft: 1683 });
   });
+  it('sends a townhome plan the same way: its alley mains, services, paving and walks, and the disturbed area the grading permit is priced on (site audit 12-10, NUM-6)', () => {
+    const sent = { pave_sf: 27473, curb_lf: 1378, sidewalk_sf: 2654, water_main_lf: 978, water_service_lf: 532, hydrants: 2, sewer_main_lf: 978, sewer_lateral_lf: 570, manholes: 11, conduit_lf: 978,
+      storm_pipe_lf: 364, inlets: 2, light_poles: 5, disturbed_sf: 96703 };
+    const plan = financialsPlan({ kind: 'th', units: 32, unitWidthFt: 20, siteAcres: 3.25,
+      siteTakeoff: { ...sent, footprint_sf: 25602, perimeter_ft: 1656, sod_sy: 4800, silt_fence_lf: 1656, bioretention_cy: 0, pools: 0 } })!;
+    expect(plan.product).toBe('th');
+    expect(plan.site_takeoff).toBe('plan');
+    expect(plan.metrics).toMatchObject({ units: 32, ...sent });
+    const metrics = plan.metrics as Record<string, number>;
+    // an apartment plan's allowances and the planting takeoff's inputs are not a townhome plan's
+    expect(metrics.sod_sy ?? metrics.silt_fence_lf ?? metrics.pools ?? metrics.site_units ?? metrics.footprint_sf ?? metrics.perimeter_ft).toBeUndefined();
+  });
   it('keeps a plan without site quantities on the per-lot allowance', () => {
     expect(financialsPlan({ kind: 'sf', units: 24 })!.site_takeoff).toBeUndefined();
   });

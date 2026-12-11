@@ -301,6 +301,14 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
   };
 }
 
+/** Where the site-work figure comes from, in the words every sheet uses: the plan's takeoff, or an allowance. One
+ *  line cannot be both (site audit 12-10, NUM-6: `05 Budget & Basis` said "Engine site takeoff" while `07 Assumptions`
+ *  said "Priced per lot, not from a takeoff" for the same $1,639,133). */
+export const SITEWORK_TAKEOFF = 'From the plan\'s takeoff, priced from the cost library';
+export const SITEWORK_ALLOWANCE = 'Allowance per lot, not from the plan\'s takeoff';
+export const siteworkBasis = (specs: Array<{ key: string; source: string }>): string =>
+  specs.find(sp => sp.key === 'sitework')?.source ?? 'Site work as entered';
+
 /** Annual roll-up: year 0 is closing (month 0), year n is months 12(n-1)+1 .. 12n */
 export function missingSaleBasis(v: ForSaleValues): string | undefined {
   const issue = saleProgramIssue(v);
