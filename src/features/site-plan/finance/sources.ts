@@ -3,7 +3,8 @@
  * registry (cost.assumption, resolved through the cost library v_uw_input), market statistics, tax rates, the staffing
  * and ancillary-income library, metro rents and the rent comps around the parcel. Open to every visitor.
  */
-import { supabase } from '../../../lib/supabase';
+import { publicPlannerDb } from '../../../lib/publicPlannerDb';
+import { withRpcDeadline } from '../../../lib/rpcRetry';
 import { shareCall } from '../../../lib/shareCall';
 
 export interface AssumptionRow {
@@ -55,11 +56,15 @@ export function proformaSourcesWanted(where: { projectTab: string; dockOpen: boo
 }
 
 export async function fetchProformaSources(ogcFid: number): Promise<ProformaSources> {
-  if (!supabase) throw new Error('the database is not configured');
+  const client = publicPlannerDb;
+  if (!client) throw new Error('the database is not configured');
   return shareCall(`fn_proforma_sources_app:${ogcFid}`, async () => {
-    const { data, error } = await supabase!.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid });
+    const { data, error } = await withRpcDeadline(async signal => {
+      const response = await client.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid }).abortSignal(signal);
+      return { data: response.data as Partial<ProformaSources> | null, error: response.error };
+    }, 24_000, 'the underwriting sources did not respond in 24 seconds');
     if (error) throw new Error(String(error.message ?? error));
-    const d = (data ?? {}) as Partial<ProformaSources>;
+    const d = data ?? {};
     return {
       ...d,
       assumptions: (d.assumptions ?? []).map(a => ({ ...a, value: a.value == null ? null : Number(a.value) })),

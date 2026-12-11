@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INPUT_EDIT_MS, PLAN_SETTLE_MS, usePlanPricing } from './usePlanPricing';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock('../../../lib/supabase', () => ({ supabase: { rpc } }));
+vi.mock('../../../lib/publicPlannerDb', () => ({ publicPlannerDb: { rpc } }));
 
 type Props = Parameters<typeof usePlanPricing>[0];
 const options = { hold_years: 5, refinance: true, use_market_stats: true };

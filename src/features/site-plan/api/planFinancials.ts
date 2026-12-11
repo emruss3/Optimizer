@@ -7,6 +7,7 @@
  */
 import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } from '../code/apartmentRecovery';
 import { supabase } from '../../../lib/supabase';
+import { publicPlannerDb } from '../../../lib/publicPlannerDb';
 import { withRpcDeadline } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
 import type { MfCountLimitsRaw } from './countLimits';
@@ -247,8 +248,8 @@ async function pricingRpc<T extends Financials | PlanLandValue>(
   name: 'fn_plan_financials_app' | 'fn_plan_land_value_app',
   ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions, signal: AbortSignal,
 ): Promise<T | { available: false; reason: string }> {
-  if (!supabase) return { available: false, reason: 'the plan service is not configured' };
-  const client = supabase;
+  if (!publicPlannerDb) return { available: false, reason: 'the plan service is not configured' };
+  const client = publicPlannerDb;
   // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
   // A timeout is not tried again here (CAP-4 step 5). A second pricing call is the heaviest
   // thing on the database, and it used to go out exactly when the database was already full.

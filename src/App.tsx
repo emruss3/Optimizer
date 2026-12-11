@@ -3,7 +3,8 @@
 
 import React from 'react';
 import { useState } from 'react';
-import { Parcel, supabase } from './lib/supabase';
+import type { Parcel } from './lib/supabase';
+import { fetchPlannerParcelRecord } from './lib/publicPlannerDb';
 import Header from './components/Header';
 import LandingPage from './components/LandingPage';
 import StartPage from './components/StartPage';
@@ -161,9 +162,11 @@ function App() {
   React.useEffect(() => {
     // search A, then B: only the newest pick may open, however the lookups finish (map page brief, item 1)
     const openGate = latestOnly();
+    let openRequest: AbortController | undefined;
     const handleOpenParcelDrawer = async (event: CustomEvent) => {
       const raw = event.detail as (Partial<Parcel> & { openPlanner?: boolean; keepCamera?: boolean }) | null;
       if (!raw || raw.ogc_fid == null) return;
+      openRequest?.abort();
       const isCurrent = openGate.next();
       const { openPlanner, keepCamera: _keepCamera, ...detail } = raw;
       const straightToPlan = () => setPlannerOnOpen(!!openPlanner);
@@ -178,11 +181,10 @@ function App() {
       // row the map click would have, so the same validation applies. If the
       // fetch fails the drawer still opens on the id, as it always has; the
       // workspace loads the parcel itself.
+      const controller = new AbortController();
+      openRequest = controller;
       try {
-        if (!supabase) throw new Error('no client');
-        const { data, error } = await supabase.rpc('get_parcel_by_id', { p_ogc_fid: Number(detail.ogc_fid) });
-        if (error) throw error;
-        const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+        const row = await fetchPlannerParcelRecord(Number(detail.ogc_fid), controller.signal);
         if (!isCurrent()) return;
         if (row?.geometry) {
           handleParcelClickRef.current({ ...row, ...detail, geometry: row.geometry, ogc_fid: String(row.ogc_fid ?? detail.ogc_fid) } as unknown as Parcel);
@@ -190,7 +192,10 @@ function App() {
           return;
         }
       } catch (e) {
+        if (controller.signal.aborted) return;
         console.warn('openParcelDrawer: could not fetch the parcel row, opening on the id', e);
+      } finally {
+        if (openRequest === controller) openRequest = undefined;
       }
       if (!isCurrent()) return;
       // without an outline it cannot join an assembly; the drawer opens on the record instead once the tray is closed
@@ -205,7 +210,10 @@ function App() {
     // the tab moved to a new release with a copy of its plan kept: open that plan again at once
     const reopen = takeOpenRequestOnLoad();
     if (reopen) document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ogc_fid: reopen.id, openPlanner: reopen.openPlanner } }));
-    return () => document.removeEventListener('openParcelDrawer', listener);
+    return () => {
+      openRequest?.abort();
+      document.removeEventListener('openParcelDrawer', listener);
+    };
   }, []);
 
   const handleCloseDrawer = () => {

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
 }));
-vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
+vi.mock('./publicPlannerDb', () => ({ publicPlannerDb: { parcels: () => from('parcels').select(), rpc } }));
 import { nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {

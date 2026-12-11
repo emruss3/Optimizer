@@ -5,7 +5,7 @@ import {
 } from './planFinancials';
 
 const { rpc, abortSignal } = vi.hoisted(() => ({ rpc: vi.fn(), abortSignal: vi.fn() }));
-vi.mock('../../../lib/supabase', () => ({ supabase: { rpc } }));
+vi.mock('../../../lib/publicPlannerDb', () => ({ publicPlannerDb: { rpc } }));
 
 describe('reader recovery on unchanged parcel and design inputs', () => {
   const plan = { product: 'sfd', n_homes: 1 };

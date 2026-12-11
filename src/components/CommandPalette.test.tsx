@@ -4,9 +4,12 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const lookupMock = vi.fn();
 const rpcMock = vi.fn();
-vi.mock('../lib/supabase', () => ({
-  supabase: {
-    rpc: (fn: string, ...args: unknown[]) => fn === 'find_planner_parcels' ? lookupMock(fn, ...args) : rpcMock(fn, ...args),
+vi.mock('../lib/publicPlannerDb', () => ({
+  publicPlannerDb: { rpc: (...args: unknown[]) => lookupMock(...args) },
+  fetchPlannerParcelRecord: async (ogcFid: number) => {
+    const { data, error } = await rpcMock('get_parcel_by_id', { p_ogc_fid: ogcFid });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data[0] : data;
   },
 }));
 
