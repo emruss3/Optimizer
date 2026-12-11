@@ -114,7 +114,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | MF-1 | Fit study rejects 232 of 310 homes | Not started | Both | |
 | MF-2 | Engine and floor plate count separately | Not started | Both | |
 | MF-3 | Rework-to-fit skips silently | Built, app part, in review. The rework call waits on the engine | Both | Same item as MAX-6: see that row. A skipped rework is a warning above the sheet and on the Checks tab, and the home count is not lowered. Tests only; not seen on live |
-| MF-4 | Garage layout and count | Not started | Both | |
+| MF-4 | Garage layout and count | Built, app part, in review | Both | PR (branch `cursor/garage-arms-ring-ramp-6643`): connected layout lays each arm on its own axis, joins with link/bay aisles, reserves ramp with both landings and stair/elevator cores. Stored 553602 slab **74,797 sq ft** (operable garage polygon); engine/audit footprint **61,207 sq ft** (`areaSqFt` / `footprint_sf`). Before (legacy modules): P1 **151** drawn / **151** reported, B1 **156** / **202**, no ramp (~**392** sq ft a stall on 61,207÷156). After: capacity P1 **192**, B1 **196** (**388** two-level with ramp); drawn at reported allocation **151**+**196**=**347** (**6** stalls short of **353** reported; 553602 UZO **0** required stalls → **0** homes today; under required parking at engine mix **1.252** stalls a home → **~5** homes). Tests: `connectedGarageLayout.test.ts` (553602 ≥360 capacity, ramp, linked graph), `parkingFacility` wiring + `garageReview.test.ts`. Not seen on live |
 | MF-5 | A failed plan says why | Merged, PR #497 | App | Tests only. Not seen on live |
 | MF-6 | Exit travel distance | Not started | Both | |
 | MF-7 | Surface lots over-parked | Other session | Engine | |
