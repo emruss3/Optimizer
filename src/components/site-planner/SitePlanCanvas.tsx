@@ -145,6 +145,11 @@ interface SitePlanCanvasProps {
   gridState?: { enabled: boolean; snapToGrid: boolean; size: number };
   hoveredElement?: string | null;
   showLabels?: boolean;
+  /**
+   * UI-1: title block and legend on the drawing. Off by default so lots are not
+   * covered; exports / document package turn this on. Scale bar and north arrow stay.
+   */
+  showSheetChrome?: boolean;
   parkingViz?: { angleDeg: number; stallWidthFt: number; stallDepthFt: number; aisleWidthFt?: number };
   onElementClick?: (element: Element | null, event: React.MouseEvent<HTMLCanvasElement>) => void;
   onMouseDown?: (event: React.MouseEvent<HTMLCanvasElement>) => void;
@@ -195,6 +200,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
   gridState,
   hoveredElement = null,
   showLabels = true,
+  showSheetChrome = false,
   parkingViz,
   onElementClick,
   onMouseDown,
@@ -2275,13 +2281,13 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
 
     // Screen-space chrome (after the world transform is popped)
     renderScaleBar(ctx, viewport.zoom, canvas.width / dpr, canvas.height / dpr);
-    if (analysis) renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
+    if (showSheetChrome && analysis) renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
     renderNorthArrow(ctx, canvas.width / dpr);
-    renderTitleBlock(ctx, viewport.zoom, canvas.width / dpr);
+    if (showSheetChrome) renderTitleBlock(ctx, viewport.zoom, canvas.width / dpr);
     if (draftMode) {
       renderDraftWatermark(ctx, canvas.width / dpr, canvas.height / dpr);
     }
-  }, [analysis, editing, walking, elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock, cameraView]);
+  }, [analysis, editing, walking, elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, showSheetChrome, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock, cameraView]);
 
   // Handle mouse move for hover detection
   const handleMouseMoveInternal = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {
