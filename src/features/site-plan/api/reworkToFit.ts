@@ -4,18 +4,17 @@
 // 12-10 (MF-3, MAX-6): the stored plan for 468 Ponder Pl carried that line; the page showed 101 homes with 95 fitted
 // and no sign a rework was due. The sheet says it now. The home count is never lowered to what the floors hold.
 //
-// The full fix needs the engine (owner or engine session): it returns {pending: true, target_homes: N} in place of
-// `skipped`, with a function that does the rework from a plan on the long-running path. needsRework reads that answer;
-// the call itself is not built, so until it is a pending rework is reported on the sheet as not run. The working bar
-// has its line for the call ("Reworking the site to fit N homes…", ui/EngineWorkingBar `rework`).
+// Only the engine switch sends pending. A redraw on engine-long never saves a candidate.
 
-/** `rework_to_fit` as the engine sends it (version rework_to_fit_v2). */
+/** The engine's rework_to_fit v2/v3 record, plus the app's failure state. */
 export interface MfReworkToFit {
   version?: string;
   /** the engine did not start the redraw: its reason, in its own words */
   skipped?: string | boolean | null;
-  /** the redraw is due in another request (not sent by the engine yet) */
+  /** the engine asked the app for one long redraw */
   pending?: boolean | null;
+  /** The follow-up returned no usable plan. Keep the original layout and explain why. */
+  redrawFailed?: boolean;
   /** the homes a pending redraw is to fit */
   target_homes?: number | null;
   /** a redraw that ran: the homes planned, what the floors held before and after, and whether the count was held */
@@ -42,8 +41,7 @@ export const REWORK_TO_FIT_CODE = 'rework-to-fit';
 
 export interface ReworkToFitWarning {
   code: typeof REWORK_TO_FIT_CODE;
-  /** skipped: the engine did not start the redraw. pending: it asked for one the app does not run yet. */
-  state: 'skipped' | 'pending';
+  state: 'skipped' | 'pending' | 'failed';
   headline: string;
   detail: string;
   /** headline and detail as one sentence run, for a list of warnings */
@@ -64,10 +62,14 @@ export function reworkToFitWarning(plan: unknown, homes?: number | null): Rework
   const stays = n != null ? `The count stays at ${homesWord(n)}.` : 'The home count is not lowered.';
   const warning = (state: ReworkToFitWarning['state'], headline: string, detail: string): ReworkToFitWarning =>
     ({ code: REWORK_TO_FIT_CODE, state, headline, detail, message: `${headline} ${detail}` });
+  if (r.redrawFailed) {
+    return warning('failed', 'Rework to fit failed.',
+      `The original layout was kept. Its floors may hold fewer homes than planned. ${stays}`);
+  }
   if (r.pending === true) {
     const target = count(r.target_homes) ?? n;
     return warning('pending', 'Rework to fit has not run.',
-      `The engine asked for a redraw of the buildings to fit ${target != null ? homesWord(target) : 'the planned homes'} in a further request, which this version of the app does not make. Until it runs, the floors may hold fewer homes. ${stays}`);
+      `The engine asked for a redraw of the buildings to fit ${target != null ? homesWord(target) : 'the planned homes'} in a further request. Until it runs, the floors may hold fewer homes. ${stays}`);
   }
   if (r.skipped == null || r.skipped === false || r.skipped === '') return null;
   const reason = typeof r.skipped === 'string' ? r.skipped.trim().replace(/[.\s]+$/, '') : '';

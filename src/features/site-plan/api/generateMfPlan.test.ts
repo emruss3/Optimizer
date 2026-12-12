@@ -343,22 +343,118 @@ describe('generateMfSitePlanV2 rework-to-fit (MF-3, MAX-6: 468 Ponder Pl, 101 ho
     expect(warning?.message).toMatch(/^Rework to fit did not run\. The engine reported "no time left in this call for a redraw".*The count stays at 101 homes\.$/);
   });
 
-  it('a pending rework is not run by the app yet: the plan is kept and the sheet is told it has not run', async () => {
-    invokeMock.mockReset();
-    const pending = { ...skipped, rework_to_fit: { version: 'rework_to_fit_v3', pending: true, target_homes: 101 } };
+  const pending = { ...skipped, metrics: { units: 117, units_est: 101 },
+    rework_to_fit: { version: 'rework_to_fit_v3', pending: true, target_homes: 117, floor_fit_first_draw: 113 } };
+  const updated = { ...pending, buildings: [{ id: 'redrawn' }],
+    rework_to_fit: { homes_planned: 117, floor_fit: 113, site_at_limit: true } };
+
+  it('sends the pending instruction and same inputs once, then uses the redraw with all 117 homes', async () => {
+    const pins = [{ geom: square(-86.81, 36.14), floors: 3 }];
+    const onRework = vi.fn();
     rpcMock.mockResolvedValueOnce({ data: pending, error: null });
-    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
-    expect(plan).toEqual(pending);
-    expect(needsRework(plan)).toBe(true);
+    invokeMock.mockReset().mockImplementationOnce(async () => {
+      expect(onRework.mock.calls).toEqual([[{ homes: 117 }]]);
+      return { data: { data: updated }, error: null };
+    });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { onRework, seed: 4, pins, parentId: 'parent-1' });
+    expect(plan).toEqual(updated);
     expect(rpcMock).toHaveBeenCalledTimes(1);
-    expect(invokeMock).not.toHaveBeenCalled();
-    expect(reworkToFitWarning(plan, 101)?.message).toMatch(/^Rework to fit has not run\..*to fit 101 homes in a further request.*The count stays at 101 homes\.$/);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith('engine-long', { body: {
+      fn: 'fn_mf_rework_to_fit_app', queue: true,
+      args: { p_ogc_fid: 659461, p_context_id: 'ctx-1', p_typology: 'multifamily', p_seed: 4,
+        p_pins: pins, p_parent: 'parent-1', p_rework: pending.rework_to_fit },
+    } });
+    expect(onRework.mock.calls).toEqual([[{ homes: 117 }], [null]]);
+    expect(reworkToFitWarning(plan, 117)).toBeNull();
   });
 
-  // waits for the engine (owner or engine session): `rework_to_fit: {pending: true, target_homes: N}` in place of
-  // `skipped`, and a rework function on the engine-long allow-list (scope MAX-6 steps 1 and 2)
-  it.todo('a pending rework triggers one long call, and the reworked plan takes the sheet');
-  it.todo('a rework call that fails says so on the sheet and keeps the plan and its home count');
+  it('does not queue a redraw for an obsolete solve or a drag preview', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    const onRework = vi.fn();
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { canRework: () => false, onRework });
+    expect(plan).toEqual(pending);
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(onRework).not.toHaveBeenCalled();
+  });
+
+  it('stops before leveling if another solve takes over during the redraw', async () => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { ...updated, leveling: { pending: true } } } });
+    const canRework = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    expect(await generateMfSitePlanV2(659461, 'ctx-1', { canRework })).toEqual(pending);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the first layout and count when the sheet rejects the leveled redraw geometry', async () => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null }).mockResolvedValueOnce({ data: updated, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { ...updated, leveling: { pending: true } } } });
+    const acceptRework = vi.fn(() => false);
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { acceptRework });
+    expect(acceptRework).toHaveBeenCalledWith(updated);
+    expect(plan?.buildings).toEqual(pending.buildings);
+    expect(plan?.metrics?.units).toBe(117);
+    expect(reworkToFitWarning(plan, 117)?.state).toBe('failed');
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['transport error', { data: null, error: { message: 'timeout' } }],
+    ['missing plan', { data: { data: null }, error: null }],
+    ['second pending reply', { data: { data: pending }, error: null }],
+    ['reduced homes', { data: { data: { ...updated, metrics: { units: 113 } } }, error: null }],
+    ['wrong parcel', { data: { data: { ...updated, parcel_ogc_fid: 659512, leveling: { pending: true } } }, error: null }],
+    ['wrong context', { data: { data: { ...updated, context_id: 'ctx-2', leveling: { pending: true } } }, error: null }],
+    ['wrong typology', { data: { data: { ...updated, typology: 'single_family' } }, error: null }],
+    ['missing buildings', { data: { data: { ...updated, buildings: [] } }, error: null }],
+  ] as const)('keeps the original layout and count with a visible warning on %s', async (_reason, answer) => {
+    const onRework = vi.fn();
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce(answer);
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { onRework });
+    expect(plan?.buildings).toEqual(pending.buildings);
+    expect(plan?.metrics?.units).toBe(117);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(needsRework(plan)).toBe(false);
+    expect(onRework.mock.calls).toEqual([[{ homes: 117 }], [null]]);
+    expect(reworkToFitWarning(plan, 117)?.message).toMatch(/^Rework to fit failed.*The count stays at 117 homes\.$/);
+  });
+
+  it('keeps the original layout and the engine reason if the switch goes off mid-request', async () => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { rework_to_fit: { skipped: 'the rework switch is off' } } } });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(plan?.buildings).toEqual(pending.buildings);
+    expect(reworkToFitWarning(plan, 117)?.message).toContain('the rework switch is off');
+  });
+
+  it.each([
+    ['failed', { data: null, error: { message: 'timeout' } }, 1],
+    ['wrong parcel', { data: { ...updated, parcel_ogc_fid: 659512, leveling: { pending: true } }, error: null }, 1],
+    ['exhausted', { data: { ...updated, leveling: { pending: true } }, error: null }, LEVELING_MAX_REQUESTS],
+  ] as const)('keeps the original layout when leveling the redraw is %s', async (_case, reply, passes) => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null }).mockResolvedValue(reply);
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { ...updated, leveling: { pending: true } } } });
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1');
+    expect(rpcMock).toHaveBeenCalledTimes(1 + passes);
+    expect(plan?.buildings).toEqual(pending.buildings);
+    expect(plan?.metrics?.units).toBe(117);
+    expect(reworkToFitWarning(plan, 117)?.state).toBe('failed');
+  });
+
+  it('handles a pending answer after a timeout, then levels the new layout without saving it', async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } })
+      .mockResolvedValueOnce({ data: updated, error: null });
+    const leveling = { ...updated, leveling: { pending: true } };
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: pending } }).mockResolvedValueOnce({ data: { data: leveling } });
+    expect(await generateMfSitePlanV2(659461, 'ctx-1')).toEqual(updated);
+    expect(invokeMock.mock.calls.map(c => c[1].body.fn)).toEqual(['fn_generate_mf_site_plan_v2_app', 'fn_mf_rework_to_fit_app']);
+    expect(rpcMock).toHaveBeenLastCalledWith('fn_engine_call', { p_fn: 'fn_mf_level_site_app',
+      p_args: expect.objectContaining({ p_plan: leveling, p_persist: false }) });
+  });
 });
 
 describe('generateMfSitePlanV2 past the 20 s limit', () => {
