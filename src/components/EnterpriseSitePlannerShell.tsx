@@ -134,9 +134,9 @@ interface EnterpriseSitePlannerProps {
   initialSelectedIds?: string[];
   /** Told whenever the selection changes, so another view can take it up. */
   onSelectionChange?: (ids: string[]) => void;
-  /** Frame these elements (a house and its lot, chosen in the Homes panel or on the plan while it is open) and select
-   *  the first. Acted on once per token. */
-  focusRequest?: { ids: string[]; token: number } | null;
+  /** Frame a home and its lot or one apartment building. An exclusive request
+   * replaces a multi-selection even if it already includes the building. */
+  focusRequest?: { ids: string[]; token: number; exclusive?: boolean } | null;
 }
 
 const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
@@ -553,7 +553,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
     lotFrameRef.current = { ids, at: Date.now() };
     // highlighted as well as framed; a lot outline the user selected himself is left selected
     const first = focusRequest.ids[0];
-    if (first && !focusRequest.ids.some(id => selection.selectedElements.has(id))) selection.selectElement(first);
+    if (first && (focusRequest.exclusive || !focusRequest.ids.some(id => selection.selectedElements.has(id)))) selection.selectElement(first);
   }, [focusRequest, hasInitializedView, frameElements, selection]);
 
   // Handle mouse down

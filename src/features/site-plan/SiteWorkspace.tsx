@@ -7,6 +7,7 @@ import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { verticalCirculation } from './render3d/verticalCirculation';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
+import { apartmentFloorLinks } from './ui/apartmentFloorLinks';
 import { feetAndInches, plainSource } from './ui/plainWords';
 import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode, schemesRailMaxGsf } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
@@ -352,7 +353,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const manualEdit = useRef<Element[] | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
-  const setProjectTab = useCallback((t: ProjectTab) => { setProjectTabState(t); writeProjectTab(t); }, []);
+  const [floorJump, setFloorJump] = useState<{ key: string; id: string; token: number } | null>(null);
+  const setProjectTab = useCallback((t: ProjectTab) => { setFloorJump(null); setProjectTabState(t); writeProjectTab(t); }, []);
   // the Financial impact card beside the plan: open unless the user folded it
   const [impactCollapsed, setImpactCollapsedState] = useState(() => remembered('pp:financial-impact') === false);
   const setImpactCollapsed = useCallback((v: boolean) => { remember('pp:financial-impact', !v); setImpactCollapsedState(v); }, []);
@@ -4651,13 +4653,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       ? houseForSelection(sceneSelectedIds[0], residentialHomes(baseElements), baseElements)?.id ?? null : null),
     [homesOpen, homesAvailable, projectTab, sceneSelectedIds, baseElements],
   );
-  const homeLotFocusSeq = useRef(0);
+  const planFocusSeq = useRef(0);
   const [homeLotFocus, setHomeLotFocus] = useState<{ ids: string[]; token: number } | null>(null);
   useEffect(() => {
     const house = homePanelHouseId ? baseElements.find(e => e.id === homePanelHouseId) : undefined;
     if (!house) { setHomeLotFocus(null); return; }
     const lot = parentLotOf(house, baseElements);
-    setHomeLotFocus({ ids: [house.id, ...(lot ? [lot.id] : [])], token: ++homeLotFocusSeq.current });
+    setHomeLotFocus({ ids: [house.id, ...(lot ? [lot.id] : [])], token: ++planFocusSeq.current });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homePanelHouseId]);
   // ── Plan feedback (owner, 11-27): a note to Claude, its reading stored with its scope, its settings tried or kept
@@ -4958,16 +4960,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const floorEvidenceId = useMemo(() => apartmentFloorEvidenceId(APARTMENT_FIT_METHOD, floorSchedule, apartmentFit), [floorSchedule, apartmentFit]);
   const homeCount=useMemo(()=>floorSchedule&&metrics?.totalUnits?homeCountReading(floorSchedule,metrics.totalUnits):null,[floorSchedule,metrics?.totalUnits]);
   const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
-  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD} data-fit-evidence={floorEvidenceId}>
-    <p className="font-semibold text-slate-800">Apartment test fit</p>
-    <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
-    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} schedule={floorSchedule} />
-    <p className="text-[11px] text-slate-500">Fit basis · {plainSource(APARTMENT_FIT_METHOD)} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
-    <p className="text-xs text-slate-600">{apartmentBrief
-      ? `Planner Context · ${feetAndInches(apartmentBrief.corridorFt)} hallway`
-      : 'Concept circulation defaults · no matching compiled dimensions'}</p>
-    <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
-  </section>;
   // the plan as the pro forma reads it; the takeoff counts only when it was measured on this revision (api/financialsSheet)
   const financialsSheet = useMemo(() => financialsSheetOf({
     elements, metrics, mappedAcres, townhomeGeometryOnSheet, lineage: planLineage,
@@ -5007,6 +4999,42 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const takeoffMissing = draftMode ? ['verified design context'] : takeoffGaps(financialsSheet as TakeoffSheet | null);
   const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing, gaps: takeoffMissing });
   const designReady = designState === 'ready';
+  // The floor study can change even when the plan revision stays the same.
+  const linkedBuildings = useMemo(() => scene && apartmentFit && floorSchedule
+    ? apartmentFloorLinks(apartmentFit.ledger, floorSchedule, scene.buildings) : new Map<string, string>(),
+  [scene, apartmentFit, floorSchedule]);
+  const floorLinkKey = fitBasisKey && !designDrawing && !draftMode && !planStale && !compileBlocked && !classicDrawing
+    && !editMode && !(homesOpen && homesAvailable) ? `${fitBasisKey}|${floorEvidenceId}` : null;
+  const linkedBuilding = floorJump && floorJump.key === floorLinkKey ? linkedBuildings.get(floorJump.id) : null;
+  const currentFloor = floorJump && linkedBuilding && (projectTab === 'financials' || (viewMode === '2d'
+    && sceneSelectedIds.length === 1 && sceneSelectedIds[0] === linkedBuilding)) ? floorJump.id : null;
+  // A discarded selection must not reappear after undo, a new plan or a manual building selection.
+  useEffect(() => { if (floorJump && !currentFloor) setFloorJump(null); }, [floorJump, currentFloor]);
+  const apartmentFocus = currentFloor && floorJump && linkedBuilding && projectTab === 'planner'
+    ? { ids: [linkedBuilding], token: floorJump.token, exclusive: true } : null;
+  const fitPriceControl=(view: 'planner' | 'financials') => apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD} data-fit-evidence={floorEvidenceId}>
+    <p className="font-semibold text-slate-800">Apartment test fit</p>
+    <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
+    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} schedule={floorSchedule}
+      navigation={projectTab !== view || !floorLinkKey ? null : {
+        buildings: linkedBuildings, selectedId: currentFloor, destination: view === 'planner' ? 'financials' : 'planner',
+        open: id => {
+          const building = linkedBuildings.get(id);
+          if (!building) return;
+          if (view === 'financials') {
+            setViewMode('2d');
+            handleSceneSelection([building]);
+          }
+          setProjectTab(view === 'planner' ? 'financials' : 'planner');
+          setFloorJump({ key: floorLinkKey, id, token: ++planFocusSeq.current });
+        },
+      }} />
+    <p className="text-[11px] text-slate-500">Fit basis · {plainSource(APARTMENT_FIT_METHOD)} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
+    <p className="text-xs text-slate-600">{apartmentBrief
+      ? `Planner Context · ${feetAndInches(apartmentBrief.corridorFt)} hallway`
+      : 'Concept circulation defaults · no matching compiled dimensions'}</p>
+    <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
+  </section>;
   financialsSheetRef.current = financialsSheet as FinancialsSheet | null;
   // Priced when someone is looking at the figures: the dock's Financials tab, the Financials or Overview tab, or the
   // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
@@ -7481,7 +7509,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 sheet={editMode || showGrading || showTopo ? sheetTitle : null}
                 scene={scene}
                 initialSelectedIds={sceneSelectedIds}
-                focusRequest={homeLotFocus}
+                focusRequest={apartmentFocus ?? homeLotFocus}
                 onSelectionChange={scene ? ids => {
                   if (activeHome && !ids.includes(activeHome.house)) setHouseStudy(null);
                   handleSceneSelection(ids);
@@ -7632,7 +7660,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 onViewChecks={() => setProjectTab('compliance')}
               />
             ))}
-            {fitPriceControl}
+            {fitPriceControl('planner')}
             {apartmentCheck?.note && <p className="text-sm text-amber-900" data-testid="inspector-apartment-check">
               <strong>{pricingCaveat ?? 'Review apartment counts'}</strong> · {apartmentCheck.note}
             </p>}
@@ -7839,7 +7867,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           )}
           {/* a plan that fails its access check is still priced; every pro forma says so above its figures (LIVE-1) */}
           {projectTab === 'financials' && designReady && <AccessFailBanner checks={planCheckList} onView={() => setProjectTab('compliance')} />}
-          {projectTab === 'financials' && fitPriceControl}
+          {projectTab === 'financials' && fitPriceControl('financials')}
           {projectTab === 'financials' && showDetailedView && restoreLegacy && (
             <button type="button" className="self-start text-sm text-blue-700 underline" onClick={restoreLegacy}>Load earlier parcel assumptions into this design</button>
           )}
