@@ -8,6 +8,7 @@ it('holds the West Heiman draft conditional, without carrying engine typography 
     contextReview:true,heightConflict:true,planRejected:false,openChecks:true,parkingRequired:142,
     parkingEligible:null,parkingDisagrees:true,fit:{demonstrated:60,scheduled:64}});
   expect(conditionalPricing(f)).toBe('Conditional pricing');
+  expect(f.reasons).toContain('Engine and drawn parking counts disagree.');
   expect(f.reasons).toContain('Room-fit study shows 60 of 64 scheduled units.');
   const rows=exhibitSchedule({units:64,stallsDrawn:143,stallsReported:150,stallsUsable:120,stallsFitted:46,
     stallsRequired:142,routeUnresolved:true});

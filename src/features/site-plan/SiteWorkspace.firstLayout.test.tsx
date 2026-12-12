@@ -11,6 +11,8 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
 import type { MfCandidate, MfPlanResponse } from './api/generateMfPlan';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
+import podium from './render3d/__fixtures__/21st-ave-n-553602-podium.json';
+import type PlannerShell from '../../components/EnterpriseSitePlannerShell';
 import { resetEngineGate } from './api/engineGate';
 
 // ── controllable async seams ────────────────────────────────────────────────
@@ -172,8 +174,12 @@ vi.mock('./state/useSitePlanState', async () => {
 });
 
 // Presentational leaves that would otherwise need canvases/maps/3D
+let shell: React.ComponentProps<typeof PlannerShell>;
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
-  default: () => <div data-testid="planner-shell" />,
+  default: (props: typeof shell) => {
+    shell = props;
+    return <div data-testid="planner-shell" />;
+  },
 }));
 vi.mock('../../components/ErrorBoundary', async importOriginal => ({
   ...await importOriginal<typeof import('../../components/ErrorBoundary')>(),
@@ -667,4 +673,72 @@ describe('SiteWorkspace: a rework-to-fit the engine did not run is said on the s
     fireEvent.click(screen.getByTestId('dock-tab-flags'));
     expect(screen.queryByText('rework-to-fit')).toBeNull();
   });
+});
+
+
+describe('NUM-8: accepted manual edits follow the drawing into pricing', () => {
+  it('deleting the 1023 podium garage removes its stalls and both levels in one new price', async () => {
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    genV2Mock.mockResolvedValue({ ...podium.plan, context_id: 'ctx-mf' } as unknown as MfPlanResponse);
+    const parcel = { id: '553602', ogc_fid: 553602, geometry: podium.parcelGeometry, address: podium.address } as never;
+    render(<SiteWorkspace parcel={parcel} />);
+    await waitFor(() => expect(pricingMock).toHaveBeenCalledTimes(1), { timeout: 6000 });
+    const revision = shell.scene?.identity.planRevision;
+    expect(revision).toBeTruthy();
+    expect(shell.metrics?.stallsProvided).toBe(353);
+    expect(pricingMock.mock.calls[0]?.[1]).toMatchObject({ metrics: { garage_levels_above: 1, garage_levels_below: 1 } });
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    const parking = shell.planElements!.filter(e => e.type === 'parking');
+    expect(parking).toHaveLength(1);
+    act(() => shell.onDeleteParking!(parking.map(e => e.id)));
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    expect(shell.scene?.identity.planRevision).not.toBe(revision);
+    expect(shell.planElements!.some(e => e.type === 'parking')).toBe(false);
+    expect(shell.metrics).toMatchObject({ totalUnits: 310, stallsProvided: 0, stallsDrawn: 0, parkingRatio: 0 });
+    expect(shell.metrics?.garageLevelStalls).toBeUndefined();
+    expect(shell.metrics?.stallsReported).toBeUndefined();
+    // The compact header mounts the findings only after the user opens Plan status.
+    const statusButton = screen.queryByTestId('plan-status');
+    if (statusButton?.getAttribute('aria-expanded') === 'false') fireEvent.click(statusButton);
+    const feasibility = screen.getByTestId('plan-feasibility');
+    expect(feasibility.textContent).toContain('No parking remains on this plan. The homes still need parking.');
+    expect(feasibility.textContent).not.toContain('Engine and drawn parking counts disagree.');
+    expect(screen.getByTestId('edit-pricing-stale').textContent).toContain('before your edit');
+    await waitFor(() => expect(pricingMock).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    const newPrice = pricingMock.mock.calls[1]?.[1] as { metrics: Record<string, unknown> };
+    expect(newPrice.metrics).toMatchObject({ units: 310, stalls: 0 });
+    expect(Object.keys(newPrice.metrics).some(k => k.startsWith('garage_'))).toBe(false);
+    expect(genV2Mock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('edit-pricing-stale').textContent).toContain('Re-price');
+    await settle(1050);
+    expect(pricingMock).toHaveBeenCalledTimes(2);
+  }, 16000);
+
+  it.each(['add', 'floors'])('prices the new revision after a building edit (%s)', async edit => {
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(pricingMock).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const revision = shell.scene?.identity.planRevision;
+    const response = serverResp('ctx-mf');
+    const original = response.buildings![0]!;
+    genV2Mock.mockResolvedValue({
+      ...response, candidate_id: 'cand-edited',
+      buildings: edit === 'add'
+        ? [original, { ...original, i: 2, geom: square4326(-86.80, 36.14) }]
+        : [{ ...original, floors: 3 }],
+      metrics: { ...response.metrics, units_est: 58, gfa_sqft: 55800, floors: edit === 'add' ? 2 : 3 },
+    } as MfPlanResponse);
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    act(() => {
+      if (edit === 'add') shell.onAddBuilding!();
+      else shell.onBuildingUpdate!({
+        id: 'mfgen-bldg-1', anchor: { x: 1000030, y: 4300030 }, widthFt: 30, depthFt: 15, rotationRad: 0, floors: 3,
+      }, { final: true });
+    });
+    await waitFor(() => expect(shell.metrics?.totalUnits).toBe(58));
+    expect(shell.scene?.identity.planRevision).not.toBe(revision);
+    expect(screen.getByTestId('edit-pricing-stale')).toBeTruthy();
+    await waitFor(() => expect(pricingMock).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(pricingMock.mock.calls[1]?.[1]).toMatchObject({ metrics: { units: 58, gsf: 55800 } });
+  }, 12000);
 });

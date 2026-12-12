@@ -201,6 +201,7 @@ import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
 import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
 import { designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
+import { removePlanParking } from './api/manualParkingEdit';
 import { usePlanPricing } from './api/usePlanPricing';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
@@ -342,6 +343,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // an explicit destination replaces the address's tab at once, so Back, a refresh and a shared link agree with the screen
   useEffect(() => { if (initialTab) writeProjectTab(initialTab); }, [initialTab]);
   // Edit plan (handoff mockup 02): the drawing tools, Add Building, undo/redo and the plan actions come out on request
+  const manualEdit = useRef<Element[] | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const setProjectTab = useCallback((t: ProjectTab) => { setProjectTabState(t); writeProjectTab(t); }, []);
@@ -1120,6 +1122,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     /** Explicit product override (candidate replays); defaults to the
      *  active product selection. */
     product?: 'apartments' | 'townhomes';
+    manualEdit?: boolean;
     /** A live-drag frame: not a step in the history, not a change to report. */
     preview?: boolean;
     /** Plan feedback: build the parcel's design with these changes (fn_mf_plan_feedback_realize) instead of the default. */
@@ -1434,7 +1437,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       );
     }
     const base = elements.filter(el => !isMfPlanElement(el) && !isSfPlanElement(el));
-    setPlanOutput([...base, ...generated], opts.preview ? serverMetrics ?? metrics : serverMetrics);
+    const drawn = [...base, ...generated];
+    manualEdit.current = opts.manualEdit && !opts.preview ? drawn : null;
+    setPlanOutput(drawn, opts.preview ? serverMetrics ?? metrics : serverMetrics);
     // a first layout is a placeholder until its comparison ends; the layout that won a comparison says so; any other plan
     // drawn here (an option, an edit, a redraw from notes) is nobody's placeholder
     setFirstLayout(freshDefault ? { fid: contextOgcFid, run, state: 'pending', note: null }
@@ -1584,6 +1589,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       persist: pending.final,
       dropPinIndex: pending.dropPinIndex,
       preview: !pending.final,
+      manualEdit: true,
       action: 'Moved a building',
     })
       .catch(() => undefined)
@@ -2114,6 +2120,22 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setIsGenerating(false);
       });
   }, [runServerMfPlan, activeCandidateId]);
+
+  const handleDeleteParking = useCallback((ids: string[]) => {
+    if (!metrics) return;
+    const edited = removePlanParking(elements, metrics, ids);
+    if (!edited) return;
+    // An edited drawing is no longer the saved server option. Drop its price and any pending comparison.
+    planCommittedRef.current = true;
+    setFirstLayout(null);
+    setActiveCandidateId(null);
+    setVersionSaved(null);
+    setPlanChange(null);
+    loadMoney();
+    setPlanBasis(edited.metrics.parkingStatusReason ?? null);
+    manualEdit.current = edited.elements;
+    setPlanOutput(edited.elements, edited.metrics);
+  }, [elements, metrics, loadMoney, setFirstLayout, setPlanOutput]);
 
   const handleDeleteBuildings = useCallback((ids: string[]) => {
     // Server plans: deleting a PINNED bar releases its pin and re-solves the
@@ -5420,9 +5442,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     contextReview: contextState !== 'applied' && contextState !== 'standards-direct',
     heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
     parkingRequired: metrics?.stallsRequired ?? null, parkingEligible: usableSurface,
-    parkingDisagrees: metrics?.parkingStatus === 'needs_verification'
-      || (metrics?.stallsReported != null && metrics.stallsDrawn != null
-        && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0)),
+    // Manual edits clear the engine count. They still need review, but there is no longer a count to compare.
+    parkingDisagrees: metrics?.stallsReported != null && metrics.stallsDrawn != null
+      && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0),
+    parkingVerificationReason: metrics?.parkingStatus === 'needs_verification'
+      ? metrics.parkingStatusReason || 'Parking needs verification.' : null,
     fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
   });
   const pricingCaveat = conditionalPricing(feasibility);
@@ -6392,6 +6416,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         onOption={id => { const c = mfCandidates.find(x => x.id === id); if (c) handleViewCandidate(c); }}
         revision={scene && shellRevision ? { label: optionOpening ? 'Previous revision' : shellSaved ? 'Saved revision' : 'Draft revision', id: shellRevision, saved: !!shellSaved } : null}
       />
+      {manualEdit.current === elements && designReady && !financialsCurrent.data?.available && (
+        <div role="status" data-testid="edit-pricing-stale" className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
+          Figures are for the plan before your edit. {financialsCurrent.status === 'error' || financialsCurrent.status === 'done'
+            ? <button type="button" className="font-semibold underline" onClick={runFinancials}>Re-price</button>
+            : 'Re-pricing the edited plan…'}
+        </div>
+      )}
       {(optionOpening || optionIssue || draftMode) && (
         <div role="status" data-testid="option-replay-status" className="flex flex-wrap items-center gap-x-3 border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
           {optionOpening ? `Opening ${shellOptions.find(o => o.id === optionOpening)?.label ?? 'selected option'}… The sheet still shows the previous drawing, if any.`
@@ -7381,6 +7412,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 onBuildingUpdate={handleBuildingUpdate}
                 onAddBuilding={handleAddBuilding}
                 onDeleteBuildings={handleDeleteBuildings}
+                onDeleteParking={displayElements === elements && metrics && !designDrawing ? handleDeleteParking : undefined}
                 onCloneBuildings={handleCloneBuildings}
                 staticPlan={planModeRef.current === 'sf' || planModeRef.current === 'mf-server'}
                 envelopeStatus={status}
