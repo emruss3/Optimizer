@@ -18,7 +18,7 @@ import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
-import { recall3D, remember3D } from '../../../lib/viewMemory';
+import { recall3D, recall3DLook, remember3D, remember3DLook } from '../../../lib/viewMemory';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, isArchitecturalSubject, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
 import { buildingFootprints, nudgeOffFootprints } from './walkDrop';
@@ -142,10 +142,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const viewKey = studyData || referenceStudy || previewOnly ? null
     : JSON.stringify([scene.identity.key, scene.identity.planRevision, !!homeCompare]);
   const [look, setLook] = useState<'review' | 'rendering'>(() => {
-    const kept = viewKey && recall3D(viewKey);
-    if (kept) return kept.review ? 'review' : 'rendering';
+    const kept = viewKey && recall3DLook(viewKey);
+    if (kept) return kept;
     return studyData ? 'review' : previewOnly || referenceStudy || homeCompare || renderQuality() !== 'light' ? 'rendering' : 'review';
   });
+  // Store the selection independently of the asynchronous renderer, which a tab change can cancel.
+  useEffect(() => { if (viewKey) remember3DLook(viewKey, look); }, [viewKey, look]);
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
   const setPlanLines = useCallback((on: boolean) => { if (!studyData) rememberPlanLines(on); setPlanLinesState(on); }, [studyData]);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
@@ -1217,12 +1219,18 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       idleWaiters.clear();
       clearTimeout(settle);
       stood.current = { revision: modelRevision, scheme: scene.identity.key, ...(homeCompare == null ? {} : { compare: homeCompare }), review: reviewLook, position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
-      if (viewKey) remember3D(viewKey, {
-        revision: modelRevision, review: look === 'review',
-        lift: lift.current, minDistance: controls.minDistance, maxPolarAngle: controls.maxPolarAngle,
-        position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number], fov: camera.fov,
-        ...(lastShot.current ? { shot: lastShot.current.shot, basis: lastShot.current.basis } : {}),
-        ...(lastShot.current?.leftPreset ? { leftPreset: lastShot.current.leftPreset } : {}),
+      // A new mount starts in orbit mode. Leave Street view just as Esc would, at the previous pose.
+      const orbit = walker.current ? previous.current[previous.current.length - 1] : undefined;
+      const shot = orbit ? orbit.shot : lastShot.current;
+      if (viewKey && shot?.shot !== 'walk') remember3D(viewKey, {
+        revision: modelRevision, review: reviewLook,
+        lift: orbit?.lift ?? lift.current, fov: orbit?.fov ?? camera.fov,
+        minDistance: walkKept.current?.minDistance ?? controls.minDistance,
+        maxPolarAngle: walkKept.current?.maxPolarAngle ?? controls.maxPolarAngle,
+        position: (orbit?.position ?? camera.position).toArray() as [number, number, number],
+        target: (orbit?.target ?? controls.target).toArray() as [number, number, number],
+        ...(shot ? { shot: shot.shot, basis: shot.basis } : {}),
+        ...(shot?.leftPreset ? { leftPreset: shot.leftPreset } : {}),
       });
       setReady(false);
       setPainted(false);

@@ -33,7 +33,8 @@ export interface View3D {
 
 const MAX = 24;
 const views2d = new Map<string, View2D>();
-const views3d = new Map<string, View3D>();
+type Look = 'review' | 'rendering';
+const views3d = new Map<string, { look?: Look; camera?: View3D }>();
 
 function put<V>(map: Map<string, V>, key: string, v: V): void {
   map.delete(key);
@@ -43,8 +44,11 @@ function put<V>(map: Map<string, V>, key: string, v: V): void {
 
 export function remember2D(parcel: string, v: View2D): void { put(views2d, parcel, v); }
 export function recall2D(parcel: string): View2D | null { return views2d.get(parcel) ?? null; }
-export function remember3D(plan: string, v: View3D): void { put(views3d, plan, v); }
-export function recall3D(plan: string): View3D | null { return views3d.get(plan) ?? null; }
+// A look can be selected even before the first camera exists, or while its replacement is building.
+export function remember3DLook(plan: string, look: Look): void { put(views3d, plan, { ...views3d.get(plan), look }); }
+export function recall3DLook(plan: string): Look | undefined { return views3d.get(plan)?.look; }
+export function remember3D(plan: string, camera: View3D): void { put(views3d, plan, { ...views3d.get(plan), camera }); }
+export function recall3D(plan: string): View3D | null { return views3d.get(plan)?.camera ?? null; }
 export function forgetViews(): void { views2d.clear(); views3d.clear(); }
 
 /** The pan that puts a world point at the centre of a canvas of this size (the 2D viewport's convention: y up). */

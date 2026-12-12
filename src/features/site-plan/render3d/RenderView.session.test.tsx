@@ -96,3 +96,33 @@ it('keeps the selected look when returning from Present mode', async () => {
   await open();
   expect(screen.getByTestId('massing-3d').dataset.look).toBe('review');
 });
+
+it('remembers a look selected immediately before unmount, while its build is still pending', async () => {
+  const view = await open();
+  fireEvent.click(screen.getByTestId('render-views'));
+  fireEvent.click(screen.getByTestId('camera-top'));
+  fireEvent.click(screen.getByTestId('render-display-rendering'));
+  view.unmount();
+
+  await open();
+  expect(screen.getByTestId('massing-3d').dataset.look).toBe('rendering');
+  expect(shot().shot).toBe('top');
+});
+
+it('returns to the orbit from before Street view instead of restoring a walker without walk controls', async () => {
+  const view = await open();
+  fireEvent.click(screen.getByTestId('render-views'));
+  fireEvent.click(screen.getByTestId('camera-turn-right'));
+  const orbit = shot();
+  const canvas = screen.getByLabelText('Rendering of the site plan');
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 800));
+  camera().updateMatrixWorld();
+  fireEvent.click(screen.getByTestId('camera-walk'));
+  fireEvent(canvas, Object.assign(new Event('drop', { bubbles: true }), { clientX: 600, clientY: 400 }));
+  expect(shot().shot).toBe('walk');
+  view.unmount();
+
+  await open();
+  expect(screen.getByTestId('massing-3d').dataset.walk).toBe('off');
+  expect(shot()).toMatchObject(orbit);
+});
