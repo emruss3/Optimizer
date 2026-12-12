@@ -376,12 +376,19 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     // each building joins the network by the shortest run that crosses no building, from the tap or anywhere along the
     // runs laid so far, the nearest building first (straight from wall to wall ran through the buildings between)
     const rings = input.homes.map(h => h.ring);
+    const bounds = rings.map(ring => {
+      const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      return { ring, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    });
     const crosses = (a: P, b: P) => {
       const L = len(a, b), n = Math.ceil(L / 0.5);
       for (let k = 1; k < n; k++) {
         const t = k / n, q: P = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         if (len(q, a) < 0.3 || len(q, b) < 0.3) continue;
-        if (rings.some(r => insideRing(q, r) && edgeDistance(q, r) > 0.05)) return true;
+        for (const r of bounds) {
+          if (q[0] < r.minX || q[0] > r.maxX || q[1] < r.minY || q[1] > r.maxY) continue;
+          if (insideRing(q, r.ring) && edgeDistance(q, r.ring) > 0.05) return true;
+        }
       }
       return false;
     };
@@ -390,35 +397,46 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       const c: P = [h.ring.reduce((t, q) => t + q[0], 0) / h.ring.length, h.ring.reduce((t, q) => t + q[1], 0) / h.ring.length];
       return h.ring.map(q => { const d = len(q, c) || 1; return [q[0] + ((q[0] - c[0]) / d) * 2.8, q[1] + ((q[1] - c[1]) / d) * 2.8] as P; });
     }).filter(w => !rings.some(r => insideRing(w, r)));
+    type Run = { id: string; path: P[]; d: number; clear: boolean };
+    // Existing connections and building obstacles never move. Keep each home's best run
+    // and check only the points added by the last connection, in their original order.
+    const candidates = onSite.map(h => ({ ...h, closed: [...h.ring, h.ring[0]!], best: null as Run | null }));
     const left = new Set(onSite.map(h => h.id));
-    const network: P[] = [tap];
+    const added: P[] = [tap];
     while (left.size) {
-      let best: { id: string; path: P[]; d: number; clear: boolean } | null = null;
-      const consider = (id: string, path: P[], clear: boolean) => {
-        const d = path.slice(1).reduce((t, q, i) => t + len(path[i]!, q), 0);
-        // a clear run always beats a crossing one; among the same kind the shorter
-        if (!best || (clear && !best.clear) || (clear === best.clear && d < best.d)) best = { id, path, d, clear };
-      };
-      for (const h of onSite) {
+      let chosen: Run | null = null;
+      for (const h of candidates) {
         if (!left.has(h.id)) continue;
-        const closed = [...h.ring, h.ring[0]!];
-        for (const from of network) {
-          for (const to of [nearestOn([closed], from)!.at, ...h.ring]) {
-            const clear = !crosses(from, to);
-            consider(h.id, [from, to], clear);
-            if (clear) continue;
-            for (const w of waypoints) if (!crosses(from, w) && !crosses(w, to)) consider(h.id, [from, w, to], true);
+        let best: Run | null = h.best;
+        for (const from of added) {
+          for (const to of [nearestOn([h.closed], from)!.at, ...h.ring]) {
+            const direct = len(from, to);
+            // A bend cannot shorten this distance. Keep the first candidate on ties.
+            if (best?.clear && direct >= best.d) continue;
+            if (!crosses(from, to)) {
+              best = { id: h.id, path: [from, to], d: direct, clear: true };
+              continue;
+            }
+            if (!best || (!best.clear && direct < best.d)) best = { id: h.id, path: [from, to], d: direct, clear: false };
+            for (const w of waypoints) {
+              const d = len(from, w) + len(w, to);
+              if (best.clear && d >= best.d) continue;
+              if (!crosses(from, w) && !crosses(w, to)) best = { id: h.id, path: [from, w, to], d, clear: true };
+            }
           }
         }
+        h.best = best;
+        // A clear run always beats a crossing one. Equal runs retain the original home order.
+        if (best && (!chosen || (best.clear && !chosen.clear) || (best.clear === chosen.clear && best.d < chosen.d))) chosen = best;
       }
-      if (!best) break;
-      const chosen: { id: string; path: P[] } = best;
+      if (!chosen) break;
       left.delete(chosen.id);
       privateAt.set(chosen.id, chosen.path[chosen.path.length - 1]!);
       privateRuns.push(chosen.path);
+      added.length = 0;
       for (let i = 1; i < chosen.path.length; i++) {
         const a = chosen.path[i - 1]!, b = chosen.path[i]!, n = Math.max(1, Math.ceil(len(a, b) / 2));
-        for (let k = 1; k <= n; k++) network.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+        for (let k = 1; k <= n; k++) added.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
       }
     }
   }

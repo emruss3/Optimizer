@@ -141,6 +141,32 @@ describe('the utilities plan', () => {
     expect(p.sewer.manholes.length).toBeGreaterThanOrEqual(4);
   });
 
+  it('keeps the earlier tap for the second home and breaks equal distances in drawing order', () => {
+    const west = house('west', -20, 10, 1), east = house('east', 10, 10, 1);
+    const mains = (homes: UtilityHome[]) => utilitiesPlan({
+      profiles: [], streets: [], zeroFt: 500, homes, existingStreets: [[[-100, 0], [100, 0]]],
+    }).sewer.mains;
+    const left = [[0, 0], [-10, 10]], right = [[0, 0], [10, 10]];
+    expect(mains([west, east])).toEqual([left, right]);
+    expect(mains([east, west])).toEqual([right, left]);
+  });
+
+  it('keeps the clear detour, its branch off the prior run and the priced quantities', () => {
+    const homes = [house('far', 0, 70, 1), house('middle', 0, 40, 1), house('near', 0, 10, 1)];
+    const plan = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, existingStreets: [[[-100, 0], [100, 0]]] });
+    // The shorter straight connection crosses the near home. The bend is off its southwest corner.
+    const diagonal = Math.hypot(5, 6);
+    expect(plan.sewer.mains).toEqual([
+      [[5, 0], [5, 10]],
+      [[5, 8], [-5 / diagonal * 2.8, 10 - 6 / diagonal * 2.8], [0, 40]],
+      [[0, 40], [0, 70]],
+    ]);
+    expect(plan.quantities).toMatchObject({ sewerMainLf: 259, waterMainLf: 265, conduitLf: 254, manholes: 5 });
+    expect(utilityCosts(plan.quantities, {
+      sewer_main_lf: { value: 125 }, water_main_lf: { value: 160.94 }, manhole_ea: { value: 6344.54 },
+    }).total).toBe(106747);
+  });
+
   it('sizes an apartment building\'s services larger than a house\'s (owner, 12-09)', () => {
     expect(serviceSizes(null)).toMatchObject({ units: 1, sewerIn: 4, waterIn: 1, fireIn: null });
     // 40 dwellings: 480 fixture units, past a 4 in building drain's 216: 6 in; 3 in water; sprinklered, a 6 in fire line
