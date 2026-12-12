@@ -633,6 +633,26 @@ describe('SiteWorkspace: a rework-to-fit the engine did not run is said on the s
     rework_to_fit: { version: 'rework_to_fit_v2', skipped: 'no time left in this call for a redraw' },
   });
 
+  it('shows the rework target until the long request ends and warns when the original layout is kept', async () => {
+    const response = deferred<void>();
+    genV2Mock.mockImplementationOnce(async (_fid, ctxId, options) => {
+      const progress = options?.onRework as (work: { homes: number } | null) => void;
+      progress({ homes: 40 });
+      await response.promise;
+      progress(null);
+      return { ...serverResp(ctxId), rework_to_fit: { redrawFailed: true } };
+    });
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(bar()?.textContent).toContain('Reworking the site to fit 40 homes'));
+    expect(pricingMock).not.toHaveBeenCalled();
+    await act(async () => response.resolve());
+    const line = await screen.findByTestId('rework-to-fit-warning');
+    expect(bar()?.getAttribute('data-kind')).not.toBe('reworking');
+    expect(line.textContent).toMatch(/^Rework to fit failed.*The count stays at 40 homes\.$/);
+    await waitFor(() => expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40));
+  });
+
   it('the warning stands above the sheet and in the plan\'s warnings, and the home count is not lowered', async () => {
     genV2Mock.mockImplementation(async (_fid, ctxId) => skippedResp(ctxId));
     longMock.mockResolvedValue(ENGINE_KEPT);

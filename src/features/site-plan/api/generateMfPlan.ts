@@ -10,7 +10,7 @@
  */
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc, ENGINE_BUSY_CODE, ENGINE_BUSY_MESSAGE } from './engineGate';
-import type { MfReworkToFit } from './reworkToFit';
+import { needsRework, type MfReworkToFit } from './reworkToFit';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -1944,7 +1944,7 @@ export function planFailureCause(error: { code?: string | null; message?: string
 export async function generateMfSitePlanV2(
   ogcFid: number,
   contextId: string,
-  opts: MfGenerateOptions = {}
+  opts: MfGenerateOptions & { onRework?: (work: { homes: number | null } | null) => void } = {}
 ): Promise<MfPlanResponse | null> {
   lastPlanFailure = null;
   try {
@@ -1973,26 +1973,57 @@ export async function generateMfSitePlanV2(
       lastPlanFailure = planFailureCause(error);
       return null;
     }
-    let plan = (data as MfPlanResponse) ?? null;
-    // a building whose entrance sits more than a few steps above or below its parking: the engine lays the site out again
-    // without it (fn_mf_level_site). Each request stays inside its time limit; while the engine reports leveling.pending the
-    // plan goes back for the next pass, at most LEVELING_MAX_REQUESTS times
-    for (let i = 0; plan && needsLeveling(plan) && i < LEVELING_MAX_REQUESTS; i++) {
-      const leveled = await engineRpc<MfPlanResponse>('fn_mf_level_site_app', {
-        p_ogc_fid: ogcFid,
-        p_plan: plan,
-        p_typology: opts.typology ?? 'multifamily',
-        p_seed: opts.seed ?? 1,
-        p_persist: opts.persist ?? true,
-        p_context_id: contextId,
-      });
-      if (leveled.error || !leveled.data) {
-        console.warn('[generateMfPlan] leveling RPC failed, keeping the plan so far:', leveled.error?.message ?? leveled.error);
-        break;
+    // Level the final layout too if the redraw itself asks for a leveling pass. A redraw is unsaved.
+    const level = async (initial: MfPlanResponse, persist: boolean, valid?: (plan: MfPlanResponse) => boolean) => {
+      let plan = initial;
+      for (let i = 0; needsLeveling(plan) && i < LEVELING_MAX_REQUESTS; i++) {
+        const leveled = await engineRpc<MfPlanResponse>('fn_mf_level_site_app', {
+          p_ogc_fid: ogcFid, p_plan: plan, p_typology: args.p_typology, p_seed: args.p_seed,
+          p_persist: persist, p_context_id: contextId,
+        });
+        if (leveled.error || !leveled.data) {
+          console.warn('[generateMfPlan] leveling RPC failed, keeping the plan so far:', leveled.error?.message ?? leveled.error);
+          break;
+        }
+        plan = leveled.data;
+        // Never submit an unrelated or incomplete redraw as input to another pass.
+        if (valid && !valid(plan)) break;
       }
-      plan = leveled.data as MfPlanResponse;
+      return plan;
+    };
+    if (!data) return null;
+    const first = needsRework(data) ? data : await level(data, args.p_persist);
+    // Only mf_rework_pending.on produces this instruction. Never poll a second pending answer.
+    if (first.error || !needsRework(first)) return first;
+    const rework = first.rework_to_fit!;
+    const minimum = Math.max(planHomesOf(first.metrics) ?? 0, rework.target_homes ?? 0);
+    const failed = (): MfPlanResponse => ({
+      ...first, rework_to_fit: { ...rework, pending: false, redrawFailed: true },
+    });
+    const validRedraw = (plan: MfPlanResponse) => {
+      const homes = planHomesOf(plan.metrics);
+      return !plan.error && !!plan.buildings?.length && homes != null && homes > 0 && homes >= minimum &&
+        (plan.parcel_ogc_fid == null || plan.parcel_ogc_fid === ogcFid) &&
+        (plan.context_id == null || plan.context_id === contextId) &&
+        !plan.rework_to_fit?.skipped && !needsRework(plan);
+    };
+    opts.onRework?.({ homes: minimum || null });
+    try {
+      const redraw = await engineLong<MfPlanResponse>('fn_mf_rework_to_fit_app', {
+        p_ogc_fid: ogcFid, p_rework: rework, p_typology: args.p_typology, p_seed: args.p_seed,
+        p_pins: args.p_pins, p_parent: args.p_parent, p_context_id: contextId,
+      });
+      if (redraw.error || !redraw.data || redraw.data.error) return failed();
+      // A switch turned off mid-request returns only a skipped record, never a replacement layout.
+      if (redraw.data.rework_to_fit?.skipped) return { ...first, rework_to_fit: redraw.data.rework_to_fit };
+      if (!validRedraw(redraw.data)) return failed();
+      const result = await level(redraw.data, false, validRedraw);
+      return validRedraw(result) && !needsLeveling(result) ? result : failed();
+    } catch {
+      return failed();
+    } finally {
+      opts.onRework?.(null);
     }
-    return plan;
   } catch (err) {
     console.warn('[generateMfPlan] v2 RPC threw:', err);
     return null;

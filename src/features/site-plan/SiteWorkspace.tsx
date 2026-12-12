@@ -552,6 +552,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // (the scope's P0.1: a delayed response from an old parcel or scheme cannot
   // replace the current plan).
   const mfRunSeqRef = useRef(0);
+  const [mfRework, setMfRework] = useState<{ run: number; fid: number; homes: number | null } | null>(null);
   useEffect(() => { mfRunSeqRef.current += 1; }, [contextOgcFid]);
   // The single-family seed was asked for the one house and could not place it.
   const [sfSeedError, setSfSeedError] = useState<string | null>(null);
@@ -1204,10 +1205,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           })
         : await generateMfSitePlanV2(contextOgcFid, effectiveContextId, {
             seed: opts.seed,
-            pins: opts.pins,
-            parentId: opts.parentId,
-            persist: opts.persist,
-            typology: snapshot?.context.typology,
+            ...(opts.pins !== undefined ? { pins: opts.pins } : {}),
+            ...(opts.parentId !== undefined ? { parentId: opts.parentId } : {}),
+            ...(opts.persist !== undefined ? { persist: opts.persist } : {}),
+            ...(snapshot?.context.typology !== undefined ? { typology: snapshot.context.typology } : {}),
+            onRework: work => {
+              if (!stale()) setMfRework(work ? { run, fid: contextOgcFid, homes: work.homes } : null);
+            },
           })
       : null);
     // A newer run or another parcel has taken over: this answer is nobody's.
@@ -4154,6 +4158,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const contextFailedNow = !!compileBlocked && !sfPlanOnSheet && !lanesOnSheet
     && !(compileBlocked === 'The zoning context compile is not responding.' && plannerLoading);
   const engineWorkNow = engineWork({
+    rework: mfRework?.run === mfRunSeqRef.current && mfRework.fid === contextOgcFid ? mfRework : null,
     firstLayout: firstLayoutNow?.state === 'pending',
     drawing: isGenerating || isGeneratingLots || autoMfDrawing,
     competition: sfV1Competition?.state ?? null,

@@ -35,7 +35,7 @@ describe('rework-to-fit that did not run is said on the sheet (MF-3, MAX-6)', ()
       note: 'the buildings were redrawn larger until their floors hold the planned homes' } }, 101)).toBeNull();
   });
 
-  it('needsRework is true only for the pending answer the engine does not send yet', () => {
+  it('needsRework is true only for an explicit pending answer', () => {
     expect(needsRework({ rework_to_fit: { pending: true, target_homes: 101 } })).toBe(true);
     expect(needsRework({ rework_to_fit: { pending: false } })).toBe(false);
     expect(needsRework({ rework_to_fit: { pending: 'true' } })).toBe(false);
@@ -44,11 +44,11 @@ describe('rework-to-fit that did not run is said on the sheet (MF-3, MAX-6)', ()
     expect(needsRework(null)).toBe(false);
   });
 
-  it('a pending rework the app does not run yet is reported as not run, with the homes it was to fit', () => {
+  it('a pending rework on a stored plan is reported as not run, with the homes it was to fit', () => {
     const w = reworkToFitWarning({ rework_to_fit: { pending: true, target_homes: 101 } }, 101);
     expect(w?.state).toBe('pending');
     expect(w?.headline).toBe('Rework to fit has not run.');
-    expect(w?.detail).toBe('The engine asked for a redraw of the buildings to fit 101 homes in a further request, which this version of the app does not make. Until it runs, the floors may hold fewer homes. The count stays at 101 homes.');
+    expect(w?.detail).toBe('The engine asked for a redraw of the buildings to fit 101 homes in a further request. Until it runs, the floors may hold fewer homes. The count stays at 101 homes.');
     // no target on the answer: the plan's own count is the one to fit
     expect(reworkToFitWarning({ rework_to_fit: { pending: true } }, 117)?.detail).toMatch(/to fit 117 homes in a further request/);
     expect(reworkToFitWarning({ rework_to_fit: { pending: true } })?.detail).toMatch(/to fit the planned homes in a further request.*The home count is not lowered\./);
