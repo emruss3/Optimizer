@@ -334,7 +334,7 @@ export class Kit {
         this.panel(w, a + f, b - f, shadeBottom, z1 - f, d + 0.037, ROLLER_SHADE);
       }
     }
-    this.pane(w, a + f, b - f, z0 + f, z1 - f, paneDepth, o.glazed);
+    this.pane(w, a + f, b - f, z0 + f, z1 - f, paneDepth, o.glazed, o.photoGlass);
     const [cols, rows] = o.grid ?? [1, 1];
     for (let c = 1; c < cols; c++) { const x = a + (width * c) / cols; this.panel(w, x - 0.017, x + 0.017, z0 + f, z1 - f, barDepth, o.frame); }
     for (let r = 1; r < rows; r++) { const z = z0 + ((z1 - z0) * r) / rows; this.panel(w, a + f, b - f, z - 0.017, z + 0.017, barDepth, o.frame); }
