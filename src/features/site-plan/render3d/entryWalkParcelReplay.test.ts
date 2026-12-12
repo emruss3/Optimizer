@@ -52,7 +52,8 @@ it('moves the Mt View entry off the aisle and shows landings but never invents t
   data.trees=[];
   const grade=gradeMassingSite(data)!;
   expect(grade.entries?.map(e=>e.state)).toEqual(['blocked','blocked']);
-  expect(grade.frontageWalkGaps).toBeGreaterThan(0);
+  // Mouth-bounded strip: a long parking/aisle edge along frontage still gaps (1).
+  expect(grade.frontageWalkGaps).toBe(1);
   const door=data.entrySite!.entries[0]!.door;
   expect(door.normal[1]).toBeLessThan(-.9); // actual south/frontage-facing facade, not the parking aisle
   const landing=grade.entries![0]!.landing!;
@@ -122,7 +123,8 @@ it('checks both Mt View street-entry draft walks against the same graded frontag
   data.trees=[];
   const grade=gradeMassingSite(data)!;
   expect(grade.entries?.map(e=>e.state)).toEqual(['connected','connected']);
-  expect(grade.frontageWalkGaps).toBeGreaterThan(0);
+  // Mouth-bounded strip: long edge still gaps once; doors still reach a frontage segment.
+  expect(grade.frontageWalkGaps).toBe(1);
   expect(grade.conceptDrive?.maxGradePct).toBeLessThan(12);
   const approach=grade.conceptDrive!.profile[0]!;
   expect(approach.existingM).toBeCloseTo(approach.finishedM,5);
