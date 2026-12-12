@@ -454,7 +454,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table); rechecked 2026-12-12 at `193440cd`, no change | 26 |
 | UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | in progress: Cursor (`-86be`, branch `cursor/ui1-plan-screen-share-86be`, 1 commit 2026-12-12 03:33 UTC, no PR yet) — verified (git); the 3D toolbar is the main Claude session's (#554): coordinate | 28 |
 | UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table); tab-switch part free (Codex handoff); rechecked 2026-12-12 at `193440cd`, no change | 29 |
-| UI-4 | Too many hedges; internal tags on show | P2 | M | in progress on `codex/ui4-plan-status`. 247 local tests passed. Review and live checks on 1023 21st Ave N and 451 Ponder pending. The #589 limit lines are unchanged | 34 |
+| UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row); do not reword the #589 multifamily limit lines | 34 |
 | Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger); non-ground materials free (Codex handoff), ground materials are the main Claude session's; rechecked 2026-12-12 at `193440cd`, no change | 34 |
 | PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 13 |
 | NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | **Done** LIVE-13 (#582); live `b2229d4` Review=Illustrated **"5 lots are empty…"** — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 26 |
@@ -2019,7 +2019,7 @@ When seen, change these ledger rows to Done.
 
 ### UI-4: Too many hedges on one screen; internal tags on show
 
-- **Priority and rank:** P2. UI rank 8. **Status:** In progress on `codex/ui4-plan-status`. All 247 targeted tests passed locally. The header menu fit six viewport sizes in offline Chromium. Type and lint gates passed. Review and live checks on 1023 21st Ave N and 451 Ponder pending. **Effort:** M.
+- **Priority and rank:** P2. UI rank 8. **Status:** No ledger row (not started). **Effort:** M.
 - **What is wrong:**
   - `mf.md` #20 and #25: "Buildings & Parking · stub" in the edit toolbar, a "dev only" census line, a "fin_v4" tag in the dock, and hedges on one screen ("Conditional pricing", "Known, modeled and needs verification", "context not verified", "Concept grade", "public tie-in not verified", "needs verification").
   - `live_th.md` section 5: "All tests pass", "Every required test passes", "Pedestrian grade & frontage unresolved", "Frontage gap remains" and "Conditional pricing" on one screen.
