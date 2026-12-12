@@ -34,6 +34,9 @@ export interface ParkingCounts {
   required: number | null;
   /** the code basis of the requirement, when the plan names it ("Urban Zoning Overlay: no minimum"): 0 is then a requirement */
   requiredBasis?: string | null;
+  /** where the code requires none, the market target the plan parks toward: a multifamily plan is parked (owner,
+   *  2026-12-11), so this is the parking the plan provides for, though never called required */
+  marketTarget?: number | null;
   /** stalls laid out on each garage level the app draws (api/parkingRecord) */
   garageLevels?: GarageLevelStalls[] | null;
   /** false when the requirement was not evaluated for this sketch */
@@ -68,6 +71,7 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     structured,
     required: requiredByCode(m),
     requiredBasis: requiredByCode(m) != null ? (m?.parkingRequiredBasis ?? null) : null,
+    ...(requiredByCode(m) === 0 && typeof m?.parkingMarketTarget === 'number' && m.parkingMarketTarget > 0 ? { marketTarget: Math.round(m.parkingMarketTarget) } : {}),
     garageLevels: m?.garageLevelStalls?.length ? m.garageLevelStalls : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
     modeled,
@@ -152,6 +156,19 @@ export function requiredText(c: Pick<ParkingCounts, 'required' | 'requiredBasis'
 /** The stalls the plan draws: surface bays plus garage levels (or the engine's summary when nothing is drawn). */
 export function parkingDrawnTotal(c: ParkingCounts): number | null {
   return (c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn) ?? (c.schematicClaim == null && c.modeled == null ? c.reported : null);
+}
+
+/**
+ * The plan's stalls against the market target it parks toward, where the code requires none: the KPI strip's Stalls
+ * tile and the header's limit line read this one figure (a multifamily plan is parked, owner 2026-12-11), with the
+ * homes the engine set the target for (its first layout, `units_est`), so a target set for fewer homes is said as such.
+ */
+export function stallsAgainstMarketTarget(m: SiteMetrics | null | undefined): { drawn: number | null; target: number | null; targetHomes: number | null } {
+  const c = parkingCounts(m);
+  const drawn = parkingDrawnTotal(c) ?? (typeof m?.stallsProvided === 'number' ? Math.round(m.stallsProvided) : null);
+  const target = c.required === 0 && c.marketTarget != null && c.marketTarget > 0 ? c.marketTarget : null;
+  const targetHomes = target != null && typeof m?.engineParking?.ratioHomes === 'number' && m.engineParking.ratioHomes > 0 ? Math.round(m.engineParking.ratioHomes) : null;
+  return { drawn, target, targetHomes };
 }
 
 /** Supply and requirement in one line. */

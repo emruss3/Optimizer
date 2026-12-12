@@ -118,61 +118,158 @@ export function noParkingRequiredBasis(l: MfCountLimits | null | undefined): str
   return `${p.codePlace ?? 'The zoning code'}: no minimum${section ? ` (Metro Code ${section})` : ''}`;
 }
 
-/** What binds, in words a reader knows: a market target is never called required parking. */
+/**
+ * What binds, in words a reader knows. Multifamily plans are parked (owner, 2026-12-11: "For multifamily, the reality
+ * is that you need parking"): where parking binds, it is parking at the market ratio, never called a preference, and
+ * only called required where the code requires it.
+ */
 function bindingWords(l: MfCountLimits): string {
   if (l.binding === 'legal unit cap') return 'the legal unit cap';
-  if (l.binding === 'parking') return l.parking?.codeRequiresParking === true ? 'required parking' : l.parking?.codeRequiresParking === false ? 'a market parking target' : 'parking';
+  if (l.binding === 'parking') return l.parking?.codeRequiresParking === true ? 'required parking' : l.parking?.codeRequiresParking === false ? 'parking at the market ratio' : 'parking';
   return l.binding;
 }
 
 /** The homes the binding limit costs, as a sentence. Null when building area binds (nothing is lost to a rule) or the engine gave no figure. */
-function bindingCost(l: MfCountLimits): string | null {
+function bindingCost(l: MfCountLimits, garageClause = true): string | null {
   const cost = l.bindingLimitCostsHomes;
   if (cost == null || cost <= 0) return null;
   if (l.binding === 'legal unit cap') return `The legal unit cap costs ${homesWord(cost)}.`;
   if (l.binding === 'parking') {
     if (l.parking?.codeRequiresParking === true) return `Required parking costs ${homesWord(cost)} (counted at the market ratio by home type).`;
-    if (l.parking?.codeRequiresParking === false) return `A market parking target costs ${homesWord(cost)}, where the code requires no parking.`;
+    if (l.parking?.codeRequiresParking === false) return `Parking every home at the market ratio costs ${homesWord(cost)}${garageClause ? '; a garage would allow more (see Compare options)' : ''}.`;
     return `Parking costs ${homesWord(cost)} (a market ratio by home type; no parking code entry for this parcel).`;
   }
   return `${l.binding[0]?.toUpperCase() ?? ''}${l.binding.slice(1)} costs ${homesWord(cost)}.`;
 }
 
-/** The sentences after the count: the binding limit's cost, and parking where the code requires none. */
-function limitSentences(l: MfCountLimits): string[] {
-  const parts: string[] = [];
+/** The plan's stalls against the market target it parks toward, as the KPI strip states them (SiteMetrics). */
+export interface StallsAgainstTarget {
+  drawn: number | null | undefined;
+  target: number | null | undefined;
+  /** the homes the target was set for, where the engine set it for its first layout (SiteMetrics engineParking.ratioHomes) */
+  targetHomes?: number | null | undefined;
+}
+
+/**
+ * Where the engine set parking aside in sizing the homes (`limits_homes` false: the code requires none) and parking
+ * every home at the market ratio would hold the plan to fewer: the homes that would hold and how many fewer. A
+ * multifamily plan is parked (owner, 2026-12-11: "For multifamily, the reality is that you need parking"), so this is
+ * said, never set aside. 1023 21st Ave N (553602): 310, 39 fewer than 349; 1011 21st Ave N (487850): 79, 48 fewer
+ * than 127. Null where the code requires parking (the engine's binding says it) or parking would hold every home.
+ */
+export function marketParkingShortfall(l: MfCountLimits | null | undefined): { homes: number; fewer: number } | null {
+  const p = l?.parking;
+  if (!l || !p || p.codeRequiresParking === true || p.limitsHomes !== false) return null;
+  const hp = p.homesIfParkingLimited;
+  if (hp == null || !(hp >= 0) || hp >= l.homes) return null;
+  return { homes: Math.round(hp), fewer: Math.round(l.homes - hp) };
+}
+
+/**
+ * The plan's parking said against its homes: the stalls short of the market target, and the homes parking every home
+ * at the market ratio would hold. Null where the plan meets the target and parking would hold every home.
+ * "The plan is short of parking for its 349 homes: it draws 353 stalls against a 389-stall market target (set for the
+ * 280 homes the engine first laid out), 36 short, and parking every home at the market ratio would hold it to 310
+ * homes, 39 fewer (the engine's count)."
+ */
+export function parkingShortSentence(l: MfCountLimits | null | undefined, homes: number, stalls?: StallsAgainstTarget | null): string | null {
+  const drawn = stalls?.drawn != null && stalls.drawn >= 0 ? Math.round(stalls.drawn) : null;
+  const target = stalls?.target != null && stalls.target > 0 ? Math.round(stalls.target) : null;
+  const targetHomes = stalls?.targetHomes != null && stalls.targetHomes > 0 && Math.round(stalls.targetHomes) !== Math.round(homes) ? Math.round(stalls.targetHomes) : null;
+  const stallPart = drawn != null && target != null && drawn < target
+    ? `it draws ${n0(drawn)} stalls against a ${n0(target)}-stall market target${targetHomes != null ? ` (set for the ${homesWord(targetHomes)} the engine first laid out)` : ''}, ${n0(target - drawn)} short`
+    : null;
+  const s = marketParkingShortfall(l);
+  const homesPart = s ? `parking every home at the market ratio would hold it to ${homesWord(s.homes)}, ${n0(s.fewer)} fewer (the engine's count)` : null;
+  if (!stallPart && !homesPart) return null;
+  return `The plan is short of parking for its ${homesWord(homes)}: ${[stallPart, homesPart].filter(Boolean).join(', and ')}.`;
+}
+
+/**
+ * The sentences after the count: the binding limit's cost, and where the engine set parking aside in sizing the unit
+ * program (`limits_homes` false, where the code requires none), the homes parking every home at the market ratio would
+ * hold: a multifamily plan is parked (owner, 2026-12-11), so the code's zero frees no homes. Where the surface lot holds
+ * the plan's building area the page says so in its own line (surfaceParkingLimitLine).
+ */
+function limitSentences(l: MfCountLimits, stalls?: StallsAgainstTarget | null): string[] {
   const cost = bindingCost(l);
-  if (cost) parts.push(cost);
-  const p = l.parking;
-  if (p && p.limitsHomes === false) {
-    parts.push(`Parking does not limit homes here: the code requires none${p.codePlace ? ` (${p.codePlace})` : ''}.`);
-    if (p.homesKeptByNotLimiting != null && p.homesKeptByNotLimiting > 0) parts.push(`${n0(p.homesKeptByNotLimiting)} more ${Math.round(p.homesKeptByNotLimiting) === 1 ? 'home' : 'homes'} than a market parking target would allow.`);
-  }
-  return parts;
+  const parking = parkingShortSentence(l, l.homes, stalls);
+  return [cost, parking].filter((x): x is string => !!x);
 }
 
 /**
  * One line beside the home count: what limits it and what that costs.
- * "349 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning
- * Overlay). 39 more homes than a market parking target would allow."
+ * "349 homes, limited by building area. The plan is short of parking for its 349 homes: …"; "310 homes, limited by
+ * required parking. Required parking costs 39 homes…"
  * `shownHomes` is the count the page shows; when it differs from the engine's, the line says whose count it words.
  * `afterBinding` follows the first sentence: where building area binds below the code's floor area, what that costs.
+ * `stalls`: the plan's stalls against its market target, as the KPI strip states them.
  */
-export function mfCountLimitLine(l: MfCountLimits, shownHomes?: number | null, afterBinding?: string | null): string {
+export function mfCountLimitLine(l: MfCountLimits, shownHomes?: number | null, afterBinding?: string | null, stalls?: StallsAgainstTarget | null): string {
   const differs = shownHomes != null && Math.round(shownHomes) !== Math.round(l.homes);
   // `afterBinding`: what the binding limit is, when it is not a code limit (overviewLimits floorAreaShortfall)
-  return [`${differs ? 'The engine counts ' : ''}${homesWord(l.homes)}, limited by ${bindingWords(l)}.`, ...(afterBinding ? [afterBinding] : []), ...limitSentences(l)].join(' ');
+  return [`${differs ? 'The engine counts ' : ''}${homesWord(l.homes)}, limited by ${bindingWords(l)}.`, ...(afterBinding ? [afterBinding] : []), ...limitSentences(l, stalls)].join(' ');
 }
 
-/** The same without the count, for a sentence that has just given it: "Limited by building area. Parking does not limit homes here…". */
+/** The same without the count, for a sentence that has just given it: "Limited by building area. The plan is short of parking…". */
 export function mfCountLimitNote(l: MfCountLimits): string {
   return [`Limited by ${bindingWords(l)}.`, ...limitSentences(l)].join(' ');
 }
 
-/** The binding limit and its cost as a clause: "the legal unit cap, which costs 49 homes". */
+/** The binding limit and its cost as a clause: "the legal unit cap, which costs 49 homes"; "building area (parking every home at the market ratio would hold it to 310 homes)". */
 export function mfBindingClause(l: MfCountLimits): string {
   const cost = l.bindingLimitCostsHomes;
-  return `${bindingWords(l)}${cost != null && cost > 0 && l.binding !== 'building area' ? `, which costs ${homesWord(cost)}` : ''}`;
+  const s = marketParkingShortfall(l);
+  return `${bindingWords(l)}${cost != null && cost > 0 && l.binding !== 'building area' ? `, which costs ${homesWord(cost)}` : ''}`
+    + (s ? ` (parking every home at the market ratio would hold it to ${homesWord(s.homes)})` : '');
+}
+
+export interface SurfaceParkingLimitInput {
+  homes: number;
+  /** the homes maximum the header states, with parking in a garage, and the floor area it stands on */
+  garageHomes: number;
+  garageGsf: number;
+  /** the code's floor-area ratio, where it sets the ceiling */
+  far?: number | null;
+  /** the stalls the plan draws, and the market target it parks toward (SiteMetrics.parkingMarketTarget) */
+  stallsDrawn?: number | null;
+  marketTarget?: number | null;
+  /** the homes the market target was set for (SiteMetrics engineParking.ratioHomes) */
+  targetHomes?: number | null;
+  /** the engine's limits on the plan: its own parking cost and the homes parking at the market ratio would hold */
+  limits?: MfCountLimits | null;
+}
+
+/**
+ * The limit line of a multifamily plan held below the code's floor area by its own surface lot (owner, 2026-12-11:
+ * "For multifamily, the reality is that you need parking"). The plan is parked; the lot takes the land a larger
+ * building would need, so the surface lot is the limit, and a garage is what would allow the code's maximum. Where the
+ * lot is also short of parking for the homes drawn, that is said with the engine's count, so the line never claims the
+ * lot parks more homes than it does. 1011 21st Ave N (fid 487850, MUG): "127 homes, limited by surface parking: the
+ * plan parks its homes on a surface lot, and the lot takes the land a larger building would need. That costs 147 homes
+ * against the 274 max. The plan is short of parking for its 127 homes: it draws 95 stalls against a 108-stall market
+ * target (set for the 72 homes the engine first laid out), 13 short, and parking every home at the market ratio would
+ * hold it to 79 homes, 48 fewer (the engine's count). A garage would allow up to 274 homes (240,240 GSF, FAR 3); see
+ * Compare options." The lot is never called a preference, and the code's zero is not said to free the homes.
+ */
+export function surfaceParkingLimitLine(i: SurfaceParkingLimitInput): string {
+  const drawn = i.stallsDrawn != null && i.stallsDrawn > 0 ? Math.round(i.stallsDrawn) : null;
+  const target = i.marketTarget != null && i.marketTarget > 0 ? Math.round(i.marketTarget) : null;
+  const how = drawn != null && target != null && drawn >= target
+    ? `parks every home at the market ratio (${n0(drawn)} stalls drawn, ${n0(target)} the market target)`
+    : 'parks its homes on a surface lot';
+  const cost = Math.round(i.garageHomes - i.homes);
+  const far = i.far != null && i.far > 0 ? `, FAR ${Number(i.far.toFixed(2))}` : '';
+  // the engine's own parking cost, where its parking binds (said without a second garage clause: the line ends on one)
+  const engineCost = i.limits && i.limits.binding === 'parking' ? bindingCost(i.limits, false) : null;
+  const short = parkingShortSentence(i.limits, i.homes, { drawn, target, targetHomes: i.targetHomes });
+  return [
+    `${homesWord(i.homes)}, limited by surface parking: the plan ${how}, and the lot takes the land a larger building would need.`,
+    ...(cost > 0 ? [`That costs ${homesWord(cost)} against the ${n0(i.garageHomes)} max.`] : []),
+    ...(engineCost ? [engineCost] : []),
+    ...(short ? [short] : []),
+    `A garage would allow up to ${homesWord(i.garageHomes)} (${n0(i.garageGsf)} GSF${far}); see Compare options.`,
+  ].join(' ');
 }
 
 /* ── lots: land held out ───────────────────────────────────────────────── */

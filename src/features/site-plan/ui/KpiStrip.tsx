@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import type { SiteMetrics } from '../../../engine/types';
 import type { InvestmentAnalysis } from '../../../types/parcel';
 import type { MfMoney } from '../api/generateMfPlan';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingDrawnTotal, parkingSupplyParts } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingDrawnTotal, parkingSupplyParts, requiredText, stallsAgainstMarketTarget } from './parkingCounts';
 import { checkLine, checksCount, type PlanChecks } from '../api/planChecks';
 
 /** Financial UI parked by directive — computation dormant, not deleted. */
@@ -76,7 +76,27 @@ export function stallsStat(metrics: SiteMetrics) {
           : (parkingSupplyParts(counts).length > 0
               ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
               : `— / ${stallsRequired}`);
-  return { counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated, value, title };
+  // A multifamily plan is parked (owner, 2026-12-11: "For multifamily, the reality is that you need parking"): where the
+  // code requires none, the market target is the parking the plan provides for, so the figure is drawn against it as
+  // well as against the code's 0, and its tone is whether the drawn stalls meet the target, not 95 against 0 (1011
+  // 21st Ave N: "95 drawn · 0 req." in red over a header that said parking did not limit the homes).
+  // the one reading the header's limit line also states (ui/parkingCounts stallsAgainstMarketTarget)
+  const { drawn: drawnTotal, target, targetHomes } = stallsAgainstMarketTarget(metrics);
+  if (target != null && drawnTotal != null) {
+    const short = target - drawnTotal;
+    // a target the engine set for its first layout's homes is said as such: it is not the parking this plan's homes need
+    // at the market ratio (1011 21st Ave N: 108 stalls for the 72 homes first laid out, where the plan has 127)
+    const forHomes = targetHomes != null && metrics.totalUnits != null && targetHomes !== Math.round(metrics.totalUnits)
+      ? ` (set for the ${targetHomes.toLocaleString()} homes the engine first laid out; this plan has ${Math.round(metrics.totalUnits).toLocaleString()})` : '';
+    const targetLine = `${drawnTotal.toLocaleString()} stalls drawn against a ${target.toLocaleString()}-stall market target${forHomes}, ${short > 0 ? `${short.toLocaleString()} short of it` : 'which they meet'}; ${requiredText(counts)}.`;
+    return {
+      counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated,
+      value: `${drawnTotal.toLocaleString()} drawn · ${target.toLocaleString()} market target · 0 required by code`,
+      title: parkingUnverified ? `${targetLine} ${title}` : `${targetLine}${title ? ` ${title}` : ''}`,
+      marketTarget: target, alert: short > 0,
+    };
+  }
+  return { counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated, value, title, marketTarget: null, alert: parkingShort || parkingUnverified };
 }
 
 /**
@@ -250,7 +270,7 @@ const KpiStrip: React.FC<{
     );
   }
 
-  const { counts, stallsProvided, stallsRequired, parkingShort, parkingUnverified, parkingNotEvaluated, value: stallsValue, title: stallsTitle } = stallsStat(metrics);
+  const { counts, stallsProvided, stallsRequired, parkingShort, parkingUnverified, parkingNotEvaluated, value: stallsValue, title: stallsTitle, alert: stallsAlert } = stallsStat(metrics);
   // Metrics arrive from more than one engine (client solver, server
   // generator) — tolerate missing fields instead of crashing the planner.
   const violations = metrics.violations ?? [];
@@ -296,7 +316,7 @@ const KpiStrip: React.FC<{
         <Stat
           label="Stalls"
           value={stallsValue}
-          alert={parkingShort || parkingUnverified}
+          alert={stallsAlert}
         />
       </span>
       {adequacy && (

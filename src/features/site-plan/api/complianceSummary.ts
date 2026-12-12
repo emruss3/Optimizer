@@ -90,7 +90,12 @@ export function complianceFindings(input: {
     const supply = surface !== undefined ? surface : (p?.reachable ?? p?.fitted ?? null);
     // drawn: surface bays and garage levels together (NUM-9)
     const counted = p ? ((p.structured != null ? p.structured + (p.drawn ?? 0) : p.drawn) ?? p.reported ?? null) : null;
-    const required = p && p.required != null ? `${p.required.toLocaleString()} required${p.requiredBasis ? ` by code (${p.requiredBasis})` : ''}` : null;
+    // where the code requires none, the market target the plan parks toward is stated beside the code's 0: a multifamily
+    // plan is parked (owner, 2026-12-11), so the target is the parking the plan provides for
+    const target = p?.marketTarget != null && p.required === 0 ? p.marketTarget : null;
+    const targetWords = target != null && counted != null
+      ? `; ${target.toLocaleString()}-stall market target, ${counted >= target ? 'met' : `${(target - counted).toLocaleString()} short`}` : '';
+    const required = p && p.required != null ? `${p.required.toLocaleString()} required${p.requiredBasis ? ` by code (${p.requiredBasis})` : ''}${targetWords}` : null;
     const untraced = input.openItems.some(s => /routes to the .* stalls not checked/.test(s));
     out.push({
       key: 'parking',
@@ -116,7 +121,9 @@ export function complianceFindings(input: {
         : surface === null ? 'not-verified'
         : untraced && surface === undefined ? 'review'
         // a drawn stall that does not pass is not a shortfall against the code, but the drawing needs review
-        : p.required != null && supply != null ? (supply < p.required ? 'unresolved' : surface != null && counted != null && surface < counted ? 'review' : 'met')
+        : p.required != null && supply != null ? (supply < p.required ? 'unresolved' : surface != null && counted != null && surface < counted ? 'review'
+          // short of the market target the plan parks toward: not a code failure, but not met either
+          : target != null && counted != null && counted < target ? 'review' : 'met')
         : 'review',
     });
     const w = input.pedestrian;

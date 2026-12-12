@@ -14,6 +14,9 @@ import { requiredByCode } from '../api/parkingRequired';
 import { garagePricing } from '../api/parkingRecord';
 import { rentalCostLedger } from '../finance/costLedger';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
+import limits553602 from '../api/fixtures/mf-limits-553602.json';
+import { mfBindingClause, mfCountLimitLine, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
+import { stallsAgainstMarketTarget } from '../ui/parkingCounts';
 
 const UTILITIES = [
   ['water main, ft', 'waterMainLf', 'water_main_lf'], ['water services, ft', 'waterServiceLf', 'water_service_lf'], ['hydrants', 'hydrants', 'hydrants'],
@@ -114,7 +117,7 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
   tie('parking required by code', () => ({
     'plan summary': requiredByCode(plan.metrics),
     'parking record': plan.parking.required,
-    'KPI strip': afterSlash(plan.parkingViews.kpi.value),
+    'KPI strip': firstNumber(/([\d,]+) required by code/.exec(plan.parkingViews.kpi.value)?.[1]),
     'Results tab (Stalls)': afterSlash(plan.parkingViews.results.stalls),
     'Schedule (Pkg req total)': plan.parkingViews.schedule.pkgReqTotal,
     'Schedule (Stalls line)': afterSlash(plan.parkingViews.schedule.stalls),
@@ -133,10 +136,18 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     expect(v.exhibit?.value).toContain(`0 required by code (${basis})`);
     expect(v.fact?.detail).toContain(`none required: ${basis}`);
     expect(v.schedule.receipt).toBe(`Parking 0 required by code (${basis}) · market target 389, not required`);
-    const said = [v.kpi.value, v.kpi.title, v.checks?.finding, v.header?.headline, v.schedule.stalls, v.results.stalls, v.fact?.value, v.fact?.detail,
+    // a multifamily plan is parked (owner, 2026-12-11): the KPI strip and the checks state the 389 as the market target the
+    // plan parks toward, beside the code's 0, never as required; no other view states it
+    expect(v.kpi.value).toBe('353 drawn · 389 market target · 0 required by code');
+    expect(v.kpi.title).toMatch(/^353 stalls drawn against a 389-stall market target, 36 short of it; 0 required by code/);
+    expect(v.kpi.alert).toBe(true);
+    expect(v.checks?.finding).toContain(`0 required by code (${basis}); 389-stall market target, 36 short`);
+    expect(`${v.kpi.value} | ${v.kpi.title} | ${v.checks?.finding}`).not.toMatch(/389 required|389 req\./);
+    const said = [v.header?.headline, v.schedule.stalls, v.results.stalls, v.fact?.value, v.fact?.detail,
       v.exhibit?.value, plan.metrics.parkingStatusReason ?? ''].join(' | ');
     expect(said).not.toMatch(/not evaluated/i);
-    // 389 is the market target, said once and named as not required
+    expect(`${v.kpi.value} | ${v.kpi.title} | ${v.checks?.finding}`).not.toMatch(/not evaluated/i);
+    // 389 is the market target, said in the receipt and named as not required
     expect(said).not.toMatch(/389/);
     expect(plan.metrics.parkingMarketTarget).toBe(389);
     expect(v.kpi.parkingShort).toBe(false);
@@ -153,6 +164,30 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     expect(v.adequacy).toBeNull();
     // one facility record on the garage element
     expect(v.facilityRecord).toHaveLength(1);
+  });
+
+  // the owner's parking ruling (2026-12-11, "For multifamily, the reality is that you need parking"): the engine's limit
+  // line on this parcel since MAX-2 (349 homes, building area; the engine set parking aside in sizing them) and every
+  // parking view say nothing frees homes from parking: no "parking does not limit", no homes kept by the code's zero
+  it('MAX-7: no view says parking does not limit the homes, or that the code\'s zero keeps homes', () => {
+    const l = parseMfCountLimits(limits553602.limits)!;
+    // the header's line, with the plan's stalls against the market target as the KPI strip reads them (SiteWorkspace)
+    const stalls = stallsAgainstMarketTarget(plan.metrics);
+    const line = mfCountLimitLine(l, 349, null, stalls);
+    // round 2: the plan is short of the parking it provides for, and the line says so beside the KPI strip's red tile:
+    // 36 stalls short of the 389-stall target, and the 310 homes parking every home at the market ratio would hold
+    expect(stalls.drawn).toBe(353);
+    expect(stalls.target).toBe(389);
+    expect(line).toMatch(/^349 homes, limited by building area\. The plan is short of parking for its 349 homes: it draws 353 stalls against a 389-stall market target(?: \(set for the \d+ homes the engine first laid out\))?, 36 short, and parking every home at the market ratio would hold it to 310 homes, 39 fewer \(the engine's count\)\.$/);
+    expect(plan.parkingViews.kpi.alert).toBe(true);
+    // the engine's own note and the Financials clause say the 310 too, where no stall figures reach them
+    expect(mfCountLimitNote(l)).toBe('Limited by building area. The plan is short of parking for its 349 homes: parking every home at the market ratio '
+      + 'would hold it to 310 homes, 39 fewer (the engine\'s count).');
+    expect(mfBindingClause(l)).toBe('building area (parking every home at the market ratio would hold it to 310 homes)');
+    const v = plan.parkingViews;
+    for (const t of [line, mfCountLimitNote(l), mfBindingClause(l), v.kpi.value, v.kpi.title, v.checks?.finding, v.header?.headline, v.exhibit?.value, v.fact?.detail]) {
+      expect(t ?? '').not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow|stalls do not limit|requires no parking|requires none|preference|frees? (?:the )?homes|homes? (?:are |is )?free/i);
+    }
   });
 
   it('NUM-9: the parking record has one status: the plate is drawn supply, every stall reached, nothing left open', () => {

@@ -44,7 +44,10 @@ export const FinancialsPanel: React.FC<{
   drawnMixGap?: string | null;
   /** what the floor plates draw, by unit type (the floor schedule the home-count sentence reads) */
   platesMix?: Record<string, number> | null;
-}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun, plateNote = null, drawnMixGap = null, platesMix = null }) => {
+  /** the page's own line on what limits the homes (overviewLimits apartmentMaxima): where the plan's surface lot holds
+   *  it below the code's maximum, the Financials say what the header says, not the unit program's narrower reading */
+  limitLine?: string | null;
+}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun, plateNote = null, drawnMixGap = null, platesMix = null, limitLine = null }) => {
   const controls = (
     <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-700" data-testid="financials-options">
       <label className="flex items-center gap-1">Hold
@@ -118,8 +121,9 @@ export const FinancialsPanel: React.FC<{
       </div>
       {financed != null && (
         <div className="text-[11px] text-gray-700" data-testid="financials-units" data-differ={unitsDiffer ? 'true' : 'false'}>
-          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : mixDiffer ? ' (the same count as the plan)' : ' (the same as the plan)'}
-          {limits && <span data-testid="financials-count-limit" data-binding={limits.binding}> · {mfCountLimitNote(limits)}</span>}
+          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limitLine ? '' : limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : mixDiffer ? ' (the same count as the plan)' : ' (the same as the plan)'}
+          {limitLine ? <span data-testid="financials-count-limit" data-binding="page"> · {limitLine}</span>
+            : limits && <span data-testid="financials-count-limit" data-binding={limits.binding}> · {mfCountLimitNote(limits)}</span>}
           {mixDiffer && drawnMix && financedMix && <span data-testid="financials-mix-differ"> · the mix differs: in the plan {mixWords(drawnMix)}; financed {mixWords(financedMix)}, sized to the market's rents and shares.</span>}
         </div>
       )}

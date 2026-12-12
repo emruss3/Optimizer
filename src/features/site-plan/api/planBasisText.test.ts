@@ -25,9 +25,13 @@ describe('readablePlanBasis: the engine plan basis as a person reads it', () => 
 
 describe('planBasisForParking: where the code requires no parking (1011 21st Ave N, 12-11, round 3)', () => {
   const text = 'Achieved 111,127 GSF with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.';
-  it('drops the engine\'s stall figures and parking-land clamp', () => {
-    expect(planBasisForParking(text, true)).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories; access connected.');
-    expect(planBasisForParking('Achieved 9,000 GSF with 1 building(s), 3 stories, 12/10 stalls; clamp parking_land.', true)).toBe('Achieved 9,000 GSF with 1 building(s), 3 stories.');
+  // the stall figures go (NUM-9: one parking record); the parking-land clamp is said in words as the limit it is: a
+  // multifamily plan is parked (owner, 2026-12-11), so its surface lot's land limits the homes
+  it('drops the engine\'s stall figures and says its parking-land clamp limits the homes', () => {
+    expect(planBasisForParking(text, true)).toBe('Achieved 111,127 GSF with 2 building(s), 6 stories; the engine trimmed the building area to leave land for its '
+      + 'surface lot, which limits the homes here; access connected.');
+    expect(planBasisForParking('Achieved 9,000 GSF with 1 building(s), 3 stories, 12/10 stalls; clamp parking_land.', true)).toBe('Achieved 9,000 GSF with 1 '
+      + 'building(s), 3 stories; the engine trimmed the building area to leave land for its surface lot, which limits the homes here.');
   });
   it('leaves the text as it is where the code requires parking', () => {
     expect(planBasisForParking(text, false)).toBe(text);
@@ -36,11 +40,12 @@ describe('planBasisForParking: where the code requires no parking (1011 21st Ave
   it('states one capture in the summary: the plan against its one maximum', () => {
     const parts = planBasisSummaryParts({
       basis: text + ' · score 0.708', contextLabel: 'context applied', noParkingRequired: true,
-      capture: { denominatorGsf: 240240, label: 'floor-area ceiling', pct: 46.26, comparison: { gsf: 113150, label: 'surface-parking bound', pct: 98.2, why: 'the code requires no parking here' } },
+      capture: { denominatorGsf: 240240, label: 'floor-area ceiling', pct: 46.26, comparison: { gsf: 113150, label: 'surface-parking bound', pct: 98.2, why: 'this plan parks on a surface lot', limits: true } },
     });
     expect(parts).toEqual([
-      'Achieved 111,127 GSF with 2 building(s), 6 stories; access connected. · score 0.708', 'context applied',
-      '240,240 GSF floor-area ceiling', '46% capture', 'surface-parking bound 113,150 GSF, not a limit here: the code requires no parking here',
+      'Achieved 111,127 GSF with 2 building(s), 6 stories; the engine trimmed the building area to leave land for its surface lot, which limits the homes '
+        + 'here; access connected. · score 0.708', 'context applied',
+      '240,240 GSF floor-area ceiling with parking in a garage', '46% capture', 'surface-parking bound 113,150 GSF, this plan\'s limit: this plan parks on a surface lot',
     ]);
     expect(parts.join(' · ').match(/\d+(?:\.\d+)?%/g)).toEqual(['46%']);
   });

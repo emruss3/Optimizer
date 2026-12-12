@@ -70,7 +70,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced, stallsAgainstMarketTarget } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -5201,7 +5201,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   });
   // where the code requires no parking (the Urban Zoning Overlay), the surface lot's land limits nothing: the plan is
   // measured against the ceiling with no parking land, for floor area and homes alike (1011 21st Ave N, 12-11)
-  const { noParkingRequired: noParkingByCode, codePlace: noParkingPlace } = parkingByCode(planLineage?.countLimits);
+  const { noParkingRequired: noParkingByCode } = parkingByCode(planLineage?.countLimits);
   // the plan on the sheet beside the precedent figures in the context panel (1011 21st Ave N, 12-11)
   const precedentPlanFacts = useMemo(() => {
     const homes = (scene?.buildings ?? []).filter(b => b.use === 'apartments' || b.use === 'townhome' || b.use === 'house');
@@ -5210,12 +5210,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return { stories: floors.length ? Math.max(...floors) : null, coveragePct: metrics?.siteCoveragePct ?? null, buildings: homes.length };
   }, [scene, metrics?.siteCoveragePct]);
   // the plan's floor area over the ceiling that applies to how it parks (535 Main St)
-  const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode)?.pct ?? null;
+  const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy)?.pct ?? null;
   const basisSummary = useMemo(() => planBasisSummaryParts({
     basis: displayBasis,
     conditional: metrics?.conditional && !seedViewOn ? metrics.conditional : null,
     contextLabel: contextStateLabel(contextState),
-    capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode) : null,
+    capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy) : null,
     surfaceMaxGsf: maxBuildout && !draftMode ? maxBuildout.max_gsf : null,
     noParkingRequired: noParkingByCode,
   }), [displayBasis, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
@@ -5445,7 +5445,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       stallsEligible: usableSurface,
       feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
       builtGsf: metrics?.totalBuiltSF ?? null,
-      capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode),
+      capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy),
       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
       garageLevelsBelow: garage ? garageLevelCounts(garage.properties).belowGrade : null,
       residentialLevels: over ? Number(over.properties?.residentialLevels) || null : null,
@@ -6148,12 +6148,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const rz = rezoneDrawDistrict && plannerCtx?.rezone?.district === rezoneDrawDistrict ? rezoneChosen : null;
     if (rz || (thV3OnSheet && thV3Summary) || (sfV1OnSheet && sfV1Summary) || units == null || !(units > 0)) return null;
     const ent = maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null } | undefined) ?? null;
+    // the stalls drawn against the market target the plan parks toward, as the KPI strip states them (a multifamily plan is parked)
+    const stalls = stallsAgainstMarketTarget(metrics);
     return apartmentMaxima({
       units, planGsf: metrics?.totalBuiltSF, parkingStrategy: metrics?.parkingStrategy, maxBuildout, countLimits: planLineage?.countLimits,
       caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null, entitlementMaxUnits: ent?.max_units,
       densityDuAc: plannerCtx?.solver_brief.hard_constraints?.max_density_du_acre, acres: mappedAcres ?? parcel.deeded_acres ?? null,
       zoning: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district',
       targetMaxGsf: metrics?.targetMaxGsf, sizedBy: metrics?.sizedBy,
+      // the stalls drawn and the market target the plan parks toward, as the KPI strip states them (a multifamily plan is parked)
+      stallsDrawn: stalls.drawn, marketTarget: stalls.target, targetHomes: stalls.targetHomes,
     });
   }, [metrics, rezoneDrawDistrict, rezoneChosen, plannerCtx, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, maxBuildout, planLineage?.countLimits,
     zoningCaps, contextOgcFid, mappedAcres, parcel.deeded_acres, parcel.zoning, layoutZoningBase]);
@@ -6206,7 +6210,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     if (apartmentMax?.facts.floorArea) out.push(apartmentMax.facts.floorArea);
     else if (metrics?.totalBuiltSF) {
-      const cap = rz ? null : captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingByCode);
+      const cap = rz ? null : captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingByCode, metrics.sizedBy);
       // no buildout ceiling (lot subdivisions, townhomes): the district's FAR over the land it applies to (17.12.020)
       const caps = zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null;
       const lotArea = sfV1OnSheet && sfV1Summary?.siteAcres && sfV1Summary.lotPct ? sfV1Summary.siteAcres * 43560 * sfV1Summary.lotPct / 100 : null;
@@ -6220,7 +6224,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         label: 'Building SF', value: n(metrics.totalBuiltSF),
         max: cap ? n(cap.denominatorGsf) : farCap ? n(farCap.max) : null,
         pct: cap?.pct ?? (farCap ? (metrics.totalBuiltSF / farCap.max) * 100 : null),
-        detail: cap ? floorAreaCapDetail(cap, noParkingPlace) : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
+        detail: cap ? floorAreaCapDetail(cap) : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
       });
     }
     // drawn against required by code, from the plan's one parking record (NUM-9)
@@ -6228,7 +6232,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (parking) out.push(parking);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, noParkingPlace, apartmentMax]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, apartmentMax]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -7627,7 +7631,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7732,6 +7736,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               stalls={financialsSheet.stalls ?? null}
               garageLevels={'garageLevels' in financialsSheet ? financialsSheet.garageLevels ?? null : null}
               plateNote={financeNote}
+              limitLine={apartmentMax?.facts.units.limit?.text ?? null}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
@@ -7772,7 +7777,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}

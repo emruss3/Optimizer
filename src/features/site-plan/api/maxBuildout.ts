@@ -399,8 +399,13 @@ export interface CaptureBasis {
   /** plan floor area over the denominator, in percent */
   pct: number;
   /** the other ceiling, named, when the plan is not bound by it, and why it is not */
-  comparison: { gsf: number; label: 'surface-parking bound'; pct: number; why?: string } | null;
+  /** `limits`: the plan parks on a surface lot and the lot holds it (its land clamped the generator's target, or the
+   *  plan stands at 90% of the bound or more); `surface`: the plan parks on a surface lot, whether or not the lot holds it */
+  comparison: { gsf: number; label: 'surface-parking bound'; pct: number; why?: string; limits?: boolean; surface?: boolean } | null;
 }
+
+/** A plan on a surface lot at this share of the surface-parking bound or more is held there by the lot. */
+export const SURFACE_LOT_HOLDS_PCT = 90;
 
 /** A plan parks in a structure when its strategy says so. */
 export const parksInStructure = (strategy: string | null | undefined): boolean =>
@@ -408,25 +413,33 @@ export const parksInStructure = (strategy: string | null | undefined): boolean =
 
 /**
  * `noParkingRequired`: the code requires no parking on this parcel (Nashville's Urban Zoning Overlay, 17.20.040.G),
- * so the land a surface lot would take is not a limit on floor area (owner, 12-10: "A preference never caps homes").
- * The plan is then measured against the ceiling with no parking land (height, FAR, density and coverage only), with
- * the surface-parking bound named as a comparison, as for a plan that parks in a structure (1011 21st Ave N, MUG,
- * 2026-12-11: "SF 111,127 / 113,150 max" against FAR 3 × 80,080 sf).
+ * so the code's own maximum is the ceiling with parking in a garage (height, FAR, density and coverage only): the
+ * plan is measured against it (1011 21st Ave N, MUG, 2026-12-11: "SF 111,127 / 113,150 max" against FAR 3 × 80,080
+ * sf). A multifamily plan is parked (owner, 2026-12-11: "For multifamily, the reality is that you need parking"), so
+ * the surface-parking bound is named as the limit of a plan that parks on a surface lot, not as a comparison, where the
+ * lot holds the plan: the generator's target was clamped by parking land (`sizedBy`, the engine's yield_clamp_reason),
+ * or the plan stands at 90% of the bound or more. Below that, with no clamp, the plan stops where its layout stops,
+ * and every view says that same thing (the header's limit line reads the same capture).
  */
 export function captureBasis(
   builtGsf: number | null | undefined,
   buildout: Pick<MaxBuildout, 'max_gsf' | 'structured_parking_ceiling'> | null | undefined,
   parkingStrategy: string | null | undefined,
   noParkingRequired = false,
+  sizedBy?: string | null,
 ): CaptureBasis | null {
   if (!buildout || !(buildout.max_gsf > 0) || builtGsf == null || !(builtGsf > 0)) return null;
   const ceiling = buildout.structured_parking_ceiling?.gsf;
   if (noParkingRequired && !parksInStructure(parkingStrategy) && typeof ceiling === 'number' && ceiling > buildout.max_gsf) {
+    const pctBound = (builtGsf / buildout.max_gsf) * 100;
+    // a multifamily plan is parked (owner, 2026-12-11): the surface lot that holds it is its limit, not a preference
+    const limits = /parking/i.test(sizedBy ?? '') || pctBound >= SURFACE_LOT_HOLDS_PCT;
     return {
       denominatorGsf: ceiling,
       label: 'floor-area ceiling',
       pct: (builtGsf / ceiling) * 100,
-      comparison: { gsf: buildout.max_gsf, label: 'surface-parking bound', pct: (builtGsf / buildout.max_gsf) * 100, why: 'the code requires no parking here' },
+      comparison: { gsf: buildout.max_gsf, label: 'surface-parking bound', pct: pctBound, surface: true, limits,
+        why: limits ? 'this plan parks on a surface lot' : 'the plan stops below it, where its layout stops' },
     };
   }
   if (parksInStructure(parkingStrategy) && typeof ceiling === 'number' && ceiling > 0) {
@@ -443,10 +456,12 @@ export function captureBasis(
 /** The basis strip's words for it. */
 export function captureBasisParts(c: CaptureBasis): string[] {
   const n = (v: number) => Math.round(v).toLocaleString();
-  const parts = [`${n(c.denominatorGsf)} GSF ${c.label}`, `${Math.round(c.pct)}% capture`];
+  const parts = [`${n(c.denominatorGsf)} GSF ${c.label}${c.comparison?.surface || c.comparison?.limits ? ' with parking in a garage' : ''}`, `${Math.round(c.pct)}% capture`];
   // the bound the plan is not measured against is named without a percentage: a second capture on the same line read as
   // a second maximum (1011 21st Ave N, 12-11: "46% capture" beside "surface-parking bound 113,150 GSF (98% …)")
-  if (c.comparison) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF, not a limit here: ${c.comparison.why ?? 'this plan parks in a structure'}`);
+  if (c.comparison?.limits) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF, this plan's limit: ${c.comparison.why ?? 'this plan parks on a surface lot'}`);
+  else if (c.comparison?.surface) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF: ${c.comparison.why ?? 'the plan stops below it, where its layout stops'}`);
+  else if (c.comparison) parts.push(`${c.comparison.label} ${n(c.comparison.gsf)} GSF, not a limit here: ${c.comparison.why ?? 'this plan parks in a structure'}`);
   return parts;
 }
 
@@ -467,7 +482,7 @@ export function upperBoundFinding(gsf: number, mb: Pick<MaxBuildout, 'max_gsf' |
   if (!(cap > 0) || gsf <= cap + 0.5) return null;
   const over = `${Math.round(gsf - cap).toLocaleString()} GSF over`;
   const named = binding ? ` (binding: ${binding.replace(/_/g, ' ')})` : '';
-  if (ceiling) return `${over} the ${Math.round(cap).toLocaleString()} GSF ceiling ${structuredParking ? 'with structured parking' : 'with no parking land (the code requires no parking here)'}${named}`;
+  if (ceiling) return `${over} the ${Math.round(cap).toLocaleString()} GSF ceiling ${structuredParking ? 'with structured parking' : 'with parking in a garage'}${named}`;
   return ORDINANCE_BINDINGS.test(binding)
     ? `${over} the ${Math.round(cap).toLocaleString()} GSF ordinance cap${named}`
     : `${over} the ${Math.round(cap).toLocaleString()} GSF surface-parking estimate${named}, an estimate rather than an ordinance cap`;
