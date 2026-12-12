@@ -5042,7 +5042,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ]);
         if (!grade || !data.terrain) { if (live) setGradingState({ status: 'error', reason: 'the plan has no graded surface' }); return; }
         const report = gradingReport({
-          existing: data.terrain, grade, polygons: data.polygons, walks: data.walks,
+          existing: data.terrain, grade, polygons: data.polygons, walks: data.walks, lotCount: data.lots.length,
           ...(data.parcelRing ? { site: data.parcelRing } : {}),
           ...(data.padElevationFt ? { enginePadFt: data.padElevationFt } : {}),
           engine: sfV1OnSheet ? sfV1Summary?.engineGrading ?? null : null,

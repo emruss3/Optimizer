@@ -129,7 +129,7 @@ function measureSite({ parcelId, elements, parcelGeometry, topo, frontage, roads
     /** the workspace's takeoff for pricing */
     takeoff: planTakeoff(data, grade, scene.buildings, frontageLocal),
     /** the Grading tab */
-    grading: gradingReport({ existing: data.terrain, grade, polygons: data.polygons, walks: data.walks, ...(data.parcelRing ? { site: data.parcelRing } : {}) }),
+    grading: gradingReport({ existing: data.terrain, grade, polygons: data.polygons, walks: data.walks, lotCount: data.lots.length, ...(data.parcelRing ? { site: data.parcelRing } : {}) }),
   };
 }
 
