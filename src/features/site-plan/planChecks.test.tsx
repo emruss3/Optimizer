@@ -100,6 +100,10 @@ describe('the plan\'s one list of checks', () => {
     const none = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 900, fillCy: 400, served: 0, buildings: 32 } } });
     expect(none.failed.map(checkLine)).toEqual(['Utilities reach the buildings: 0 of 32 buildings served (a water and sewer service to each building)']);
     expect(sectionVerdict(utilitiesPlan.checks, 'utilities', none).text).toBe('0 of 32 buildings served');
+    const partial = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 90, fillCy: 40, served: 1, buildings: 2 } } });
+    expect(partial.checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'fail', result: '1 of 2 buildings served' });
+    const modeled = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 90, fillCy: 40, served: 2, buildings: 2, assumedPrivate: 2 } } });
+    expect(modeled.checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'none', result: 'Modeled private mains for 2 buildings. Confirm the public tap.' });
   });
 
   it('says what is not known yet instead of passing it: no terrain data, a grading still being measured', () => {

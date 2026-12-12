@@ -60,7 +60,7 @@ export interface PlanChecksInput {
    *  measuring stopped without a result */
   site?: { terrain: boolean; ended?: boolean; measured: { cutCy: number; fillCy: number;
     /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
-    served: number | null; buildings: number } | null } | null;
+    served: number | null; buildings: number; assumedPrivate?: number } | null } | null;
   /** each apartment building's vertical circulation as its floor plates draw it (render3d/verticalCirculation), and,
    *  where the engine's code program did not describe the building, why the plates drew the rulebook's instead */
   circulation?: ReadonlyArray<{ building: string; stories: number; stairs: number; elevatorBanks: number;
@@ -189,8 +189,8 @@ function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
       : { ...grading, status: 'none', result: 'nothing is graded on this plan' },
     m.served == null ? { ...utilities, status: 'none', result: 'not laid out: the plan has no graded surface' }
       : m.buildings <= 0 ? { ...utilities, status: 'none', result: 'no building on the plan' }
-      // a takeoff that reaches no building is not a pass (site audit, 12-10: a townhome plan read 0 homes and "all pass")
-      : m.served <= 0 ? { ...utilities, status: 'fail', result: `0 of ${plural(m.buildings, 'building')} served` }
+      : m.served < m.buildings ? { ...utilities, status: 'fail', result: `${m.served} of ${plural(m.buildings, 'building')} served` }
+      : m.assumedPrivate ? { ...utilities, status: 'none', result: `Modeled private mains for ${plural(m.assumedPrivate, 'building')}. Confirm the public tap.` }
       : { ...utilities, status: 'pass', result: `${plural(m.served, 'building')} served` },
   ];
 }

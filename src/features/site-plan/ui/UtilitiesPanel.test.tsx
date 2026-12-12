@@ -26,6 +26,7 @@ describe('the Utilities view', () => {
     render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...untraced, singleDriveFt: null },
       rates: { sewer_main_lf: { value: 125 } } }} planChecks={checks} />);
     expect(screen.getByTestId('utilities-drive-note').textContent).toContain('Service lengths are unknown');
+    expect(screen.getByTestId('utilities-panel').textContent).toContain('One building needs confirmed water, sewer and electric routes');
     expect(screen.getByTestId('utilities-plan-fails').textContent).toContain('Utilities reach the buildings: 0 of 1 building served');
     expect(screen.getByTestId('utilities-panel').textContent).not.toMatch(/\$0|\b0 (?:LF|ft)\b|all .*checks pass/i);
     expect(screen.queryByTestId('utilities-totals')).toBeNull();
@@ -33,10 +34,11 @@ describe('the Utilities view', () => {
   });
 
   it('reports unknown services without a zero cost or a gravity verdict for an untraced driveway', () => {
-    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...plan, singleDriveFt: null }, rates: null }}
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...plan, singleDriveFt: null }, rates: null, sitework: { perLot: 39097, lots: 1 } }}
       sheet={{ address: '0 Martingale Dr', revision: '477ff91a', driveNote: 'Driveway length unknown.' }} />);
     expect(screen.getByTestId('utilities-drive-note').textContent).toContain('Driveway length unknown');
     expect(screen.getByTestId('utilities-panel').textContent).toContain('477ff91a');
+    expect(screen.getByTestId('utilities-ties').textContent).toContain('sitework allowance of $39,097 per lot');
     expect(screen.queryByTestId('utilities-costs')).toBeNull();
     expect(screen.queryByText(/every home drains/)).toBeNull();
   });
@@ -50,9 +52,45 @@ describe('the Utilities view', () => {
     expect(screen.getByTestId('utilities-laterals').textContent).toMatch(/Belmont Terrace.*gravity/);
   });
 
+  it('reports the measured connection without claiming gravity drainage on an unknown public main', () => {
+    const connected = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, existingStreets: [[[0, 0], [100, 0]]],
+      homes: [{ id: 'sfv1-pad-1', label: 'House', floorM: 2, ring: [[0, 10], [10, 10], [10, 20], [0, 20]] }] });
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: connected,
+      rates: { sewer_lateral_lf: { value: null }, water_service_lf: { value: ' ' } },
+      priced: { waterMainLf: 0, sewerMainLf: 0, total: null } }} />);
+    const totals = screen.getByTestId('utilities-totals').textContent;
+    expect(totals).toMatch(/Water and sewer1 of 1 building/);
+    expect(totals).toContain('0 of 1 · 1 unknown');
+    expect(totals).not.toMatch(/every .* drains|pump/);
+    expect(totals).toContain('prices unavailable');
+    expect(screen.getByTestId('utilities-ties').textContent).not.toMatch(/✓/);
+    expect(screen.getByTestId('utilities-costs').textContent).not.toContain('$0');
+    expect(screen.getByTestId('utilities-checks').querySelector('[data-check="sewer.gravity"]')?.textContent).toContain('Not evaluated');
+  });
+
+  it('distinguishes assumed private lines from confirmed taps and marks a partial subtotal', () => {
+    const modeled = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, existingStreets: [[[-10, 0], [25, 0]]],
+      homes: [0, 11].map(x => ({ id: 'pad-' + x, label: 'House', floorM: 2, ring: [[x, 40], [x + 10, 40], [x + 10, 52], [x, 52]] })) });
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: modeled, rates: { sewer_main_lf: { value: 125 } } }} />);
+    expect(screen.getByTestId('utilities-totals').textContent).toContain('2 on modeled private mains · public tap assumed');
+    expect(screen.getByTestId('utilities-totals').textContent).toContain('partial cost');
+    expect(screen.getByTestId('utilities-laterals').textContent).toContain('modeled private main');
+    expect(screen.getByTestId('utilities-map').textContent).toContain('modeled tie-in');
+    expect(screen.getByTestId('utilities-checks').querySelector('[data-check="site.private"]')?.textContent).toContain('Not evaluated');
+  });
+
+  it('matches services by building and identifies missing routes for each utility', () => {
+    const partial = { ...plan, sizing: [...plan.sizing, { ...plan.sizing[0]!, home: 'other' }],
+      water: { ...plan.water, services: [{ ...plan.water.services[0]!, home: 'other' }] } };
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: partial, rates: null }} />);
+    expect(screen.getByTestId('utilities-totals').textContent).toContain('0 of 2 buildings');
+    expect(screen.getByTestId('utilities-service-gaps').textContent).toContain('water for 1 building, sewer for 1 building, electric for 1 building');
+  });
+
   it('confirms the tie-out when the pro forma priced the same water and sewer quantities', () => {
     render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: null, priced: { waterMainLf: plan.quantities.waterMainLf, sewerMainLf: plan.quantities.sewerMainLf, total: null } }} />);
-    expect(screen.getByTestId('utilities-ties').textContent).toMatch(/Pro forma prices these quantities/);
+    expect(screen.getByTestId('utilities-ties').textContent).toMatch(/Pro forma matches the main lengths/);
+    expect(screen.getByTestId('utilities-ties').textContent).not.toMatch(/services|hydrants|manholes|conduit/);
   });
 
   it('says an apartment plan\'s all-in hard cost includes the sitework, instead of claiming these quantities are priced', () => {
@@ -74,6 +112,7 @@ describe('the Utilities view', () => {
     const gravity = screen.getByTestId('utilities-checks').querySelector('[data-check="sewer.gravity"]')!;
     expect(gravity.getAttribute('data-pass')).toBeNull();
     expect(gravity.textContent).toMatch(/Not evaluated/i);
+    expect(screen.getByTestId('utilities-totals').textContent).not.toMatch(/every .* drains/);
     expect(screen.getByTestId('utilities-checks-section').textContent).not.toMatch(/all \d+ utilities checks pass/i);
   });
 });

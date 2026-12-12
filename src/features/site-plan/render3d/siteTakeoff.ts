@@ -108,7 +108,7 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
   const accessPaths = (!profiles.length && homes.length >= 1 && driveways.length && existingStreets.length
     && !(singleLot && data.vehicleAccessBreak))
     ? homes.flatMap(h => {
-      const a = accessAlongDrive({ home: h, driveways, existingStreets, drawnLengthOnly: singleLot });
+      const a = accessAlongDrive({ home: h, driveways, existingStreets, frontage, drawnLengthOnly: singleLot });
       return a ? [{ home: a.home, path: a.path }] : [];
     })
     : [];

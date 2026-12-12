@@ -8,6 +8,7 @@ import { driveLengthNote } from '../ui/driveLength';
 import { drivewayCentreline } from './driveAccess';
 import { gradingReport } from './gradingReport';
 import { planUtilities, siteTakeoff } from './siteTakeoff';
+import { serviceCoverage, utilityCosts } from './utilitiesPlan';
 import type { Grade, Terrain } from './terrain';
 
 // Synthetic single lot. The 0 Martingale trace showed the result on screen, not the parcel's geometry.
@@ -57,11 +58,47 @@ describe('one-lot service takeoff (LIVE-8)', () => {
     expect(plan.water.services[0]?.lengthFt).toBe(length);
     expect(plan.electric.services[0]?.lengthFt).toBe(length);
     expect(plan.sewer.laterals[0]?.lengthFt).toBe(length);
+    expect(plan.checks.find(c => c.id === 'sewer.gravity')).toMatchObject({ pass: false, notEvaluated: true });
     expect(driveLengthNote(plan.singleDriveFt, fixture.notes)).toContain('The original 21 ft estimate was not used for pricing.');
     const site = siteTakeoff(data, grade, plan)!;
     expect(financialsPlan({ kind: 'sf', units: 1, siteTakeoff: { ...site } })).toMatchObject({
       n_homes: 1, site_takeoff: 'plan', metrics: { water_service_lf: 33, sewer_lateral_lf: 33 },
     });
+  });
+
+  it.each([false, true])('rejects an 11 m gap to a known frontage even with a nearby mapped road (road %s)', road => {
+    const data = lot(true, 0);
+    if (!road) data.roads = [];
+    const plan = planUtilities(data, grade, undefined, [[[-10, -11], [25, -11]]])!;
+    expect(plan.singleDriveFt).toBeNull();
+    expect(serviceCoverage(plan)).toMatchObject({ buildings: 1, served: 0, missing: { water: 1, sewer: 1, electric: 1 } });
+    expect(siteTakeoff(data, grade, plan)).toBeNull();
+  });
+
+  it('prices a 32.2 ft drive from rounded service quantities and leaves electric service unpriced', () => {
+    const y = 32.2 * 0.3048;
+    const home = { ...house, polygon: [[[0, y], [10, y], [10, y + 12], [0, y + 12], [0, y]]] };
+    const drive = { ...driveway, polygon: [[[3, 0], [7, 0], [7, y], [3, y], [3, 0]]] };
+    const data = { ...lot(true, 0), polygons: [home, drive] } as MassingData;
+    const plan = planUtilities(data, grade, undefined, [[[-10, 0], [25, 0]]])!;
+    expect(plan.singleDriveFt).toBe(32.2);
+    expect(siteTakeoff(data, grade, plan)).toMatchObject({ water_service_lf: 32, sewer_lateral_lf: 32 });
+    const costs = utilityCosts(plan.quantities, { water_service_lf: { value: 43.05 }, sewer_lateral_lf: { value: 87.71 } });
+    expect(costs.lines.find(l => l.item === 'Electric services')).toMatchObject({ qty: 32, amount: null });
+    expect(costs.total).toBe(4185);
+  });
+
+  it.each([false, true])('keeps the modeled 136 ft private main allowance separate from verified service (drive %s)', drive => {
+    const second = { ...house, id: 'sfv1-pad-2', polygon: [[[11, 40], [21, 40], [21, 52], [11, 52], [11, 40]]] };
+    const base = lot(drive, 0);
+    const data = { ...base, polygons: [...base.polygons, second], roads: [{ path: [[-10, 0], [25, 0]] }], lots: [...base.lots, second.polygon[0]] } as MassingData;
+    const plan = planUtilities(data, grade)!;
+    expect(serviceCoverage(plan)).toMatchObject({ buildings: 2, served: 2, assumedPrivate: 2 });
+    expect(plan.checks.find(c => c.id === 'access.drive')).toBeUndefined();
+    for (const id of ['site.private', 'sewer.existing']) {
+      expect(plan.checks.find(c => c.id === id)).toMatchObject({ pass: false, notEvaluated: true });
+    }
+    expect(siteTakeoff(data, grade, plan)).toMatchObject({ sewer_main_lf: 136, water_main_lf: 136 });
   });
 
   it('keeps the bends of a curved drive and reaches both ends of the pavement', () => {
@@ -77,11 +114,47 @@ describe('one-lot service takeoff (LIVE-8)', () => {
     const path = plan.sewer.laterals[0]!.path;
     expect(path[0]![0]).toBeCloseTo(0);
     expect(path[path.length - 1]![1]).toBeCloseTo(0);
+    expect(plan.existingMains).toEqual([data.roads[0]!.path]);
   });
 
   it('does not extend a shared drive through a junction', () => {
     const fork: [number, number][] = [[0, 0], [4, 0], [4, 25], [14, 25], [14, 29], [4, 29], [4, 50], [0, 50], [0, 0]];
     expect(drivewayCentreline(fork, true)).toEqual(drivewayCentreline(fork));
+    // The longest arm ends at y=27.25, 22.75 m short of the house. The whole pavement touches it.
+    const home = { ...house, polygon: [[[-3, 50], [8, 50], [8, 60], [-3, 60], [-3, 50]]] };
+    const data = { ...lot(true, 0), polygons: [home, { ...driveway, polygon: [fork] }] } as MassingData;
+    const plan = planUtilities(data, grade)!;
+    expect(plan.singleDriveFt).toBeNull();
+    expect(plan.sewer.laterals).toEqual([]);
+    expect(plan.water.services).toEqual([]);
+    expect(plan.electric.services).toEqual([]);
+    expect(plan.checks.some(c => c.id === 'access.drive')).toBe(false);
+    expect(siteTakeoff(data, grade, plan)).toBeNull();
+  });
+
+  it('reports the private main instead of a candidate driveway length for two buildings', () => {
+    const a = { ...house, polygon: [[[-7, 30], [3, 30], [3, 40], [-7, 40], [-7, 30]]] };
+    const b = { ...house, id: 'sfv1-pad-2', polygon: [[[7, 24], [17, 24], [17, 34], [7, 34], [7, 24]]] };
+    const data = { ...lot(true, 0), polygons: [a, b, driveway], lots: [a.polygon[0], b.polygon[0]] } as MassingData;
+    const plan = planUtilities(data, grade)!;
+    expect(plan.checks.some(c => c.id === 'access.drive')).toBe(false);
+    expect(plan.checks.find(c => c.id === 'site.private')?.value).toContain('103 ft');
+    expect(plan.checks.find(c => c.id === 'sewer.gravity')).toMatchObject({ pass: false, notEvaluated: true });
+    expect(siteTakeoff(data, grade, plan)).toMatchObject({
+      sewer_main_lf: 103, water_main_lf: 103, sewer_lateral_lf: 0, water_service_lf: 0,
+    });
+  });
+
+  it.each([false, true])('orders the route from house to street with the house at the low end (ring reversed %s)', reverse => {
+    const home = { ...house, polygon: [[[0, -12], [10, -12], [10, 0], [0, 0], [0, -12]]] };
+    const drive = { ...driveway, polygon: reverse ? [driveway.polygon[0]!.slice().reverse()] : driveway.polygon };
+    const data = { ...lot(true, 40), polygons: [home, drive] } as MassingData;
+    const plan = planUtilities(data, grade)!;
+    for (const service of [plan.sewer.laterals[0]!, plan.water.services[0]!, plan.electric.services[0]!]) {
+      expect(service.path[0]![1]).toBeCloseTo(0);
+      expect(service.path[service.path.length - 1]![1]).toBeCloseTo(40);
+      expect(service.lengthFt).toBe(131.2);
+    }
   });
 
   it.each([false, true])('withholds disconnected services and their cost even with a public street on the map (drive drawn %s)', drive => {
