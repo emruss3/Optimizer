@@ -427,6 +427,7 @@ export function captureBasis(
   parkingStrategy: string | null | undefined,
   noParkingRequired = false,
   sizedBy?: string | null,
+  parkingEdited = false,
 ): CaptureBasis | null {
   if (!buildout || !(buildout.max_gsf > 0) || builtGsf == null || !(builtGsf > 0)) return null;
   const ceiling = buildout.structured_parking_ceiling?.gsf;
@@ -438,7 +439,8 @@ export function captureBasis(
       denominatorGsf: ceiling,
       label: 'floor-area ceiling',
       pct: (builtGsf / ceiling) * 100,
-      comparison: { gsf: buildout.max_gsf, label: 'surface-parking bound', pct: pctBound, surface: true, limits,
+      // Removing the only garage clears the strategy. That does not put a surface lot on the drawing.
+      comparison: parkingEdited ? null : { gsf: buildout.max_gsf, label: 'surface-parking bound', pct: pctBound, surface: true, limits,
         why: limits ? 'this plan parks on a surface lot' : 'the plan stops below it, where its layout stops' },
     };
   }

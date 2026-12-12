@@ -10,6 +10,10 @@ import { mfPlanToElements, seedFamilyPlanToElements, type MfPlanResponse, type S
 import { sfV1FillScenarioOn, sfV1HeldLand, sfV1ToElements, withoutFlood, type SfV1Response } from './sfV1Plan';
 import { buildBasis } from '../finance/inputs';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from '../finance/__fixtures__/vantage';
+import { apartmentMaxima } from '../ui/overviewLimits';
+import { stallsAgainstMarketTarget } from '../ui/parkingCounts';
+import { removePlanParking } from './manualParkingEdit';
+import { captureBasisParts } from './maxBuildout';
 
 type Plan = { metrics: Record<string, unknown> & { unit_program: Record<string, unknown> }; unit_program_feedback: Record<string, unknown> };
 const captured = podium.plan as unknown as Plan;
@@ -39,6 +43,36 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     expect(mfCountLimitsOf({ metrics: { unit_program: { units: 310, binding: 'parking' } } })).toBeNull();
     expect(parseMfCountLimits({ binding: 'building area' })).toBeNull();
     expect(parseMfCountLimits(null)).toBeNull();
+  });
+
+  it('NUM-8: removing the 1023 garage retires its 310-home estimate without inventing a surface lot', () => {
+    const mapped = seedFamilyPlanToElements(afterSwitch as unknown as SeedFamilyResponse);
+    const ids = mapped.elements.filter(e => e.type === 'parking').map(e => e.id);
+    const edited = removePlanParking(mapped.elements, mapped.metrics!, ids)!;
+    const read = (metrics: typeof edited.metrics) => {
+      const stalls = stallsAgainstMarketTarget(metrics);
+      return apartmentMaxima({
+        units: metrics.totalUnits!, planGsf: 306033, countLimits: mapped.limits, zoning: 'MUG', acres: null,
+        parkingStrategy: metrics.parkingStrategy, parkingEdited: metrics.parkingEdited,
+        stallsDrawn: stalls.drawn, marketTarget: stalls.target, targetHomes: stalls.targetHomes,
+        // A surface bound below the building area triggers the normal surface-lot inference without a garage.
+        maxBuildout: { max_gsf: 300000, at_stories: 5, units_at_max: 200, binding_constraint: 'parking',
+          structured_parking_ceiling: { gsf: 376329 } },
+      });
+    };
+    const before = read(mapped.metrics!);
+    expect(before.facts.units.limit?.text).toContain('hold it to 310 homes');
+    const after = read(edited.metrics);
+    expect(after.facts.units).toMatchObject({ value: '349', max: '429' });
+    const line = after.facts.units.limit!.text;
+    expect(line).toContain('0 stalls against a 389-stall market target');
+    expect(line).toContain('389 short');
+    expect(after.shortfall).toBeNull();
+    const fin = { ...VANTAGE_FIN, unit_program: { ...VANTAGE_FIN.unit_program, units: 349, limits: recorded.limits } };
+    const note = buildBasis({ fin, src: VANTAGE_SOURCES, drawnUnits: 349, limitLine: line }).programNote;
+    expect(note).toContain(line);
+    expect([note, ...captureBasisParts(after.capture!), after.statement?.comparison].join(' '))
+      .not.toMatch(/310 homes|39 fewer|limited by surface|surface lot|parks in a structure|this plan's limit/);
   });
 
   it('the legacy plan family and the pro forma carry the same object', () => {

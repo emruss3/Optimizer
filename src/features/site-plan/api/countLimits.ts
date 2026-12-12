@@ -185,6 +185,15 @@ export function parkingShortSentence(l: MfCountLimits | null | undefined, homes:
   return `The plan is short of parking for its ${homesWord(homes)}: ${[stallPart, homesPart].filter(Boolean).join(', and ')}.`;
 }
 
+/** A parking edit keeps the program and targets. Only the recounted supply can speak for the edited layout. */
+export function editedParkingLimit(homes: number, stalls: StallsAgainstTarget): CountLimitLine {
+  const short = parkingShortSentence(null, homes, stalls);
+  const text = short ?? (stalls.drawn === 0
+    ? `${homesWord(homes)}. No parking remains on this plan. The homes still need parking.`
+    : `${homesWord(homes)}. Parking was edited. Check the remaining stalls and their access.`);
+  return { text, binding: 'parking edited' };
+}
+
 /**
  * The sentences after the count: the binding limit's cost, and where the engine set parking aside in sizing the unit
  * program (`limits_homes` false, where the code requires none), the homes parking every home at the market ratio would

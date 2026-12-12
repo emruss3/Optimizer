@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { stallsAgainstMarketTarget } from '../ui/parkingCounts';
+import { editedParkingLimit } from './countLimits';
 import { removePlanParking } from './manualParkingEdit';
 
 const metrics = {
@@ -37,12 +38,18 @@ it('keeps the original market target basis while discarding stale supply and rat
   expect(stallsAgainstMarketTarget(edited.metrics)).toEqual({ drawn: 6, target: 12, targetHomes: 8 });
   expect(edited.metrics.engineParking).toEqual({ ratioHomes: 8, ratio: null, unitProgramStalls: null });
   expect(edited.metrics.parkingRatio).toBe(0.6);
+  expect(edited.metrics.parkingEdited).toBe(true);
+  expect(editedParkingLimit(10, stallsAgainstMarketTarget(edited.metrics)).text)
+    .toContain('6 stalls against a 12-stall market target (set for the 8 homes the engine first laid out), 6 short');
 });
 
 it('distinguishes uncounted parking from deleting all parking', () => {
   const edited = removePlanParking([bay('a', 9), bay('b')], metrics, ['mfgen-a'])!;
   expect(edited.metrics.stallsProvided).toBeUndefined();
-  expect(removePlanParking(edited.elements, edited.metrics, ['mfgen-b'])?.metrics.stallsProvided).toBe(0);
+  expect(editedParkingLimit(10, stallsAgainstMarketTarget(edited.metrics)).text).toContain('Check the remaining stalls');
+  const empty = removePlanParking(edited.elements, edited.metrics, ['mfgen-b'])!;
+  expect(empty.metrics.stallsProvided).toBe(0);
+  expect(editedParkingLimit(10, stallsAgainstMarketTarget(empty.metrics)).text).toContain('No parking remains');
 });
 
 it('does not treat a remaining driveway apron as parking supply', () => {

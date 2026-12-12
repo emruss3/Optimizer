@@ -698,6 +698,7 @@ describe('NUM-8: accepted manual edits follow the drawing into pricing', () => {
     expect(shell.metrics).toMatchObject({ totalUnits: 310, stallsProvided: 0, stallsDrawn: 0, parkingRatio: 0 });
     expect(shell.metrics?.garageLevelStalls).toBeUndefined();
     expect(shell.metrics?.stallsReported).toBeUndefined();
+    expect(screen.getByTestId('project-count-limit').textContent).toContain('0 stalls against a 389-stall market target');
     // The compact header mounts the findings only after the user opens Plan status.
     const statusButton = screen.queryByTestId('plan-status');
     if (statusButton?.getAttribute('aria-expanded') === 'false') fireEvent.click(statusButton);

@@ -36,6 +36,7 @@ export function removePlanParking(elements: Element[], metrics: SiteMetrics, ids
   if (levels?.length) revised.garageLevelStalls = levels;
   if (provided != null) revised.stallsProvided = provided;
   revised.parkingRatio = provided != null && metrics.totalUnits ? provided / metrics.totalUnits : 0;
+  revised.parkingEdited = true;
   revised.parkingStatus = 'needs_verification';
   revised.parkingStatusReason = parking.length
     ? 'Parking was edited. Check the remaining stalls and their access.'

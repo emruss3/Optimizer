@@ -187,6 +187,8 @@ export interface SiteMetrics {
    */
   parkingStatus?: 'verified' | 'needs_verification' | 'not_evaluated';
   parkingStatusReason?: string;
+  /** A manual parking edit invalidates the generated layout's parking limit until the next solve. */
+  parkingEdited?: boolean;
   /**
    * Why the drawn count stands when the engine's summary differs and the
    * difference is accounted for (2600 W Heiman St: the summary of 20 adds up
