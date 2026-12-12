@@ -73,7 +73,8 @@ Text people read uses feet, inches and sq ft.
 - **`npm run test`** (vitest). Each fix adds a test, and each numbers fix adds a row to the tie-out test (NUM-12).
 - **The grade harness** for anything that touches grading or the 3D: `docs/audit/2026-12-10/grade-harness/`.
   `run_measure.sh <tag> [plans]` runs the app's own grading and 3D build in vitest on eight captured plans and writes
-  tables T1 to T10. It needs no server and does not touch live. Run it with tag `before` on `main` and `after` on your
+  tables T1 to T10. To measure 1011 21st Ave N separately, pass `mf487850` after the tag.
+  It needs no server and does not touch live. Run it with tag `before` on `main` and `after` on your
   branch, and put both tables in the pull request.
 - Update **`docs/SITE_AUDIT_LEDGER.md`** in every pull request (see "How to report back" at the end).
 - Several agents work at once here. Work in your own branch or git worktree, rebase often (four patches are landing on
@@ -1519,7 +1520,8 @@ A big constraint: another agent is building the one-mesh ground right now (steps
 
 ### Notes for this group
 
-**How every item here is measured.** Use the ground harness in `docs/audit/2026-12-10/grade-harness/`. `run_measure.sh <tag> [plans]` runs the app's own grading and 3D build in vitest on captured plans and writes tables T1 to T10. It needs no server and does not touch the live site. The plans are `sf682644` (4701 Bowfield Dr), `sf550510` (2400 W Heiman St), `sf680001` (0 Union Hill Rd), `th667574` (2622 W Heiman St, townhomes), `mf553602` (1023 21st Ave N), `p659461` (468 Ponder Pl), `p659512` (451 Ponder Pl) and `mf660125` (5525 Mt View Rd). A ninth capture, `sf672526.json`, is in `plans/` but not in the default list. Run it with tag `before` on `main` and tag `after` on your branch, and put both tables in the pull request. Also run `npx tsc --noEmit -p tsconfig.app.json` before and after, and add no errors in the files you touched (about 2,250 already exist on `main`). Update the item's row in `docs/SITE_AUDIT_LEDGER.md` in the same pull request. An item is Done only when it is on `main`, re-measured, and seen on optimizer-omega-three.vercel.app. Automated runs against the live site go one at a time, because the database is small and the owner uses it too.
+**How every item here is measured.** Use the ground harness in `docs/audit/2026-12-10/grade-harness/`. `run_measure.sh <tag> [plans]` runs the app's own grading and 3D build in vitest on captured plans and writes tables T1 to T10. To measure 1011 21st Ave N separately, pass `mf487850` after the tag.
+  It needs no server and does not touch the live site. The plans are `sf682644` (4701 Bowfield Dr), `sf550510` (2400 W Heiman St), `sf680001` (0 Union Hill Rd), `th667574` (2622 W Heiman St, townhomes), `mf553602` (1023 21st Ave N), `p659461` (468 Ponder Pl), `p659512` (451 Ponder Pl) and `mf660125` (5525 Mt View Rd). The separate capture `sf672526.json` is also outside the default list. Run it with tag `before` on `main` and tag `after` on your branch, and put both tables in the pull request. Also run `npx tsc --noEmit -p tsconfig.app.json` before and after, and add no errors in the files you touched (about 2,250 already exist on `main`). Update the item's row in `docs/SITE_AUDIT_LEDGER.md` in the same pull request. An item is Done only when it is on `main`, re-measured, and seen on optimizer-omega-three.vercel.app. Automated runs against the live site go one at a time, because the database is small and the owner uses it too.
 
 ### GRD-9 (same as GP-1): A garage inside a building is graded as a sloped surface lot
 - Priority: P1. Scope 4.3, workstream rank 3. Ledger status: "In PR #503". **That is out of date: PR #503 is merged** (merge commit `2a6b8fb`, fix commit `7184df5`). What remains is to check it on live and close the row. Effort: S.
