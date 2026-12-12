@@ -460,6 +460,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | **Done** LIVE-13 (#582); live `b2229d4` Review=Illustrated **"5 lots are empty…"** — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 26 |
 | NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, 2026-12-11 as LIVE-11); engine checked in #570: "no street access" is correct (W Heiman St is 820 ft away, across another owner's lot), so no engine change; ledger LIVE-11 still says engine part open — verified (#570) | 17 |
 | NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | live-seen (#524, 2026-12-11 as LIVE-12 / CAP-4 step 1); 553602 and the Saved Plans line not yet seen — verified (ledger) | 3 |
+| Ponder timeout | 451 Ponder Pl, HTTP 500 on open | — | — | live-seen on `a55fb87`. Multifamily generator timed out and the plan recovered. Waiting on profiling — verified ([trace](../2026-12-12/engine/ponder-timeout.md)) | Handoff 11 |
 
 70 items. Also checked in batch 1, with no brief of their own: SF-1, SF-2, SF-3, NUM-2, NUM-3, NUM-4, NUM-5, NUM-7,
 3D-2 and SPD-2 (live-seen 2026-12-10 per ledger). Not for Cursor: GRD-1 stage B, GP-9, SPD-7, SPD-8, TH-3, PROC-1, MF-8,
