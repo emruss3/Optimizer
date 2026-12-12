@@ -59,6 +59,10 @@ describe('plan-basis homes after the final unit mix', () => {
     expect(result).toBe('Podium · 454 homes (1,000 gross sq ft per home) · 390/410 stalls · access connected');
     expect(readablePlanBasis(result, metrics)).toBe(result);
     expect(readablePlanBasis(saved, null)).toBe(saved);
+    expect(readablePlanBasis(result, { totalUnits: 455, totalBuiltSF: 500500 }))
+      .toBe('Podium · 455 homes (1,100 gross sq ft per home) · 390/410 stalls · access connected');
+    expect(readablePlanBasis(result, { totalUnits: 0, totalBuiltSF: 0 }))
+      .toBe('Podium · 0 homes · 390/410 stalls · access connected');
   });
 
   it('corrects a legacy GSF/unit estimate without inventing a size or altering the district limit', () => {

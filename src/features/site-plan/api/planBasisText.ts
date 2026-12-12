@@ -19,12 +19,13 @@ export function readablePlanBasis(
   // The generator writes this estimate before it sizes the mix. Replace the whole estimate,
   // including the old gross area per home, without changing targets, parking or access notes.
   const homes = metrics?.totalUnits;
-  if (homes != null && Number.isSafeInteger(homes) && homes > 0) {
+  if (homes != null && Number.isSafeInteger(homes) && homes >= 0) {
     const gross = metrics?.totalBuiltSF;
-    const size = gross && Number.isFinite(gross) && gross > 0
+    const size = homes > 0 && gross != null && Number.isFinite(gross) && gross > 0
       ? ` (${Math.round(gross / homes).toLocaleString('en-US')} gross sq ft per home)` : '';
-    s = s.replace(/(^|·\s*)[\d,]+\s+units?\s*@\s*~?[\d,.]+\s+GSF(?:\/unit)?(?=\s*(?:·|$))/gi,
-      `$1${homes.toLocaleString('en-US')} ${homes === 1 ? 'home' : 'homes'}${size}`);
+    // Re-read our own segment too. A saved version or manual edit may carry a previously mapped basis.
+    const estimate = /(^|·\s*)[\d,]+\s+(?:units?\s*@\s*~?[\d,.]+\s+GSF(?:\/unit)?|homes?(?: \([\d,]+ gross sq ft per home\))?)(?=\s*(?:·|$))/gi;
+    s = s.replace(estimate, (_, lead: string) => `${lead}${homes.toLocaleString('en-US')} ${homes === 1 ? 'home' : 'homes'}${size}`);
   }
   // a labelled JSON value goes with its label, and only its label: at the start of the text or of a sentence the label
   // may be up to three words ("plan feedback: {}"); inside a sentence it is the one word before the colon ("Achieved
