@@ -424,16 +424,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [exportPng, setExportPng] = useState<string | null>(null);
   // UI-1: on-screen sheet chrome stays off by default; the report PNG turns it
   // on for one paint so the captured plan carries title block + legend.
+  // Double rAF: first lets React commit showSheetChrome; second waits for the
+  // canvas paint effect so the capture includes the title block (lead #592).
   const openExport = useCallback(() => {
     setShowSheetChrome(true);
     requestAnimationFrame(() => {
-      const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
-      try {
-        setExportPng(canvas ? canvas.toDataURL('image/png') : null);
-      } catch {
-        setExportPng(null);
-      }
-      setExportOpen(true);
+      requestAnimationFrame(() => {
+        const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
+        try {
+          setExportPng(canvas ? canvas.toDataURL('image/png') : null);
+        } catch {
+          setExportPng(null);
+        }
+        setExportOpen(true);
+      });
     });
   }, []);
   // An ERROR-severity violation is never something to hunt for in a tab —
