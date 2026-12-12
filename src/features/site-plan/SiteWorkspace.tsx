@@ -35,6 +35,8 @@ import { useBuildableEnvelope } from './api/useBuildableEnvelope';
 import type { HomePlacement } from './housing/placement';
 import type { HomesPanelSession } from './housing/HomeStudio';
 import type { HomeLotNotice } from './ui/HomeModelNotice';
+import { useHomeRecovery } from './housing/useHomeRecovery';
+import { sameLot } from './housing/homeRecovery';
 import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS, isRetiredHomeDesign } from './housing/originalDesigns';
 import { fillRefusesDesignId } from './housing/fillAllLots';
@@ -846,6 +848,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setFavorite: togglePlanFavorite,
   } = useSitePlans(parcelIdStr);
 
+  const homeRecovery = useHomeRecovery(parcelIdStr, elements, savedSchedule(metrics), homeHistory, homeAssignmentsRef);
+  const { captureSave, savedSheets } = homeRecovery;
   const planConfigForSave = useCallback(() => {
     const assignments = homeAssignmentsRef.current.parcel === parcelIdStr
       ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
@@ -873,6 +877,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         return;
       }
       markPlanCommitted();
+      const savedChoices = captureSave();
       savePlanToDb({
         parcel_id: parcelIdStr,
         name,
@@ -882,10 +887,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         violations,
         // no pro forma is stored with a plan: the one answer is the detailed model on Financials (site audit 2026-12-10, NUM-3)
         investment: null,
-      });
+      }).then(saved => { if (saved) savedChoices(); });
       void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name });
     },
-    [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId]
+    [captureSave, savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId]
   );
 
   /** Save version: keep the plan on the sheet under a name, and say whether it worked. */
@@ -913,6 +918,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const request = ++versionSaveSeq.current;
     // Storage and underwriting must describe the same click, even if another
     // scheme or parcel is on the screen by the time storage answers.
+    const savedChoices = captureSave();
     const sheetAtSave = financialsSheetRef.current;
     const contextAtSave = plannerCtxRef.current?.context_id;
     const onSavedSheet = () => request === versionSaveSeq.current && parcelIdRef.current === parcelIdStr
@@ -924,6 +930,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .then(saved => {
         if (onSavedSheet()) setVersionSaved({ name, ok: !!saved });
         if (!saved) return;
+        savedChoices();
         const revision = planRevision(saved.elements ?? [], savedSchedule(saved.metrics));
         if (onSavedSheet()) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision });
         // A late response cannot replace a newer successful save's comparison baseline.
@@ -939,7 +946,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         void recordPlannerFeedback(contextAtSave, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
       .catch(() => { if (onSavedSheet()) setVersionSaved({ name, ok: false }); });
-  }, [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId, mfCandidates]);
+  }, [captureSave, savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId, mfCandidates]);
 
   // The Lanes (audit 99ebcc9): the SP is not loaded, so the engine draws nothing here; the planner offers the Phase 1
   // reference block from the recorded envelopes, labelled by what each part rests on (housing/theLanesRoute)
@@ -1004,9 +1011,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const metricsOut = loaded && th && !(loaded.totalBuiltSF > 0) && thBuiltSf(th) > 0
       ? { ...loaded, totalBuiltSF: thBuiltSf(th) }
       : loaded;
+    savedSheets.current.set(next, plan.id);
     setPlanOutput(next, metricsOut);
     setViolations(plan.violations ?? []);
-  }, [parcelIdStr, planRequests, setPlanOutput, markDraft]);
+  }, [parcelIdStr, planRequests, setPlanOutput, markDraft, savedSheets]);
 
   const envelopeMeters = useMemo(() => {
     // Step 1: Get the parcel polygon in EPSG:3857 (needed for all paths)
@@ -2852,8 +2860,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     for (const edit of edits) {
       const a = assignmentFor(edit.houseId, stamped, edit.designId, edit.kind);
       if (!a) continue;
-      list = [...list.filter(x => !((x.scope ?? 'detached') === (a.scope ?? 'detached') &&
-        Math.hypot(x.lotCentre[0] - a.lotCentre[0], x.lotCentre[1] - a.lotCentre[1]) < 0.5)), a];
+      list = [...list.filter(x => !sameLot(x, a)), a];
     }
     planCommittedRef.current = true;
     homeAssignmentsRef.current = { parcel: parcelIdStr, list };
@@ -4594,6 +4601,44 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => {
     if (!homesAvailable && homesOpen) setHomesOpen(false);
   }, [homesAvailable, homesOpen]);
+
+  const offer = !recovery && !homeLockConflict && homesAvailable && !activeHome && !previewEnabled &&
+    !isGenerating && !isGeneratingLots && !starterReport?.pending && !optionOpening && !seedViewOn && homeStudioBoundary
+    ? homeRecovery.offer : null;
+
+  function restoreHomeChoices() {
+    if (!offer || !homeStudioBoundary || elementsRef.current !== elements || parcelIdRef.current !== parcelIdStr) return;
+    const draft = homeRecovery.check();
+    if (!draft) return;
+    // Fit every requested home before publishing any geometry, locks or pricing changes.
+    const before = homeAssignmentsRef.current.parcel === parcelIdStr
+      ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
+    let staged = elements;
+    const restored: HomeAssignment[] = [];
+    for (const scope of ['detached', 'attached'] as const) {
+      const requested = draft.list.filter(a => (a.scope ?? 'detached') === scope);
+      if (!requested.length) continue;
+      const result = carryAssignments(requested, staged, homeSetbacksRef.current, homeHeightLimitFt,
+        homeStudioBoundary, scope, allowStockPlacement, (a, id, drawing) =>
+          validateHomePlacement(a.designId, id, drawing, homeStudioBoundary, homeHeightLimitFt,
+            a.intent ?? 'study', a.identity?.assetVersion), 'recovery');
+      if (result.lost.length || result.next.length !== requested.length) {
+        const reasons = result.lost.map(l => l.lotLabel + ' — ' + l.reason).join('. ');
+        homeRecovery.setError('No changes applied. ' + (reasons || 'A lot could not be matched to this drawing.'));
+        return;
+      }
+      staged = result.elements;
+      restored.push(...result.next);
+    }
+    const message = 'Restored ' + restored.length + (restored.length === 1 ? ' home choice.' : ' home choices.');
+    const list = [...before.filter(a => !restored.some(b => sameLot(a, b))), ...restored];
+    planCommittedRef.current = true;
+    homeAssignmentsRef.current = { parcel: parcelIdStr, list };
+    setHomeCarry(null);
+    setHomeAssignmentError(null);
+    setHomeHistory({ past: [{ elements, assignments: before, message }], future: [], current: staged, message });
+    setPlanOutput(staged, metrics);
+  }
 
   // One selection for the plan and the 3D view, remembered for this parcel and scheme.
   const sceneSelectedIds = useMemo(() => selectionFor(scene, sceneSelection), [scene, sceneSelection]);
@@ -6944,6 +6989,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.past.length} onClick={() => stepHomeHistory('undo')}>Undo home change</button>
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.future.length} onClick={() => stepHomeHistory('redo')}>Redo</button>
         </span></div>}
+      {offer && <div role="status" data-testid="home-recovery" className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm text-sky-950 shadow-lg sm:static sm:z-auto sm:shadow-none">
+        <span><strong>Restore your unsaved home choices ({offer.list.length} {offer.list.length === 1 ? 'lot' : 'lots'})?</strong>{' '}
+          Kept on this browser for 24 hours after your last edit. Each home will be checked for fit.</span>
+        {homeRecovery.error && <div role="alert" data-testid="home-recovery-error" className="max-h-28 w-full overflow-auto text-amber-950">{homeRecovery.error}</div>}
+        <div className="flex items-center gap-3">
+          <button type="button" data-testid="home-recovery-restore" className="rounded bg-sky-900 px-3 py-1.5 font-medium text-white hover:bg-sky-800" onClick={restoreHomeChoices}>Restore</button>
+          <button type="button" data-testid="home-recovery-discard" className="px-2 py-1.5 underline" onClick={homeRecovery.discard}>Discard</button>
+        </div>
+      </div>}
+      {!offer && homeRecovery.error && <div role="alert" data-testid="home-recovery-error" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950">{homeRecovery.error}</div>}
       {recovery && !isGenerating && !isGeneratingLots && <div role="status" data-testid="plan-recovery" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1.5 text-xs text-sky-950">
         <span><strong>A copy of this plan from before the update is kept in this browser</strong> (taken {new Date(recovery.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{recovery.revision ? `, revision ${recovery.revision.slice(0, 8)}` : ''}). The plan on screen is a fresh solve.</span>
         <span className="flex gap-3">

@@ -13,6 +13,7 @@ import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { isResidentialCladding } from './residentialCladding';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeSafe } from './mergeSafe';
+import { addContextStem } from './contextTree';
 import type { MassingData } from '../ui/massingData';
 import { convexHull, type RenderSlab, type RGBA, type Surface } from '../ui/renderModel';
 import type { ForegroundObstacle, Subject } from './shots';
@@ -2630,13 +2631,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       };
       const stand = (spots: Array<[number, number, number]>, geometry: THREE.BufferGeometry, name: string, shadows: boolean) => {
         if (!spots.length) return;
+        const upright = opts.interactive && !opts.keepParts ? addContextStem(geometry, name === 'surrounding-trees') : null;
         const wood = new THREE.InstancedMesh(geometry, surfaces.canopy(), spots.length);
         spots.forEach(([x, y, r], i) => {
           ee.set(((i * 13) % 9 - 4) * 0.02, ((i * 7) % 9 - 4) * 0.02, (i * 1.9) % (Math.PI * 2));
           qq.setFromEuler(ee);
-          // a crown that sits on the ground: wider than tall, no gap under it
           const w = r * (1.15 + ((i * 29) % 11) / 40);
-          wood.setMatrixAt(i, mm.compose(new THREE.Vector3(x, y, r * 0.78), qq, new THREE.Vector3(w, w, r * (0.95 + ((i * 17) % 7) / 30))));
+          mm.compose(new THREE.Vector3(x, y, r * 0.78), qq, new THREE.Vector3(w, w, r * (0.95 + ((i * 17) % 7) / 30)));
+          upright?.(mm, w, ee.z);
+          wood.setMatrixAt(i, mm);
           // most are green; a few have turned
           wood.setColorAt(i, linear((i * 31) % 100 < 2 ? TURNED[i % TURNED.length] ?? [150, 126, 70] : TONES[(i * 7) % TONES.length] ?? [92, 122, 70]));
         });
