@@ -366,11 +366,12 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let reachedFrontage = false;
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
+    let pops=0;
     for(let v=q.pop();v&&!found;v=q.pop()){
-      // Check every pop: near the frontage one pop can take 20 to 300 ms (the shortcut
-      // loop), so checking every 256th let 451 Ponder run ~35 s past its 2.5 s budget.
-      // doorOver also ends this door early so remaining doors keep their reserve.
-      if(doorOver()){if(over())timedOut=true;break;}
+      // Wall clock every pop (SPD-9 / #573): one near-frontage pop can take 20–300 ms.
+      // Door reserve is checked every 256 pops so profile tries on the active door can finish.
+      if(over()){timedOut=true;break;}
+      if((++pops&255)===0&&doorOver())break;
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
