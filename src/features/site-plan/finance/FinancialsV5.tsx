@@ -11,7 +11,8 @@ import type { FinancialsResult } from '../api/planFinancials';
 import { garagePricing } from '../api/parkingRecord';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
-import { runModel, byYear, fundingIssue, programAreaIssue, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
+import { inputPercent } from './inputLimits';
+import { runModel, byYear, rentalCaseIssue, programAreaIssue, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
 import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { webGL2Available } from '../render3d/quality';
@@ -46,7 +47,7 @@ export const pc = (x: number, d = 1) => (!Number.isFinite(x) ? '—' : acct(x < 
 const mult = (x: number) => (Number.isFinite(x) ? `${n0(x, 2)}×` : '—');
 
 /** an input's value as typed: percentages are entered as percent */
-const toDisplay = (u: InputUnit, v: number) => (u === 'pct' ? +(v * 100).toFixed(4) : u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' ? Math.round(v * 100) / 100 : v);
+const toDisplay = (u: InputUnit, v: number) => (u === 'pct' ? inputPercent(v, 4) : u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' ? Math.round(v * 100) / 100 : v);
 const fromDisplay = (u: InputUnit, t: number) => (u === 'pct' ? t / 100 : t);
 const unitSuffix: Record<InputUnit, string> = { usd: '', usd_month: '/ mo', usd_unit_yr: '/ unit / yr', pct: '%', psf: '/ GSF', months: 'months', years: 'years', units_month: 'units / mo', multiple: '×', per100: 'per $100' };
 const isMoney = (u: InputUnit) => u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' || u === 'psf';
@@ -212,7 +213,7 @@ export const FinancialsV5: React.FC<{
     );
   }
   for (const { c, v } of allCases) {
-    const issue = fundingIssue(v);
+    const issue = rentalCaseIssue(v);
     if (!issue) continue;
     const { key, message } = issue;
     // Repair the source that supplied this case. Keep other cases' explicit purchase prices.
@@ -227,7 +228,7 @@ export const FinancialsV5: React.FC<{
       <p role="alert" data-testid="fin5-funding-issue">{c} · {message}. Correct this case to view returns, save or export.</p>
       <InputTable specs={[basis.inputs[key]]} values={v} results={{}}
         onSet={(_, value) => repair(value)} onReset={() => repair()}
-        isOverridden={() => key === 'land' || overrides[c]?.[key] !== undefined} />
+        isOverridden={() => key === 'land' || overrides[c]?.[key] !== undefined || hasLineEdits(activeBudgetLines(overrides, c, basis.costLedger), key)} />
     </section>;
   }
   const units = model.program.totalUnits;
@@ -574,7 +575,7 @@ const RevenueView: React.FC<{ inputsOnly: boolean; basis: FinanceBasis; r: Model
       </Card>
       <Card title="Revenue and lease-up" subtitle={inputsOnly ? '' : `Homes deliver at month ${r.timeline.delivery} and lease up evenly over ${r.timeline.leaseUp} months to stabilization at month ${r.timeline.stabilization}.`}>
         {rows(['vacancy', 'credit_loss_pct', 'bad_debt_pct', 'concession_months', 'absorption_units_per_month', 'other_income_per_occupied_unit', 'rent_growth'], {
-          vacancy: `${pc(1 - values.vacancy)} occupied`, absorption_units_per_month: `${r.timeline.leaseUp}-month lease-up`,
+          vacancy: `${pc(1 - values.vacancy)} occupied`, absorption_units_per_month: `${r.timeline.leaseUp}-month lease-up${values.absorption_units_per_month < 0.1 ? ' at the 0.1 unit/month minimum' : ''}`,
           concession_months: mm(r.months.reduce((a, m) => a + m.concessions, 0)), other_income_per_occupied_unit: `${mm(p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit)} / yr stabilized`,
         })}
       </Card>
@@ -753,7 +754,7 @@ const WaterfallView: React.FC<{ r: ModelResult; rows: RowsFn; values: ModelValue
           ret('LP · net to investor', w.lp), ret('GP co-invest · excluding promote', w.gpCo), ret('GP equity · including promote, excluding fees', w.gp)]} />
         <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-[12px] text-gray-600" data-testid="fin5-wf-check"><span>{reached}</span><span>{maxErr < 0.005 ? 'Monthly allocations reconcile to project equity cash flow.' : `Check monthly allocations (off by up to ${usd(maxErr)}).`}</span></div>
       </Card>
-      <Card title="Waterfall terms" subtitle="Edit terms for the selected case. The investor pool includes both LP equity and GP co-invest.">{rows(['gp_coinvest_pct', 'pref_rate', 'tier2_hurdle_irr', 'tier2_lp_share', 'tier3_lp_share', 'am_fee_pct'], { gp_coinvest_pct: `${pc(1 - values.gp_coinvest_pct)} LP equity`, pref_rate: `${pc((1 + values.pref_rate) ** (1 / 12) - 1, 3)} monthly accrual`, tier2_hurdle_irr: 'Investor pool before LP/GP split', tier2_lp_share: `${pc(1 - values.tier2_lp_share)} GP promote`, tier3_lp_share: `${pc(1 - values.tier3_lp_share)} GP promote`, am_fee_pct: `${usd(w.amFees)} over hold` })}</Card>
+      <Card title="Waterfall terms" subtitle="Edit terms for the selected case. The investor pool includes both LP equity and GP co-invest.">{rows(['gp_coinvest_pct', 'pref_rate', 'tier2_hurdle_irr', 'tier2_lp_share', 'tier3_lp_share', 'am_fee_pct'], { gp_coinvest_pct: `${pc(1 - values.gp_coinvest_pct)} LP equity`, pref_rate: `${pc((1 + values.pref_rate) ** (1 / 12) - 1, 3)} monthly accrual`, tier2_hurdle_irr: 'Investor pool before LP/GP split', tier2_lp_share: values.tier2_lp_share < t2 ? '1% minimum investor share applied · 99% GP promote' : `${pc(1 - t2)} GP promote`, tier3_lp_share: `${pc(1 - values.tier3_lp_share)} GP promote`, am_fee_pct: `${usd(w.amFees)} over hold` })}</Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Distribution tiers" subtitle="Tier 1 pays the accrued preferred return, then returns capital, before any promote." testid="fin5-tiers">
           <Table cols={['Tier', 'Cash allocated', 'To investors', 'GP promote']} sumRows={[3]} rows={[['1 · Capital and pref', usd(w.tier1), usd(w.tier1), usd(0)], [`2 · To the ${pc(values.tier2_hurdle_irr, 0)} hurdle`, usd(w.tier2), usd(pool2), usd(w.tier2 - pool2)], ['3 · Residual split', usd(w.tier3), usd(pool3), usd(w.tier3 - pool3)], ['Total distributions', usd(distributed), usd(w.tier1 + pool2 + pool3), usd(w.promote)]]} />

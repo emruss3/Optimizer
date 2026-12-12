@@ -197,7 +197,8 @@ describe('residential gross area, fixed-price decks and the area available for r
     const wb = await buildWorkbook({ ...selected, current: 'Downside', address: '1023', zoning: null, planLine: null, fin: tower.fin });
     const budget = wb.getWorksheet('05 Capex & Basis')!;
     expect(budget.getCell('D8').value).toBe(215);
-    expect(budget.getCell('E8').formula).toBe('C8*D8');
+    expect(budget.getCell('D8').dataValidation.operator).toBe('greaterThanOrEqual');
+    expect(budget.getCell('E8').formula).toBe('C8*IF(AND(ISNUMBER(D8),D8>=0),D8,NA())');
   });
 
   const office = [process.env.TEST_SOFFICE, process.env.PP_SOFFICE_PATH, '/usr/bin/soffice'].find((p): p is string => !!p && existsSync(p));

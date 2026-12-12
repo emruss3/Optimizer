@@ -17,6 +17,7 @@ import { createWorkbookIrr } from './workbookIrr';
  * another tab (01 Deal Summary shows its links black, as the reference does).
  */
 import type ExcelJS from 'exceljs';
+import { checkedLimit, rentalLimit, validateLimit } from './inputLimits';
 import type { FinancialsResult } from '../api/planFinancials';
 import { CASES, rentalInputIssue, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
 import { sitePricedSeparately, verticalLines } from './costLedger';
@@ -292,6 +293,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   const IN = (k: string) => {
     const a = A[k];
     if (!a) throw new Error(`07 Assumptions has no ${k}`);
+    const limit = rentalLimit(k);
+    if (limit) return checkedLimit(a, limit);
     return k === 'loan_ltc' ? checkedLoanShare(a) : k === 'land' ? checkedCost(a) : a;
   };
   const spec = (k: ModelKey): InputSpec => basis.inputs[k];
@@ -358,7 +361,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   sec7('C.  LEASE-UP');
   inRow('construction_months', 'Months after closing before occupancy begins to rise — construction period');
   fxRow('leaseup', 'Months of active lease-up after construction (units ÷ absorption, rounded up)', () => `MAX(1,ROUNDUP(${IN('units')}/MAX(0.1,${IN('absorption_units_per_month')}),0))`, N0, { unit: 'months' });
-  inRow('absorption_units_per_month', 'Absorption — net new leases per month');
+  inRow('absorption_units_per_month', 'Absorption — net new leases per month (model minimum 0.1)');
   fxRow('cw', 'Construction months, whole', () => `MAX(1,ROUND(${IN('construction_months')},0))`, N0, { unit: 'months', ind: 2 });
   fxRow('first', 'First month with homes', () => `${IN('cw')}+1`, N0, { unit: 'month', ind: 2 });
   fxRow('stab', 'Stabilization month', () => `${IN('cw')}+${IN('leaseup')}`, N0, { unit: 'month', ind: 2 });
@@ -414,7 +417,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   inRow('am_fee_pct', 'Asset-management fee, % of effective gross income');
   inRow('gp_coinvest_pct', 'GP co-invest, % of total equity');
   inRow('pref_rate', 'Preferred return, compounded');
-  inRow('tier2_lp_share', 'Tier 2 — LP share until the equity IRR reaches the hurdle');
+  inRow('tier2_lp_share', 'Tier 2 — LP share until the equity IRR reaches the hurdle (model minimum 1%)');
   inRow('tier2_hurdle_irr', 'Tier 2 hurdle (equity IRR)');
   inRow('tier3_lp_share', 'Tier 3 — LP share above the hurdle');
   fxRow('pref_m', 'Preferred return, monthly equivalent', () => `(1+${IN('pref_rate')})^(1/12)-1`, '0.0000%', { unit: '%', ind: 2, note: 'The waterfall runs monthly (03 section J), as the app computes it' });
@@ -574,7 +577,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     // A. hard cost: GSF × the typed rate, then the template's line items as shares of it
     cell(s, `B${row}`, 'A.  HARD COSTS — BUILDING AND SITE', { b: true }); row++;
     const hardRow = row;
-    lineRow(`${spec('hard_cost_psf').label} (GSF × rate)`, { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*D${hardRow}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
+    lineRow(`${spec('hard_cost_psf').label} (GSF × rate)`, { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*${checkedCost(`D${hardRow}`)}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
     // Stop cost and return formulas from using impossible floor areas, even after a paste.
     s.getCell(`C${hardRow}`).value = fx(`IF(${p08('$E$5')}="OK",${gsf},NA())`);
     green(`C${hardRow}`);
@@ -631,7 +634,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, included ? 'of which, residential building and fixed garage levels' : 'Quoted garage levels for reference only. Check the building allowance.', { i: true }); row++;
       const verticalRow = row;
       if (building && included) {
-        lineRow(building.line, { qty: fx(`C${hardRow}`), unit: (r.budget.hard - garage) / basis.program.gsf, total: `C${row}*D${row}`, ind: 2,
+        lineRow(building.line, { qty: fx(`C${hardRow}`), unit: (r.budget.hard - garage) / basis.program.gsf, total: `C${row}*${checkedCost(`D${row}`)}`, ind: 2,
           noteText: [building.qty_unit, building.code, building.note, hardEdited
             ? 'The selected budget includes your overrides. Residential cost is the remaining balance after the quoted garage levels.'
             : 'Residential rate per gross sq ft. Garage costs stay fixed when area changes.'].filter(Boolean).join(' · ') });
@@ -645,10 +648,12 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       if (included && hardEdited) {
         cell(s, `D${verticalRow}`, fx(`MAX(0,E${hardRow}-E${parkingRow})/C${hardRow}`), { fmt: ACC2 });
       } else if (included) {
+        validateCost(s.getCell(`D${verticalRow}`));
         cell(s, `D${hardRow}`, fx(`D${verticalRow}+E${parkingRow}/C${hardRow}`), { fmt: ACC2 });
         cell(s, `E${hardRow}`, fx(`E${verticalRow}+E${parkingRow}`), { fmt: ACC });
       }
     }
+    if (!s.getCell(`D${hardRow}`).formula) validateCost(s.getCell(`D${hardRow}`));
     const siteRow = row;
     lineRow('Separate site construction', { total: String(v.sitework), inTotal: true, key: 'sitework', noteText: srcText(spec('sitework').source) });
     A.sitework = p05(abs('E', siteRow));
@@ -771,6 +776,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
         const rentable = IN('rsf').split('!')[1]!;
         validateArea(s.getCell(`C${row}`), `AND(ISNUMBER(C${row}),C${row}>0,C${row}>=${rentable})`);
       }
+      const limit = rentalLimit(e.key);
+      if (limit) validateLimit(s.getCell(`C${row}`), limit);
       if (e.key === 'land') validateCost(s.getCell(`C${row}`));
       if (e.key === 'loan_ltc') validateLoanShare(s.getCell(`C${row}`));
       if (e.unit) note(s, `D${row}`, e.unit);
@@ -1400,6 +1407,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   }
 
   /* ---------------------------------------------------------------- 12 Checks */
+  let rentalStatus: string;
   {
     const s = ws.s12;
     title(s, 2, 'INDEPENDENT CHECKS — THE WORKBOOK AGAINST THE APP AND ITSELF', 8);
@@ -1443,6 +1451,10 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     test('Rentable area fits the building', `${p08('$E$5')}="OK"`, 'Review unit counts and net areas on 08 and the gross area on 07.');
     chk('Underwritten units (07) = unit mix (08)', IN('units'), units, ACC, 0.5, 'Control: the app\'s program');
     chk('Stabilized GPR on 11 = 08 rents × units × 12', p11(abs('E', R11.gpr)), r.stabilized.gpr, ACC, 1, 'Control: the app\'s stabilized GPR');
+    const limits = Object.keys(A).filter(k => rentalLimit(k)).map(k => `ISNUMBER(${IN(k)})`);
+    rentalStatus = at(SHEETS.s12, abs('G', row));
+    test('Rental assumptions are in range', `AND(${limits.join(',')},ISNUMBER(${IN5('hardA')}))`,
+      'Review building cost on 05 and the exit cap, lease-up, property taxes and partner shares on 07.');
     sec('D.  CAPITAL BUDGET AND MONTHLY DRAWS');
     chk('Capital program on 05 = sum of monthly draws on 03', `-(${TOTabs(R.hard)}+${TOTabs(R.exterior)}+${TOTabs(R.cont)}+${TOTabs(R.soft)}+${TOTabs(R.devfee)})`, IN5('capProgram'), ACC, 1, '03 rows 49, 51 and 56–58 against 05 section G');
     chk('Capex in uses (04) = capital program + permits (05)', p04(abs('C', C4.capex)), `${IN5('capProgram')}+${IN5('fees')}`, ACC, 1);
@@ -1509,7 +1521,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     const YK = (y: number) => colName(K + y - 1);
     title(s, 1, `${i.address.toUpperCase()}  —  DASHBOARD`, lastCol);
     cell(s, 'B2', fx(`"Debt: "&TEXT(${IN('loan_ltc')},"0%")&" of direct cost at SOFR + "&TEXT(${IN('loan_spread')}*10000,"0")&" bps ("&TEXT(${IN('rate')},"0.00%")&"), interest only  |  "&TEXT(${IN('units')},"#,##0")&" units, "&TEXT(${IN('gsf')},"#,##0")&" GSF${[i.zoning ? `, zoning ${i.zoning}` : '', i.planLine ? `  |  ${i.planLine.replace(/"/g, '\'')}` : ''].join('')}  |  ${i.current}"`), { i: true, sz: 9 });
-    note(s, 'B3', 'Dashboard reads from 04 Returns, 03 Proforma and 11 Pricing. Nothing on this page is typed.', { i: true });
+    cell(s, 'B3', fx(`IF(${rentalStatus}="PASS","Dashboard reads from 04 Returns, 03 Proforma and 11 Pricing. Nothing on this page is typed.","CHECK INPUTS — review the building cost on 05 and assumptions on 07 before using these returns.")`), { i: true, sz: 9 });
     bandRow(s, 5, { 2: 'USES', 3: 'AMOUNT', 4: '$ / UNIT', 5: '$ / SF', 6: '% TOTAL' }, 6);
     cell(s, 'H5', 'ANNUAL CASH FLOW', { b: true, rule: true });
     const un = IN('units'), rsf = IN('rsf');

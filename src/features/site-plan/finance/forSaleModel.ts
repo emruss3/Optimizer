@@ -16,6 +16,7 @@
  * Rates are fractions; money is dollars.
  */
 import { CASH_NOISE, fundingIssue, irrAnnual, loanToCostIssue, waterfall, type ModelValues, type Position } from './devModel';
+import { partnerShareIssue } from './inputLimits';
 
 import { solveLand } from './supportedLand';
 
@@ -133,7 +134,7 @@ const integer = (n: number, min: number) => Number.isInteger(n) && n >= min;
 const amount = (n: number, min = 0) => Number.isFinite(n) && n >= min;
 
 export function saleFundingIssue(v: ForSaleValues) {
-  const issue = fundingIssue(v);
+  const issue = fundingIssue(v) ?? partnerShareIssue(v);
   const f = v.facility;
   if (issue || !f) return issue;
   const invalid = (message: string) => ({ key: 'facility' as const, message });

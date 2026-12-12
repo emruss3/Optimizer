@@ -16,6 +16,7 @@ import { forSaleLand, runForSale, saleFundingIssue, saleProgramIssue, forSaleByY
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, activeSaleEvidence, type AppliedSaleEvidence, type SaleCompSet } from './SaleComps';
 import { exportForSaleWorkbook } from './exportWorkbook';
+import { inputPercent, SHARE_LIMITS } from './inputLimits';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { SalePhaseEditor, SaleFacilityEditor } from './AdvancedSaleInputs';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
@@ -107,7 +108,7 @@ const inputSections: Partial<Record<SaleSection, Spec['group'][]>> = {
 };
 
 const suffix: Record<Unit, string> = { usd: '', pct: '%', months: 'months', per_month: 'homes / mo', psf: '/ SF', sf: 'SF', homes: 'homes' };
-const shown = (u: Unit, v: number) => (u === 'pct' ? +(v * 100).toFixed(3) : u === 'usd' || u === 'psf' ? Math.round(v * 100) / 100 : +v.toFixed(2));
+const shown = (u: Unit, v: number) => (u === 'pct' ? inputPercent(v, 3) : u === 'usd' || u === 'psf' ? Math.round(v * 100) / 100 : +v.toFixed(2));
 
 const Field: React.FC<{ spec: Spec; value: number; edited: boolean; onSet: (v: number) => void; onReset: () => void }> = ({ spec, value, edited, onSet, onReset }) => {
   const fmt = (x: number) => ((spec.unit === 'usd' || spec.unit === 'psf') && Math.abs(x) >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(x));
@@ -311,8 +312,10 @@ export const ForSaleFinancials: React.FC<{
   const blocked = salePublicationBlock(values, r);
   const inputIssue = saleProgramIssue(values);
   const field = saleFundingIssue(values)?.key;
-  const fixSection = !field ? 'Home Mix & Sales'
-    : field === 'sitework' ? 'Development Budget' : field === 'land' ? 'Summary' : 'Financing & Cadence';
+  const invalidVertical = !inputIssue && !values.phases?.length && values.home_sf > 0 && !(values.vertical_psf > 0);
+  const fixSection = field && field in SHARE_LIMITS ? 'GP / LP Waterfall'
+    : field === 'sitework' || invalidVertical ? 'Development Budget'
+    : field === 'land' ? 'Summary' : field ? 'Financing & Cadence' : 'Home Mix & Sales';
   const design = saleDesignRows(fin.house_pricing);
   // by product and size (LIVE-3): present only when the engine priced each house plan from sales of its own product
   const byPlan = salePricesByPlan(fin);
@@ -367,7 +370,8 @@ export const ForSaleFinancials: React.FC<{
           setSection(fixSection);
           if (fixSection === 'Home Mix & Sales') setMarketOpened(true);
         }} className="ml-2 font-semibold underline">{fixSection === 'Summary' ? 'Open land assumptions'
-          : fixSection === 'Development Budget' ? 'Open sitework assumptions'
+          : fixSection === 'GP / LP Waterfall' ? 'Open waterfall assumptions'
+          : fixSection === 'Development Budget' ? invalidVertical ? 'Open construction assumptions' : 'Open sitework assumptions'
           : fixSection === 'Financing & Cadence' ? 'Open financing assumptions' : 'Open sale assumptions'}</button>}
       </p>}
       {!single && show('Summary') && <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-700" data-testid="fs-basis">
@@ -487,7 +491,9 @@ export const ForSaleFinancials: React.FC<{
         <Table cols={['Input', 'Value', 'Source']} maxW="" colW={['w-[15rem]', 'w-[13rem]', '']} rows={specs.filter(s => single
           ? s.key !== 'starts_per_month' && s.key !== 'sales_per_month'
           : s.key !== 'land' && !!inputSections[section]?.includes(s.group)).map(s => [
-          <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span></span>,
+          <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span>
+            {s.key === 'tier2_lp_share' && <span className="block text-xs text-gray-600">The waterfall applies a 1% minimum to positive shares.</span>}
+          </span>,
           <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined || (s.key === 'gc_fee_rate' && over.gc_fee_per_home !== undefined)} onSet={v => setOver(o => {
             const next = { ...o, [s.key]: s.key === 'gc_sitework_share' ? Math.min(1, Math.max(0, v)) : s.key === 'gc_fee_rate' ? Math.max(0, v) : v };
             if (s.key === 'gc_fee_rate') delete next.gc_fee_per_home;

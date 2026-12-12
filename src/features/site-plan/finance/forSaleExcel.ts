@@ -1,5 +1,6 @@
 import { createWorkbookIrr } from './workbookIrr';
 import { CASH_NOISE } from './devModel';
+import { SHARE_LIMITS, checkedLimit, validateLimit } from './inputLimits';
 /**
  * The for-sale Financials as a workbook in the firm's tab format (owner, 2026-12-01). Every input sits once on 07
  * Assumptions as a blue typed cell with a defined name and its source; 03 Proforma lays the rolling cadence out by
@@ -92,6 +93,9 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       put(s07, `C${row}`, i.values[sp.key], fmtFor(sp.unit), 'input', ['price_per_home', 'starts_per_month', 'sales_per_month', 'vertical_psf', 'land'].includes(sp.key));
       if (sp.key === 'land' || sp.key === 'sitework') validateCost(s07.getCell(`C${row}`));
       if (sp.key === 'loan_ltc') validateLoanShare(s07.getCell(`C${row}`));
+      if (sp.key === 'gp_coinvest_pct' || sp.key === 'tier2_lp_share' || sp.key === 'tier3_lp_share') {
+        validateLimit(s07.getCell(`C${row}`), SHARE_LIMITS[sp.key]);
+      }
       text(s07, `D${row}`, unitText[sp.unit] ?? '');
       text(s07, `E${row}`, `${sp.chosen ? 'Chosen · ' : ''}${sp.source}`, { note: true }); text(s07, `F${row}`, sp.ref, { note: true });
       name(`in_${sp.key}`, `'07 Assumptions'!$C$${row}`);
@@ -116,6 +120,10 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['calc_rate', 'Loan rate, all-in', 'in_sofr+in_loan_spread', PCT],
     ['calc_pref_m', 'Preferred return, monthly', '(1+in_pref_rate)^(1/12)-1', '0.0000%'],
     ['calc_hurdle_m', 'Tier 2 hurdle, monthly', '(1+in_tier2_hurdle_irr)^(1/12)-1', '0.0000%'],
+    // Validate pasted entries before applying the same Tier 2 floor as the monthly waterfall.
+    ['calc_gp_coinvest_pct', 'GP co-invest share', checkedLimit('in_gp_coinvest_pct', SHARE_LIMITS.gp_coinvest_pct), PCT],
+    ['calc_tier2_lp_share', 'Tier 2 share applied (1% minimum)', `MAX(0.01,${checkedLimit('in_tier2_lp_share', SHARE_LIMITS.tier2_lp_share)})`, PCT],
+    ['calc_tier3_lp_share', 'Tier 3 share applied', checkedLimit('in_tier3_lp_share', SHARE_LIMITS.tier3_lp_share), PCT],
   ];
   for (const [n, label, fx, fmt] of calcs) { text(s07, `A${row}`, n); text(s07, `B${row}`, label); put(s07, `C${row}`, f(fx), fmt); name(n, `'07 Assumptions'!$C$${row}`); row++; }
 
@@ -291,17 +299,17 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     put(s03, `${c}${R.capPaid}`, f(`MIN(${c}${R.cap1},${c}${R.distr}-${c}${R.prefPaid})`));
     put(s03, `${c}${R.tier1}`, f(`${c}${R.prefPaid}+${c}${R.capPaid}`));
     put(s03, `${c}${R.after1}`, f(`${c}${R.distr}-${c}${R.tier1}`));
-    put(s03, `${c}${R.tier2}`, f(`MIN(${c}${R.after1},MAX(0,${c}${R.hurdle1}-${c}${R.tier1})/MAX(0.01,in_tier2_lp_share))`));
+    put(s03, `${c}${R.tier2}`, f(`MIN(${c}${R.after1},MAX(0,${c}${R.hurdle1}-${c}${R.tier1})/calc_tier2_lp_share)`));
     put(s03, `${c}${R.tier3}`, f(`${c}${R.after1}-${c}${R.tier2}`));
-    put(s03, `${c}${R.pool}`, f(`${c}${R.tier1}+${c}${R.tier2}*MAX(0.01,in_tier2_lp_share)+${c}${R.tier3}*in_tier3_lp_share`));
-    put(s03, `${c}${R.promote}`, f(`${c}${R.tier2}*(1-MAX(0.01,in_tier2_lp_share))+${c}${R.tier3}*(1-in_tier3_lp_share)`));
+    put(s03, `${c}${R.pool}`, f(`${c}${R.tier1}+${c}${R.tier2}*calc_tier2_lp_share+${c}${R.tier3}*calc_tier3_lp_share`));
+    put(s03, `${c}${R.promote}`, f(`${c}${R.tier2}*(1-calc_tier2_lp_share)+${c}${R.tier3}*(1-calc_tier3_lp_share)`));
     put(s03, `${c}${R.capEnd}`, f(`${c}${R.cap1}-${c}${R.capPaid}`));
     put(s03, `${c}${R.prefEnd}`, f(`${c}${R.pref1}-${c}${R.prefPaid}`));
     put(s03, `${c}${R.hurdleEnd}`, f(`${c}${R.hurdle1}-${c}${R.pool}`));
-    put(s03, `${c}${R.lpIn}`, f(`${c}${R.contrib}*(1-in_gp_coinvest_pct)`));
-    put(s03, `${c}${R.gpIn}`, f(`${c}${R.contrib}*in_gp_coinvest_pct`));
-    put(s03, `${c}${R.lpOut}`, f(`${c}${R.pool}*(1-in_gp_coinvest_pct)`));
-    put(s03, `${c}${R.gpCoOut}`, f(`${c}${R.pool}*in_gp_coinvest_pct`));
+    put(s03, `${c}${R.lpIn}`, f(`${c}${R.contrib}*(1-calc_gp_coinvest_pct)`));
+    put(s03, `${c}${R.gpIn}`, f(`${c}${R.contrib}*calc_gp_coinvest_pct`));
+    put(s03, `${c}${R.lpOut}`, f(`${c}${R.pool}*(1-calc_gp_coinvest_pct)`));
+    put(s03, `${c}${R.gpCoOut}`, f(`${c}${R.pool}*calc_gp_coinvest_pct`));
     put(s03, `${c}${R.lpNet}`, f(`${c}${R.lpOut}-${c}${R.lpIn}`));
     put(s03, `${c}${R.gpCoNet}`, f(`${c}${R.gpCoOut}-${c}${R.gpIn}`));
     put(s03, `${c}${R.gpNet}`, f(`${c}${R.gpCoNet}+${c}${R.promote}`));
