@@ -35,6 +35,7 @@ export interface CompRecommendation { unitType: UnitType; rent: number | null; n
 export interface FinanceBasis {
   program: Program;
   programNote: string;
+  planStudyNote?: string;
   inputs: Record<ModelKey, InputSpec>;
   feeLines: CostLine[];
   costLedger: ReturnType<typeof rentalCostLedger>;
@@ -110,16 +111,17 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     gsf: i.gsf ?? hardLine?.qty ?? 0,
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
-  const financed = fin.unit_program?.units ?? null;
+  const financed = fin.unit_program?.units ?? fin.units ?? null;
   // what limits the financed count and what it costs, when the engine says (owner, 12-10)
   const limits = parseMfCountLimits(fin.unit_program?.limits);
   const limitNote = i.limitLine ?? (limits ? mfCountLimitNote(limits) : null);
   const programNoteBase = useFittedMix ? `${financed} units from the selected typical-floor test fit. Rents remain based on market evidence.`
-    : financed != null && i.drawnUnits != null && financed !== i.drawnUnits
+    : financed == null ? 'The priced apartment count is unavailable.'
+    : i.drawnUnits != null && financed !== i.drawnUnits
     ? (limitNote
       ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}. ${limitNote}`
       : `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`)
-    : `${financed ?? i.drawnUnits ?? 0} units from the plan, mix sized by the engine from the local rent comps.${limitNote ? ` ${limitNote}` : ''}`;
+    : `${financed} units from the plan, mix sized by the engine from the local rent comps.${limitNote ? ` ${limitNote}` : ''}`;
   const programNote = `${programNoteBase}${i.plateNote ? ` ${i.plateNote}` : ''}`;
 
   const compFlag = flags.find(f => f.startsWith('rents_from_rent_comps:'));
@@ -212,7 +214,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const exitCap = inputs.exit_cap.value;
   const radius = src.comp_radius_mi ?? 3;
   return {
-    program, programNote, inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
+    program, programNote, ...(i.plateNote ? { planStudyNote: i.plateNote } : {}), inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
     recommendations: compRecommendations(src.comps, radius),
     sources: src,
     // the downside and upside move the exit cap by the registry's spreads; other changes are the user's, per case
@@ -261,7 +263,8 @@ export function editedBasis(basis: FinanceBasis, edits: ProgramEdits | undefined
   return {
     ...basis,
     program: { ...p, units, netSf, gsf: edits.gsf ?? p.gsf },
-    programNote: `Program edited here: ${n} homes${edits.gsf ? `, ${Math.round(edits.gsf).toLocaleString('en-US')} GSF` : ''} (the plan's figures are the source; reset to return to them).`,
+    programNote: `Edited scenario · ${n} homes${edits.gsf != null ? `, ${Math.round(edits.gsf).toLocaleString('en-US')} GSF` : ''}. Reset to return to the plan.`
+      + (basis.planStudyNote ? ` Original plan · ${basis.planStudyNote}` : ''),
   };
 }
 

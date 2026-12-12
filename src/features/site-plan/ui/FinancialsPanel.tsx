@@ -11,7 +11,7 @@ import { ProgressRing } from './ProgressRing';
 import { returnsLandBasis } from '../finance/supportedLand';
 import { foldBudgetCredits } from '../finance/budgetCredits';
 import { mfBindingClause, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
-import { programColumns } from './unitMixReconcile';
+import { programColumns, programRows } from './unitMixReconcile';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${strong ? 'font-semibold text-gray-900 border-t border-gray-200 mt-0.5 pt-1' : 'text-gray-700'}`} data-testid={testid}>
@@ -120,7 +120,7 @@ export const FinancialsPanel: React.FC<{
       </div>
       {financed != null && (
         <div className="text-[11px] text-gray-700" data-testid="financials-units" data-differ={unitsDiffer ? 'true' : 'false'}>
-          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limitLine ? '' : limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : mixDiffer ? ' (the same count as the plan)' : ' (the same as the plan)'}
+          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limitLine ? '' : limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : drawnUnits != null ? ' (the same count as the plan)' : ''}
           {limitLine ? <span data-testid="financials-count-limit" data-binding="page"> · {limitLine}</span>
             : limits && <span data-testid="financials-count-limit" data-binding={limits.binding}> · {mfCountLimitNote(limits)}</span>}
           {mixDiffer && drawnMix && financedMix && <span data-testid="financials-mix-differ"> · the mix differs: in the plan {mixWords(drawnMix)}; financed {mixWords(financedMix)}, sized to the market's rents and shares.</span>}
@@ -189,7 +189,7 @@ export const FinancialsPanel: React.FC<{
         <Card title={`Unit program${f.unit_program.n_comps ? ` · rents from ${f.unit_program.n_comps} comps` : ''}`} testid="financials-program">
           <table className="w-full text-right tabular-nums">
             <thead className="text-gray-500"><tr><th className="text-left font-normal">Type</th><th className="font-normal">Units</th>{columns && <th className="font-normal">In the plan</th>}{columns?.platesMix && <th className="font-normal">Plates draw</th>}<th className="font-normal">Share</th><th className="font-normal">Net SF</th><th className="font-normal">Rent / month</th><th className="font-normal">Share cap</th></tr></thead>
-            <tbody>{f.unit_program.by_type.map(t => (
+            <tbody>{programRows(f.unit_program.by_type, columns, financed).map(t => (
               <tr key={t.unit_type} className="border-t border-gray-100"><td className="text-left">{t.unit_type}</td><td>{t.units ?? '—'}</td>{columns && <td className={(columns.planMix[t.unit_type] ?? 0) !== (t.units ?? 0) ? 'text-amber-700' : ''}>{columns.planMix[t.unit_type] ?? 0}</td>}{columns?.platesMix && <td className={(columns.platesMix[t.unit_type] ?? 0) !== (columns.planMix[t.unit_type] ?? 0) ? 'text-amber-700' : ''}>{columns.platesMix[t.unit_type] ?? 0}</td>}<td>{pct(t.share, 0)}</td><td>{t.net_sf ?? '—'}</td><td>{usd(t.rent_month)}</td><td>{pct(t.share_cap, 0)}</td></tr>
             ))}</tbody>
             {columns && (

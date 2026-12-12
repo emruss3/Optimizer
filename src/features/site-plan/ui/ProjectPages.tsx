@@ -35,7 +35,7 @@ import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeck
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
 export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
 import { ProgressRing } from './ProgressRing';
-import { programColumns } from './unitMixReconcile';
+import { programColumns, programRows } from './unitMixReconcile';
 
 /* ── header ────────────────────────────────────────────────────────────── */
 
@@ -898,7 +898,7 @@ export const FinancialsPage: React.FC<{
             {f.unit_program?.by_type?.length
               ? <>
                 <T head={['Type', 'Units financed', ...(columns ? ['In the plan'] : []), ...(columns?.platesMix ? ['Plates draw'] : []), 'Share', 'Net SF', 'Rent / month']}
-                  rows={[...f.unit_program.by_type].sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(columns ? [String(columns.planMix[t.unit_type] ?? 0)] : []), ...(columns?.platesMix ? [String(columns.platesMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])
+                  rows={programRows(f.unit_program.by_type, columns, financed).slice().sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(columns ? [String(columns.planMix[t.unit_type] ?? 0)] : []), ...(columns?.platesMix ? [String(columns.platesMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])
                     .concat(columns ? [['Total', String(f.unit_program.by_type.reduce((s, t) => s + (t.units ?? 0), 0)), String(columns.planTotal), ...(columns.platesTotal != null ? [String(columns.platesTotal)] : []), '', '', '']] : [])} />
                 {columns?.note && <p className="mt-1 text-[13px] text-gray-600" data-testid="financials-page-program-columns">{columns.note}</p>}
               </>

@@ -7,6 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { replayApartments553602 } from './replay';
+import { reconcileApartments } from '../api/apartmentReconciliation';
 import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
 import { knownGap, tie } from './rows';
 import { parkingDrawnTotal } from '../ui/parkingCounts';
@@ -256,6 +257,17 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     closesWhen: 'the drawing states the gross floor area the plan reports (five residential floors over the podium), with the garage level named apart',
     today: { 'plan summary': 306033, 'drawing (footprint x 6 levels)': 367242 },
   }, () => ({ 'plan summary': plan.metrics.totalBuiltSF, 'drawing (footprint x 6 levels)': Math.round(plan.drawing.grossSqFt) }));
+
+  it('NUM-12 keeps the recorded 310-home plan, 299 drawings and 349 priced homes distinct', () => {
+    const result = reconcileApartments({
+      homes: plan.sheet.units, planMix: plan.drawnMix, floors: floorScheduleCheck(plan.site.scene),
+      fit: plan.fit, price: PRICED_553602,
+    });
+    expect(result.status).toBe('unsupported');
+    expect(result.note).toContain('299 homes against 310 in the plan, 11 fewer');
+    expect(result.note).toContain('Pricing uses 349 homes against 310 in the plan');
+    expect(total(plan.workbook.units)).toBe(349);
+  });
 
   knownGap('homes drawn against homes financed', {
     owner: 'NUM-1',

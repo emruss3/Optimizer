@@ -201,6 +201,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type DocumentsWorkbook, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
+import { apartmentUnitsEdited, reconcileApartments } from './api/apartmentReconciliation';
 import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
 import { designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { removePlanParking } from './api/manualParkingEdit';
@@ -4910,9 +4911,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const floorSchedule=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits?floorScheduleCheck(scene):null,[fitBasisKey,scene,metrics?.totalUnits]);
   const homeCount=useMemo(()=>floorSchedule&&metrics?.totalUnits?homeCountReading(floorSchedule,metrics.totalUnits):null,[floorSchedule,metrics?.totalUnits]);
   const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
-  // what the plates draw by type, beside the plan's mix in the Financials' unit program (one source with the sentence)
-  const financialsPlatesMix=useMemo(()=>floorSchedule&&homeCount&&!homeCount.agrees
-    ?Object.fromEntries(floorSchedule.types.map(t=>[t.type,t.drawn])) as Record<string,number>:null,[floorSchedule,homeCount]);
   const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
     <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
@@ -5092,7 +5090,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       metro: src?.market?.[0]?.market ?? src?.market_rent?.[0]?.market ?? null,
     });
   }, [parcel.municipality_name, parcel.address, sourcesForParcel]);
-  const financeNote = [plateNote, drawnMixGap].filter((s): s is string => !!s).join(' ') || null;
+  // Reporting only. Use the current answer after usePlanPricing has checked its revision.
+  const apartmentCheck = useMemo(() => financialsSheet?.kind === 'mf' ? reconcileApartments({
+    homes: financialsSheet.units, planMix: financialsDrawnMix, floors: floorSchedule, fit: apartmentFit, price: pricedFin,
+  }) : null, [financialsSheet, financialsDrawnMix, floorSchedule, apartmentFit, pricedFin]);
+  const financialsPlatesMix = apartmentCheck?.platesMix ?? null;
+  const apartmentNote = plateNote ? apartmentCheck?.details : apartmentCheck?.note;
+  const financialsFloorNote = [plateNote, apartmentNote].filter(Boolean).join(' ') || null;
+  const financeNote = [financialsFloorNote, drawnMixGap].filter((s): s is string => !!s).join(' ') || null;
   const selectedModel = useMemo(() => {
     if (!pricedFin || !financialsSheet?.units || !planRevisionForPricing || sourcesForParcel?.status !== 'done') return null;
     const identity = {
@@ -5456,6 +5461,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0),
     parkingVerificationReason: metrics?.parkingStatus === 'needs_verification'
       ? metrics.parkingStatusReason || 'Parking needs verification.' : null,
+    apartments: apartmentCheck,
+    apartmentUnitsEdited: selectedModel?.kind === 'rental'
+      && apartmentUnitsEdited(selectedModel.planBasis.program, selectedModel.selected.basis.program),
     fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
   });
   const pricingCaveat = conditionalPricing(feasibility);
@@ -6034,7 +6042,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .slice(0, 12);
     if (pedestrianNote) diligence.unshift(pedestrianNote);
     if (costLedgerReview.length) diligence.unshift(...costLedgerReview.map(issue => `Budget basis — ${issue}`));
-    if (plateNote) diligence.unshift(plateNote);
+    if (financialsFloorNote) diligence.unshift(financialsFloorNote);
     const productKind = financialsSheet?.kind ?? (hasApartmentBuildings ? 'mf'
       : townhomeGeometryOnSheet ? 'th' : sfV1OnSheet ? 'sf' : null);
     const forSale = productKind === 'sf' || productKind === 'th';
@@ -7685,7 +7693,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={financialsFloorNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7831,7 +7839,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={financialsFloorNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}
