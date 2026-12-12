@@ -1,8 +1,11 @@
 import type { FinancialsResult } from '../api/planFinancials';
-import { byYear, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
+import type { apartmentFitTakeoff } from '../render3d/apartmentFitTakeoff';
+import type { FloorScheduleCheck } from '../render3d/floorSchedule';
+import { byYear, programAreaIssue, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
 import { salePublicationBlock } from './forSalePresentation';
 import { forSaleByYear, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { CASES, caseValues, editedBasis, rentalInputIssue, type CaseName, type FinanceBasis } from './inputs';
+import { activeBudgetLines, budgetSplit } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
 
 type ReceiptJSON = null | boolean | number | string | ReceiptJSON[] | { [key: string]: ReceiptJSON };
@@ -17,6 +20,8 @@ export function createPublicationReceipt(identity: {
   engineVersion?: string | null | undefined;
   scenario: string;
   takeoff: object;
+  /** Identifies the apartment drawings included in the publication, independently of priced inputs. */
+  floorEvidenceId?: string;
 }, assumptions: unknown) {
   function freeze(value: ReceiptJSON): ReceiptJSON {
     if (value && typeof value === 'object') {
@@ -29,6 +34,7 @@ export function createPublicationReceipt(identity: {
   const assumptionsHash = publishingReceipt('assumptions', identity.modelVersion, identity.scenario, assumptions);
   const runId = publishingReceipt(identity.revision, identity.modelVersion, identity.scenario, [
     identity.parcelId, identity.optionId, identity.product, identity.engineVersion ?? null, takeoff, assumptionsHash,
+    ...(identity.floorEvidenceId ? [identity.floorEvidenceId] : []),
   ]);
   return Object.freeze({ ...identity, takeoff, assumptionsHash, runId, basis: 'selected detailed' as const });
 }
@@ -36,7 +42,12 @@ export function createPublicationReceipt(identity: {
 export function selectedRentalScenario(plan: FinanceBasis, current: CaseName, overrides: Overrides) {
   const basis = editedBasis(plan, overrides.program);
   const cases = Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ReturnType<typeof caseValues>>;
-  return { basis, cases, model: runModel(basis.program, cases[current]) };
+  const lines = activeBudgetLines(overrides, current, basis.costLedger);
+  const budgetSplitAtExport = {
+    hard: budgetSplit(lines, 'hard'), soft: budgetSplit(lines, 'soft'),
+    allInRate: overrides[current]?.hard_cost_psf,
+  };
+  return { basis, cases, model: runModel(basis.program, cases[current]), areaIssue: programAreaIssue(basis.program), budgetSplitAtExport };
 }
 
 const lp = (p: Position) => ({ equity: p.invested, profit: p.profit, irr_annual: p.irr, equity_multiple: p.multiple });
@@ -57,6 +68,7 @@ function projectIdentity(fin: FinancialsResult) {
 }
 
 export function publishRental(fin: FinancialsResult, current: CaseName, selected: ReturnType<typeof selectedRentalScenario>): FinancialsResult {
+  if (selected.areaIssue) throw new Error(selected.areaIssue);
   const { model: r, basis, cases } = selected;
   const issue = rentalInputIssue(cases);
   if (issue) throw new RangeError(issue);
@@ -121,12 +133,36 @@ export function publishForSale(fin: FinancialsResult, v: ForSaleValues, r: ForSa
   };
 }
 
-/** Short deterministic identifier for the actual model inputs, not a server run or a sign-off. */
-export function publishingReceipt(planKey: string, modelVersion: string, scenario: string, inputs: unknown) {
-  const raw = JSON.stringify([planKey, modelVersion, scenario, inputs], (_key, value) =>
+function canonicalJSON(input: unknown) {
+  return JSON.stringify(input, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
       : value);
+}
+
+type FloorFit = NonNullable<ReturnType<typeof apartmentFitTakeoff>>;
+type ScheduleEvidence = Omit<FloorScheduleCheck, 'floors'> & { floors?: FloorScheduleCheck['floors'] | undefined };
+type FitEvidence = Omit<FloorFit, 'ledger'> & { ledger?: FloorFit['ledger'] | undefined };
+
+/** A floor can change at the same plan revision. Sort copies, retaining every repeated or missing record. */
+export function apartmentFloorEvidenceId(method: string, schedule: ScheduleEvidence | null, fit: FitEvidence | null) {
+  const rows = (items: readonly object[]) => items.map(canonicalJSON).sort();
+  const byBuilding = (items: readonly { buildingIds: string[] }[]) =>
+    rows(items.map(row => ({ ...row, buildingIds: [...row.buildingIds].sort() })));
+  return publishingReceipt('apartment-floors', method, 'v1', {
+    schedule: schedule && {
+      scheduled: schedule.scheduled, drawn: schedule.drawn, types: rows(schedule.types),
+      buildings: byBuilding(schedule.buildings), floors: schedule.floors ? byBuilding(schedule.floors) : null,
+    },
+    fit: fit && {
+      units: fit.units, mix: fit.mix, unavailableBuildings: [...fit.unavailableBuildings].sort(), ledger: fit.ledger ? rows(fit.ledger) : null,
+    },
+  });
+}
+
+/** Short deterministic identifier for the actual model inputs, not a server run or a sign-off. */
+export function publishingReceipt(planKey: string, modelVersion: string, scenario: string, inputs: unknown) {
+  const raw = canonicalJSON([planKey, modelVersion, scenario, inputs]);
   let hash = 2166136261;
   for (let i = 0; i < raw.length; i++) hash = Math.imul(hash ^ raw.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(16).padStart(8, '0');

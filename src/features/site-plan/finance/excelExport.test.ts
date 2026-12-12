@@ -181,6 +181,58 @@ describe('the Excel export, in the reference pro forma format', () => {
   });
 
   const soffice = [process.env.TEST_SOFFICE, process.env.PP_SOFFICE_PATH, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
+  const assumption = (wb: ExcelJS.Workbook, label: string) => {
+    const sheet = wb.getWorksheet('07 Assumptions')!;
+    const row = sheet.getColumn(2).values.findIndex(v => typeof v === 'string' && v.startsWith(label));
+    expect(row, label).toBeGreaterThan(0);
+    return sheet.getCell(row, 3);
+  };
+  it('validates rental assumptions and uses their guarded values in calculations', async () => {
+    const wb = await build();
+    const p = wb.getWorksheet('03 Proforma')!;
+    const c = monthCol(p, 1);
+    const checks = wb.getWorksheet('12 Checks')!;
+    const status = checks.getCell(checks.getColumn(3).values.findIndex(v => v === 'Rental assumptions are in range'), 7);
+    for (const [name, condition, consumer] of [
+      ['Exit cap — Base', '>0', wb.getWorksheet('11 Pricing')!.getCell('C8')],
+      ['Absorption — net', '>0', assumption(wb, 'Months of active lease-up')],
+      ['GP co-invest,', '>=0,<=1', p.getCell(`${c}168`)],
+      ['Tier 2 — LP share', '>0,<=1', p.getCell(`${c}88`)],
+      ['Tier 3 — LP share', '>=0,<=1', p.getCell(`${c}91`)],
+      ['Tax rate per $100', '>=0', assumption(wb, 'SELECTED REAL ESTATE TAX BILL')],
+      ['Assessment ratio', '>=0', assumption(wb, 'SELECTED REAL ESTATE TAX BILL')],
+      ['Assessor appraisal of the completed project', '>=0', assumption(wb, 'Assessor appraisal — direct cost')],
+    ] as const) {
+      const input = assumption(wb, name);
+      const rules = (ref: string) => `AND(ISNUMBER(${ref}),${condition.split(',').map(bound => ref + bound).join(',')})`;
+      expect(input.dataValidation).toMatchObject({ type: 'custom', formulae: [rules(input.address)], errorStyle: 'stop', allowBlank: false });
+      const ref = `'07 Assumptions'!$C$${input.row}`;
+      const guarded = `IF(${rules(ref)},${ref},NA())`;
+      expect(consumer.formula).toContain(guarded);
+      expect(status.formula).toContain(guarded);
+    }
+    expect(wb.getWorksheet('05 Capex & Basis')!.getCell('D8').dataValidation.operator).toBe('greaterThanOrEqual');
+  });
+  it.runIf(!!soffice)('flags pasted invalid rental assumptions on the dashboard and in the calculations', async () => {
+    const wb = await build();
+    assumption(wb, 'Exit cap — Base').value = 0;
+    assumption(wb, 'Absorption — net').value = 0;
+    assumption(wb, 'Tax rate per $100').value = -1;
+    assumption(wb, 'GP co-invest,').value = 1.25;
+    wb.getWorksheet('05 Capex & Basis')!.getCell('D8').value = -175;
+    const dir = mkdtempSync(join(tmpdir(), 'fin5-ranges-'));
+    const src = join(dir, 'in.xlsx');
+    await wb.xlsx.writeFile(src);
+    execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.readFile(join(dir, 'out', 'in.xlsx'));
+    expect(out.getWorksheet('01 Deal Summary')!.getCell('B3').result).toMatch(/CHECK INPUTS/);
+    expect(out.getWorksheet('12 Checks')!.getCell('G5').result).toBe('FAILS — REVIEW');
+    for (const cell of [
+      out.getWorksheet('11 Pricing')!.getCell('C8'), assumption(out, 'Months of active lease-up'),
+      assumption(out, 'SELECTED REAL ESTATE TAX BILL'), out.getWorksheet('05 Capex & Basis')!.getCell('E8'),
+    ]) expect(cell.result).toEqual({ error: '#N/A' });
+  }, 240000);
   it.runIf(!!soffice)('recalculated, the vertical split without site work still totals the vertical cost and 12 Checks has no FAIL', async () => {
     const vb = buildBasis({ fin: verticalFin, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 };
@@ -259,9 +311,16 @@ describe('the Excel export, with the garage priced level by level (1023 21st Ave
     expect(total('Structured parking, level B1')).toBe(7_965_881);
     // the engine's garage credit is folded into the building line: no negative row, and the memo rows add to the building
     expect(at('Garage inside the building rate')).toBe(-1);
-    expect(total('Building hard cost, garage priced by level below')).toBe(60_232_356);
-    expect(total('Structured parking, all levels (memo)')).toBe(15_118_718);
-    expect(total('Building hard cost, garage priced by level below') + total('Structured parking, all levels (memo)')).toBe(PRICED_553602.uses!.building);
+    const residential = at('Building hard cost, garage priced by level below'), garage = at('Structured parking, all levels (memo)');
+    expect(s.getCell(`D${residential}`).dataValidation.operator).toBe('greaterThanOrEqual');
+    expect(s.getCell(`E${residential}`).formula).toBe(`C${residential}*IF(AND(ISNUMBER(D${residential}),D${residential}>=0),D${residential},NA())`);
+    const vertical = gb.program.gsf * Number(s.getCell(`D${residential}`).value);
+    expect(vertical).toBeCloseTo(60_232_356, 2);
+    expect(s.getCell(`E${garage}`).formula).toBe(`SUM(E${at('Structured parking, level P1')}:E${at('Structured parking, level B1')})`);
+    const decks = total('Structured parking, level P1') + total('Structured parking, level B1');
+    expect(decks).toBe(15_118_718);
+    expect(s.getCell('E8').formula).toBe(`E${residential}+E${garage}`);
+    expect(vertical + decks).toBeCloseTo(PRICED_553602.uses!.building!, 2);
     // the basement dig is site work: listed once, under Separate site construction
     expect(at('Earthwork excavation (basement')).toBeGreaterThan(at('Separate site construction'));
     expect(at('Structured parking, level P1')).toBeLessThan(at('Separate site construction'));

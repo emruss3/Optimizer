@@ -45,15 +45,18 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function useHomeRecovery(parcel: string, elements: Element[], schedule: ScheduleKey,
   history: History | null, assignments: React.RefObject<{ parcel: string; list: HomeAssignment[] }>) {
   const actor = useBrowserActor(parcel);
-  const savedSheets = useRef(new WeakMap<Element[], string>());
+  // A draft belongs to the sheet before its first edit. Completing the last garage
+  // can change the drawing's stall count without changing that original sheet.
+  const sheetOrigins = useRef(new WeakMap<Element[], { id?: string; schedule: ScheduleKey }>());
   const active = history?.current === elements ? history : null;
   const base = active?.past[0]?.elements ?? elements;
-  const { units, stalls, status } = schedule ?? {};
+  const origin = sheetOrigins.current.get(base);
+  const { units, stalls, status } = (origin ? origin.schedule : schedule) ?? {};
   const key = useMemo(() => {
     if (!actor || !residentialHomes(base).length) return null;
     const revision = planRevision(base, { units: units ?? null, stalls: stalls ?? null, status: status ?? null });
-    return recoveryKey(actor, parcel, JSON.stringify([savedSheets.current.get(base), revision, appearanceRevision(base)]));
-  }, [actor, parcel, base, units, stalls, status]);
+    return recoveryKey(actor, parcel, JSON.stringify([origin?.id, revision, appearanceRevision(base)]));
+  }, [actor, parcel, base, origin?.id, units, stalls, status]);
 
   const [record, setRecord] = useState<RecordAtKey | null>(null);
   const [error, setError] = useState('');
@@ -127,5 +130,5 @@ export function useHomeRecovery(parcel: string, elements: Element[], schedule: S
       }
     };
   }, []);
-  return { offer, check, discard, error, setError, savedSheets, captureSave };
+  return { offer, check, discard, error, setError, sheetOrigins, captureSave };
 }

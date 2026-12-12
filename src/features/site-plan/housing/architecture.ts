@@ -4,7 +4,7 @@ import { drawWindowRoom, type WindowRoom } from '../ui/architecture/windowRooms'
 import type { Surface } from '../ui/renderModel';
 import { type HomeDesign, type Point, type Rect, type Face, type Finish } from './originalDesigns';
 import { drawOakviewRoof } from './oakviewRoof';
-import { drawLanesPhotoFacade, photoFacadeY } from './lanesPhotoFacades';
+import { drawLanesPhotoFacade, entryPlinthDepthM, photoFacadeY } from './lanesPhotoFacades';
 import { designBounds, floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
 
 export const canonicalFront: Wall = { a: [0, 0], t: [1, 0], n: [0, -1], len: 1 };
@@ -214,6 +214,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   const streetFinish = home.frontFinishStudy;
   const streetFascia = streetFinish === 'recessed-balcony' ? FRAME : streetFinish === 'quiet-trim' ? tone(trim, 0.76) : trim;
   const ring = ([x, y, w, d]: Rect) => f.ring(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
+  const plinthFt = entryPlinthDepthM(home) / FT;
   let roomViews = 0;
   const dressed = new Set<string>();
   for (let floor = 0; floor < home.levels.length; floor++) {
@@ -234,9 +235,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       // producing a false dark belt in the path-traced exterior.
       const inset = floor > 0 && (wing || !home.rearLoadPrecedent) ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
       const slab = (left: number, front: number, width: number, depth: number) => {
-        if (width <= 2 * inset || depth <= 2 * inset) return;
+        // The street finish already fills this strip down to grade. End the slab
+        // at its back face so concrete and cladding never share the exterior.
+        const rim = floor === 0 && front === 0 ? plinthFt : 0;
+        if (width <= 2 * inset || depth <= 2 * inset + rim) return;
         kit.prism(
-          ring([left + inset, front + inset, width - 2 * inset, depth - 2 * inset]),
+          ring([left + inset, front + inset + rim, width - 2 * inset, depth - 2 * inset - rim]),
           floor === 0 ? 0 : z - 0.11,
           floor === 0 ? z : 0.11,
           floor === 0 ? mat(150, 139, 124, 'concrete') : wing ? wallMat(wing.finish) : trim,
@@ -811,6 +815,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   return model;
 }
 
+const directionalFinishes = new Set<Surface>([
+  'siding', 'batten', 'brick', 'metal', 'ashlar', 'shingle', 'shake-cladding',
+  'residential-lap', 'residential-batten', 'residential-brick', 'residential-seam', 'residential-ashlar', 'residential-shingle',
+]);
+
 /** An authored house is located by its fixed origin and a second point on its positive x axis. */
 export function placedArchitecture(
   h: HomeDesign,
@@ -867,7 +876,18 @@ export function placedArchitecture(
       if (slab.approach.facing) slab.approach.facing = placeVector(slab.approach.facing);
     }
   }
-  for (const face of [...model.glass, ...model.flats]) face.polygon = placeRing(face.polygon);
+  for (const pane of model.glass) pane.polygon = placeRing(pane.polygon);
+  for (const face of model.flats) {
+    const p = placeRing(face.polygon);
+    face.polygon = p;
+    if (!reflected || !face.surface || !directionalFinishes.has(face.surface) || (p.length !== 3 && p.length !== 4)) continue;
+    // siteScene.plane projects along the first edge. Start the reversed ring
+    // on that same edge, keeping the courses upright and the quad diagonal intact.
+    // A closed dormer triangle needs a fresh closing point for the deck lift.
+    face.polygon = p.length === 4 && p[0]!.every((v, i) => v === p[3]![i])
+      ? [p[2]!, p[3]!, p[1]!, [...p[2]!]]
+      : [...p.slice(-2), ...p.slice(0, -2)];
+  }
   model.shrubs = model.shrubs.map(([x, y, radius]) => [...placePoint([x, y]), radius]);
   return model;
 }

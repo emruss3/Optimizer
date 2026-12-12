@@ -11,7 +11,7 @@ import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
 import type { LandTerms } from './supportedLand';
 import { activeBudgetLines, budgetRates, type BudgetEdits } from './budgetEdits';
-import { fundingIssue, residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
+import { rentalCaseIssue, residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
 
 export type SourceKind = 'Database' | 'Plan' | 'Market data' | 'Engine' | 'Rent comps';
 export interface Source {
@@ -56,7 +56,7 @@ export type CaseName = (typeof CASES)[number];
 /** The comparison table and workbook carry all three cases, including the ones not selected. */
 export function rentalInputIssue(cases: Record<CaseName, ModelValues>): string | null {
   for (const name of CASES) {
-    const issue = fundingIssue(cases[name])?.message;
+    const issue = rentalCaseIssue(cases[name])?.message;
     if (issue) return `${name} · ${issue}`;
   }
   return null;
@@ -255,6 +255,13 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
 /** The values a case runs on: the sourced value, the case's registry shift, then the user's overrides */
 export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms & BudgetEdits = {}): ModelValues {
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
+  // The sourced $/GSF includes the quoted decks at the original area. Keep their dollars
+  // fixed at a different area, then apply explicit all-in rate or line-item edits as usual.
+  const { garage, buildingRate, hardLine } = basis.costLedger;
+  const area = basis.program.gsf;
+  if (garage > 0 && buildingRate != null && hardLine?.qty && hardLine.qty > 0 && area > 0 && area !== hardLine.qty) {
+    base.hard_cost_psf = buildingRate + garage / area;
+  }
   const values = budgetRates({ ...base, ...basis.cases[c], ...overrides[c] }, basis.program.gsf, activeBudgetLines(overrides, c, basis.costLedger));
   values.land = overrides[c]?.land ?? overrides.purchasePrice ?? overrides['Base case']?.land ?? overrides.askingPrice ?? residualLand(basis.program, { ...values, land: 0 }).land;
   return values;

@@ -72,7 +72,13 @@ describe('site work is listed once on the Development Budget and in the workbook
     for (const gone of ['Site work', 'Earthwork', 'Site Utilities']) expect(labels.slice(0, siteRow), gone).not.toContain(gone);
     // and the sheet says so, since its shares are no longer those of the whole reference schedule
     expect(labels.slice(0, siteRow).some(x => typeof x === 'string' && x.includes('its site work lines left out'))).toBe(true);
-    const share = (l: string) => s.getCell(`G${labels.indexOf(l)}`).value as number;
+    const share = (l: string) => {
+      const formula = s.getCell(`G${labels.indexOf(l)}`).formula;
+      const fixed = l === 'Plumbing';
+      expect(formula).toContain(fixed ? 'MIN(1,9000000/(E8))' : 'MAX(0,1-9000000/(E8))');
+      const fraction = Number(formula.match(/\*([\d.]+),0\)$/)?.[1]);
+      return (fixed ? 9_000_000 / HARD : 1 - 9_000_000 / HARD) * fraction;
+    };
     // the edited trade keeps its dollars; the other two share the rest 0.6 : 0.1
     expect(share('Plumbing') * HARD).toBeCloseTo(9_000_000, 4);
     expect(share('Framing & Lumber') * HARD).toBeCloseTo((HARD - 9_000_000) * 6 / 7, 4);

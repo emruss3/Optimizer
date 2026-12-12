@@ -5,7 +5,7 @@
  * build-and-sell model for lots and townhomes. The engine's annual screen is only a preliminary estimate, shown as such
  * until the detailed model is ready.
  */
-import { buildBasis, type CaseName, type FinanceBasis } from './inputs';
+import { buildBasis, rentalInputIssue, type CaseName, type FinanceBasis } from './inputs';
 import { selectedRentalScenario } from './publishScenario';
 import { residualLand } from './devModel';
 import { missingSaleBasis, forSaleLand, runForSale, type ForSaleValues, type ForSaleResult } from './forSaleModel';
@@ -42,7 +42,9 @@ export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overr
   return selectedRentalHeadline(selectedRentalScenario(planBasis, current, overrides), current);
 }
 
-export function selectedRentalHeadline({ basis, cases, model: r }: ReturnType<typeof selectedRentalScenario>, current: CaseName): DetailedHeadline {
+export function selectedRentalHeadline({ basis, cases, model: r, areaIssue }: ReturnType<typeof selectedRentalScenario>, current: CaseName): DetailedHeadline {
+  const issue = areaIssue ?? rentalInputIssue(cases);
+  if (issue) throw new Error(issue);
   const v = cases[current];
   const land = residualLand(basis.program, v);
   const down = residualLand(basis.program, cases.Downside);
