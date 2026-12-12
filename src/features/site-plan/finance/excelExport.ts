@@ -492,8 +492,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   /* ---------------------------------------------------------------- 08 Rent Roll Audit (unit mix typed here) */
   {
     const s = ws.s08;
-    title(s, 2, 'RENT ROLL AUDIT  —  UNIT MIX FROM THE PLAN', 10);
-    note(s, 'B3', 'Source: the plan on the sheet (units and average net SF by type) and the model\'s market rents. No rent roll exists for a ground-up development: occupancy, delinquency and roll-forward sections are kept blank.', { i: true });
+    title(s, 2, 'RENT ROLL AUDIT  —  SELECTED SCENARIO', 10);
+    note(s, 'B3', 'Underwritten counts, areas and rents for this scenario. See 07 Assumptions for plan differences. No tenant history is available for a proposed development.', { i: true });
     // Validation formulas reference cells on this sheet. Also check pasted values, which can bypass validation.
     const counts = `$C$${R8.first}:$C$${R8.total - 1}`, sizes = `$E$${R8.first}:$E$${R8.total - 1}`;
     const net = `SUMPRODUCT(${counts},${sizes})`;
