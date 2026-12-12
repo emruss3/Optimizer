@@ -1,7 +1,7 @@
 import type { FinancialsResult } from '../api/planFinancials';
 import { byYear, programAreaIssue, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
-import { forSaleByYear, type ForSaleResult, type ForSaleValues } from './forSaleModel';
-import { CASES, caseValues, editedBasis, type CaseName, type FinanceBasis } from './inputs';
+import { forSaleByYear, saleInputIssue, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { CASES, caseValues, editedBasis, rentalInputIssue, type CaseName, type FinanceBasis } from './inputs';
 import { activeBudgetLines, budgetSplit } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
 
@@ -64,6 +64,8 @@ function projectIdentity(fin: FinancialsResult) {
 export function publishRental(fin: FinancialsResult, current: CaseName, selected: ReturnType<typeof selectedRentalScenario>): FinancialsResult {
   if (selected.areaIssue) throw new Error(selected.areaIssue);
   const { model: r, basis, cases } = selected;
+  const issue = rentalInputIssue(cases);
+  if (issue) throw new RangeError(issue);
   const v = cases[current], b = r.budget, units = r.program.totalUnits;
   const asScenario = (c: CaseName, m: ModelResult) => ({
     case: c, exit_cap: cases[c].exit_cap, sale_value: m.exit.gross, ...(units ? { value_per_unit: m.exit.gross / units } : {}),
@@ -106,6 +108,8 @@ export function publishRental(fin: FinancialsResult, current: CaseName, selected
 }
 
 export function publishForSale(fin: FinancialsResult, v: ForSaleValues, r: ForSaleResult): FinancialsResult {
+  const issue = saleInputIssue(v);
+  if (issue) throw new RangeError(issue);
   const t = r.totals, c = r.capital;
   return {
     ...projectIdentity(fin), model: 'detailed rolling for-sale', units: v.homes, months: r.timeline.duration,

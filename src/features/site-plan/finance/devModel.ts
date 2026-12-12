@@ -56,6 +56,22 @@ export interface ModelValues {
 }
 export type ModelKey = keyof ModelValues;
 
+/** Each advance funds a fraction of that month's costs. Zero and full funding are both modeled. */
+export function loanToCostIssue(share: number): string | null {
+  return Number.isFinite(share) && share >= 0 && share <= 1 ? null : 'Enter a loan-to-cost percentage from 0% to 100%';
+}
+
+type FundingInputs = Pick<ModelValues, 'loan_ltc' | 'land' | 'sitework'>;
+
+/** Check the effective purchase price and site budget. Residual estimates and individual credits are separate. */
+export function fundingIssue(v: FundingInputs): { key: keyof FundingInputs; message: string } | null {
+  const loan = loanToCostIssue(v.loan_ltc);
+  if (loan) return { key: 'loan_ltc', message: loan };
+  if (!Number.isFinite(v.land) || v.land < 0) return { key: 'land', message: 'Enter a land purchase price of $0 or more' };
+  if (!Number.isFinite(v.sitework) || v.sitework < 0) return { key: 'sitework', message: 'Enter a sitework budget of $0 or more' };
+  return null;
+}
+
 export const FIXED_OPEX_KEYS: ModelKey[] = ['utilities_per_unit', 'repairs_per_unit', 'contract_services_per_unit', 'marketing_per_unit', 'ga_per_unit', 'insurance_per_unit', 'replacement_reserve_per_unit'];
 
 export interface MonthRow {
@@ -224,11 +240,14 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
 
   const wf = waterfall(months, v);
   const areaIssue = programAreaIssue(p);
+  const invalid = fundingIssue(v);
+  const loanIssue = invalid?.key === 'loan_ltc' ? invalid.message : null;
+  const costIssue = invalid?.key !== 'loan_ltc' ? invalid?.message : null;
   const checks = [
     { label: 'Rentable area fits the building', ok: !areaIssue, detail: areaIssue ?? 'Net area is positive and within gross area.' },
-    { label: 'Direct cost equals the sum of its lines', ok: Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + v.sitework + b.contingency + b.soft + b.devFee)) < 1, detail: 'land, closing, acquisition fee, city fees, building, separate site construction, contingency, soft costs and developer fee' },
+    { label: 'Direct cost equals the sum of its lines', ok: !costIssue && Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + v.sitework + b.contingency + b.soft + b.devFee)) < 1, detail: costIssue ?? 'land, closing, acquisition fee, city fees, building, separate site construction, contingency, soft costs and developer fee' },
     { label: 'Every month of spend is funded', ok: months.every(r => r.spend + r.loanFee + r.carry <= r.draw + Math.max(0, -r.cf) + Math.max(0, r.noi) + 1e-6 || r.m === X), detail: 'loan draw plus equity covers each month' },
-    { label: 'Loan drawn equals its share of direct cost', ok: Math.abs(payoff - b.direct * v.loan_ltc) < 1, detail: `${Math.round(payoff)} vs ${Math.round(b.direct * v.loan_ltc)}` },
+    { label: 'Loan drawn equals its share of direct cost', ok: !loanIssue && Math.abs(payoff - b.direct * v.loan_ltc) < 1, detail: loanIssue ?? `${Math.round(payoff)} vs ${Math.round(b.direct * v.loan_ltc)}` },
     { label: 'Waterfall tiers add up to the cash distributed', ok: Math.abs(wf.tier1 + wf.tier2 + wf.tier3 - distributions) < 1, detail: 'tier 1 + tier 2 + tier 3 = distributions' },
     { label: 'LP + GP cash equals project equity cash', ok: Math.abs(wf.lp.distributed + wf.gpCo.distributed + wf.promote - distributions) < 1, detail: 'no cash is lost between the project and the partners' },
   ];
@@ -305,6 +324,7 @@ export function byYear(r: ModelResult): Array<{ year: number; spend: number; dra
 
 /** The land price at which stabilized value over total cost meets the target (secant on the model) */
 export function residualLand(p: Program, v: ModelValues): { land: number; supported: boolean; vtcAtZero: number } {
+  if (fundingIssue(v)) return { land: 0, supported: false, vtcAtZero: NaN };
   const free = runModel(p, { ...v, land: 0 });
   const vtcAtZero = free.returns.valueToCost;
   const limit = v.target_value_to_cost > 0 && v.exit_cap > 0 && free.program.totalUnits > 0

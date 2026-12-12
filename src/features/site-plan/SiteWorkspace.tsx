@@ -19,6 +19,7 @@ import { webGL2Available } from './render3d/quality';
 import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
+import { rentalInputIssue } from './finance/inputs';
 import { activeSaleEvidence } from './finance/SaleComps';
 import { modeledSaleBasis, salePublicationBlock } from './finance/forSalePresentation';
 import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
@@ -5115,7 +5116,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result)
-    : selectedModel?.selected.areaIssue ?? null;
+    : selectedModel?.kind === 'rental' ? selectedModel.selected.areaIssue ?? rentalInputIssue(selectedModel.selected.cases) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
   // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
   // until the plan is priced.

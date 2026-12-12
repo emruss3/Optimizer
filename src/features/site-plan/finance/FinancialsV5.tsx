@@ -11,7 +11,7 @@ import type { FinancialsResult } from '../api/planFinancials';
 import { garagePricing } from '../api/parkingRecord';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
-import { runModel, byYear, programAreaIssue, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
+import { runModel, byYear, fundingIssue, programAreaIssue, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
 import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { webGL2Available } from '../render3d/quality';
@@ -210,6 +210,25 @@ export const FinancialsV5: React.FC<{
         </section>
       </div>
     );
+  }
+  for (const { c, v } of allCases) {
+    const issue = fundingIssue(v);
+    if (!issue) continue;
+    const { key, message } = issue;
+    // Repair the source that supplied this case. Keep other cases' explicit purchase prices.
+    const repair = (value?: number) => setOverrides(o => {
+      if (key !== 'land' || o[c]?.land != null) return editCaseInput(o, c, key, value);
+      if (o.purchasePrice != null) return { ...o, purchasePrice: value };
+      if (o['Base case']?.land != null) return editCaseInput(o, 'Base case', 'land', value);
+      return { ...o, askingPrice: value };
+    });
+    return <section className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5">
+      <h1 className="text-2xl font-semibold">Financials · {address}</h1>
+      <p role="alert" data-testid="fin5-funding-issue">{c} · {message}. Correct this case to view returns, save or export.</p>
+      <InputTable specs={[basis.inputs[key]]} values={v} results={{}}
+        onSet={(_, value) => repair(value)} onReset={() => repair()}
+        isOverridden={() => key === 'land' || overrides[c]?.[key] !== undefined} />
+    </section>;
   }
   const units = model.program.totalUnits;
   const areaIssue = programAreaIssue(basis.program);

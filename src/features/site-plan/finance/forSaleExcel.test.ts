@@ -157,6 +157,60 @@ it('publishes drawing evidence separately from underwriting and the stress snaps
   expect(wb.getWorksheet('01 Deal Summary')!.getCell('B3').value).toBe('R6 · Pricing 12345678');
 });
 
+// 12-12 audit case. These terms are synthetic, separate from the Heiman plan.
+const shortTerm: ForSaleValues = {
+  ...forSaleCase(specs, { land: 879900 }).values,
+  facility: { basis: 'signed', reference: 'synthetic', cap: 30000000, advance: .7, interestReserve: 0, maturityMonth: 12, extensionMonths: 0, extensionFee: 0 },
+};
+
+it('stops new borrowing after month 12 and covers the month 13 shortfall with equity', () => {
+  const r = runForSale(shortTerm), last = r.months[12]!, next = r.months[13]!;
+  expect(r.timeline.lastClosing).toBe(56);
+  expect(r.facility?.debtBeyondTerm).toBe(true);
+  expect(last.draw).toBeCloseTo(last.spend * .7, 2);
+  expect(r.months.slice(13).reduce((sum, m) => sum + m.draw, 0)).toBe(0);
+  expect(next.spend).toBeGreaterThan(0);
+  expect(next.interest).toBeCloseTo(last.balance * r.rate / 12, 2);
+  expect(next.contribution).toBeCloseTo(next.spend + next.interest, 2);
+  expect(r.months.reduce((sum, m) => sum + m.draw - m.repay, 0)).toBeCloseTo(0, 2);
+  expect(r.returns.profit).toBeCloseTo(r.totals.profit, 2);
+});
+
+it('uses editable maturity and extension inputs in the monthly draw formula', async () => {
+  const wb = await build(shortTerm);
+  const terms = wb.getWorksheet('08 Facility')!;
+  expect(terms.getCell('B7').dataValidation).toMatchObject({ type: 'whole', operator: 'greaterThanOrEqual', formulae: [1] });
+  expect(terms.getCell('B8').dataValidation).toMatchObject({ type: 'whole', operator: 'greaterThanOrEqual', formulae: [0] });
+  expect(terms.getCell('B11').formula).toContain('in_maturity+in_extend');
+  expect(wb.getWorksheet('03 Proforma')!.getCell('Q22').formula).toContain('Q$4<=calc_due_month');
+});
+
+it.runIf(!!soffice)('flags a pasted fractional maturity instead of showing a paid-off loan', async () => {
+  const wb = await build(shortTerm);
+  wb.getWorksheet('08 Facility')!.getCell('B7').value = 12.4;
+  const out = await recalc(wb);
+  expect(out.getWorksheet('08 Facility')!.getCell('B12').result).toEqual({ error: '#N/A' });
+  expect(out.getWorksheet('03 Proforma')!.getCell('Q22').result).toEqual({ error: '#N/A' });
+  expect(tieRows(out)).toContainEqual(['No draws after facility maturity', 'CHECK']);
+}, 180000);
+
+it.runIf(!!soffice)('recalculates monthly funding through payoff for the expiring facility', async () => {
+  const result = runForSale(shortTerm);
+  const out = await recalc(await build(shortTerm));
+  expect(tieRows(out).filter(row => row[1] === 'CHECK')).toEqual([]);
+  expect(tieRows(out)).toContainEqual(['No draws after facility maturity', 'TIE']);
+  const proforma = out.getWorksheet('03 Proforma')!;
+  expect(out.getWorksheet('08 Facility')!.getCell('B12').result).toBeCloseTo(result.months[12]!.balance, 2);
+  for (const m of result.months) {
+    expect(proforma.getCell(22, 4 + m.m).result).toBeCloseTo(m.draw, 2);
+    expect(proforma.getCell(23, 4 + m.m).result).toBeCloseTo(m.interest, 2);
+    expect(proforma.getCell(24, 4 + m.m).result).toBeCloseTo(m.repay, 2);
+    expect(proforma.getCell(25, 4 + m.m).result).toBeCloseTo(m.balance, 2);
+    expect(proforma.getCell(31, 4 + m.m).result).toBeCloseTo(m.contribution, 2);
+    expect(proforma.getCell(34, 4 + m.m).result).toBeCloseTo(m.cf, 2);
+  }
+}, 180000);
+
 it.runIf(!!soffice)('recalculates phased inventory and capped facility from editable inputs', async () => {
   const values: ForSaleValues = { ...base, homes: 6, land: 100000, site_months: 1, sitework: 75000, city_fees: 15000,
     phases: [
@@ -179,9 +233,16 @@ it.runIf(!!soffice)('recalculates phased inventory and capped facility from edit
   }
   wb.getWorksheet('09 Phase Inputs')!.getCell('E4').value = 475000;
   wb.getWorksheet('08 Facility')!.getCell('B4').value = 450000;
+  wb.getWorksheet('08 Facility')!.getCell('B7').value = 5;
+  wb.getWorksheet('08 Facility')!.getCell('B8').value = 1;
   const edited = await recalc(wb);
   const next = runForSale({ ...values, phases: values.phases!.map((p, i) => i === 0 ? { ...p, price: 475000 } : p),
-    facility: { ...values.facility!, cap: 450000 } });
+    facility: { ...values.facility!, cap: 450000, maturityMonth: 5, extensionMonths: 1 } });
   expect(edited.getWorksheet('03 Proforma')!.getCell('C15').result).toBeCloseTo(next.totals.revenue, 2);
-  next.months.forEach(m => expect(edited.getWorksheet('03 Proforma')!.getCell(25, 4 + m.m).result).toBeCloseTo(m.balance, 2));
+  expect(edited.getWorksheet('03 Proforma')!.getCell(22, 4 + 7).result).toBe(0);
+  expect(tieRows(edited)).toContainEqual(['No draws after facility maturity', 'TIE']);
+  next.months.forEach(m => {
+    expect(edited.getWorksheet('03 Proforma')!.getCell(25, 4 + m.m).result).toBeCloseTo(m.balance, 2);
+    expect(edited.getWorksheet('03 Proforma')!.getCell(34, 4 + m.m).result).toBeCloseTo(m.cf, 2);
+  });
 }, 180000);

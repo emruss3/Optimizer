@@ -54,6 +54,30 @@ describe('the for-sale Financials tab', () => {
     const rows = [...screen.getByTestId('fs-cashflow').querySelectorAll('tbody tr')];
     expect(rows[rows.length - 1]!.textContent).toContain('148');
   });
+  it('shows the draw cutoff and funding source in monthly cash flow', () => {
+    view();
+    go('Financing & Cadence');
+    fireEvent.click(screen.getByText('Borrowing cap and facility terms'));
+    go('Add facility terms');
+    fireEvent.change(screen.getByLabelText('Borrowing cap ($)'), { target: { value: '30000000' } });
+    fireEvent.change(screen.getByLabelText('Initial maturity month'), { target: { value: '12' } });
+    expect(screen.getByText(/Loan draws stop after month 12/).textContent).toContain('The balance at maturity requires new terms.');
+    go('Cash Flow');
+    go('Monthly');
+    const table = within(screen.getByTestId('fs-cashflow'));
+    const cells = table.getByText('Month 13').closest('tr')!.cells;
+    const column = (name: string) => (table.getByRole('columnheader', { name }) as HTMLTableCellElement).cellIndex;
+    expect(cells[column('Loan draws')]!.textContent).toBe('$0');
+    expect(cells[column('Equity in')]!.textContent).toBe('$297,775');
+    go('Financing & Cadence');
+    go('Return to modeled LTC');
+    go('Summary');
+    expect(screen.queryByText(/Loan draws stop/)).toBeNull();
+    expect(kpi('Peak debt')).toBe('$10.99M');
+    expect(screen.getByTestId('fs-basis').textContent).toContain('1 edited input');
+    go('Reset purchase price');
+    expect(screen.getByTestId('fs-basis').textContent).toContain('Sourced inputs');
+  });
 });
 
 describe('sale prices by product and home size (site audit LIVE-3)', () => {
