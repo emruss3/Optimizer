@@ -1403,7 +1403,7 @@ export function gradeDesigned(
   return {
     terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
     grading: {
-      rule: `Assumed for the picture, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
+      rule: `Concept grading plan, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
       existing_slope_pct: 0,
       graded_slope_pct: Math.round(steepest * 1000) / 10,
       deepest_cut_ft: tenth(cut), deepest_fill_ft: tenth(fill),
@@ -1804,7 +1804,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     ...(walking ? { finishedWalks, entries: walking.entries, frontageWalkGaps:walking.frontageGaps } : {}),
     ...(allWalls.length ? { walls: allWalls } : {}),
     grading: {
-      rule: `Assumed for the picture, not a grading plan: ${conceptDrive ? 'the private approach runs from a DEM frontage datum to the parking court; the court stands on one plane' : 'paved areas stand on one even surface fitted to the existing ground'}, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
+      rule: `Concept grading plan, not a construction drawing: ${conceptDrive ? 'the private approach runs from a DEM frontage datum to the parking court; the court stands on one plane' : 'paved areas stand on one even surface fitted to the existing ground'}, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
       existing_slope_pct: Math.round(natural * 1000) / 10,
       graded_slope_pct: Math.round(Math.hypot(a, b) * 1000) / 10,
       deepest_cut_ft: tenth(cut), deepest_fill_ft: tenth(fill),
