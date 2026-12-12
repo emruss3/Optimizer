@@ -35,7 +35,8 @@ import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeck
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
 export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
 import { ProgressRing } from './ProgressRing';
-import { programColumns } from './unitMixReconcile';
+import { programColumns, programRows } from './unitMixReconcile';
+import { completeApartmentMix } from '../api/apartmentReconciliation';
 
 /* ── header ────────────────────────────────────────────────────────────── */
 
@@ -698,7 +699,7 @@ export const FinancialsPage: React.FC<{
   const money = (v: number | null | undefined) => usd(v, true);
   const cap = (s: string) => `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`;
   const financed = f ? (f.unit_program?.units ?? f.units ?? null) : null;
-  const columns = drawnMix ? programColumns(drawnMix, platesMix, financed) : null;
+  const columns = completeApartmentMix(drawnMix, drawnUnits) ? programColumns(drawnMix, platesMix, financed) : null;
   // no budget line shows a negative cost: credits fold into the line they credit; one that credits nothing is a caveat
   const shownBudget = foldBudgetCredits(f?.budget);
   const flags = [...(f?.flags ?? []), ...shownBudget.issues.map(issue => `caveat: budget · ${issue}`)].map(readFlag);
@@ -898,8 +899,8 @@ export const FinancialsPage: React.FC<{
             {f.unit_program?.by_type?.length
               ? <>
                 <T head={['Type', 'Units financed', ...(columns ? ['In the plan'] : []), ...(columns?.platesMix ? ['Plates draw'] : []), 'Share', 'Net SF', 'Rent / month']}
-                  rows={[...f.unit_program.by_type].sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(columns ? [String(columns.planMix[t.unit_type] ?? 0)] : []), ...(columns?.platesMix ? [String(columns.platesMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])
-                    .concat(columns ? [['Total', String(f.unit_program.by_type.reduce((s, t) => s + (t.units ?? 0), 0)), String(columns.planTotal), ...(columns.platesTotal != null ? [String(columns.platesTotal)] : []), '', '', '']] : [])} />
+                  rows={programRows(f.unit_program.by_type, columns, financed).slice().sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(columns ? [String(columns.planMix[t.unit_type] ?? 0)] : []), ...(columns?.platesMix ? [String(columns.platesMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])
+                    .concat(columns ? [['Total', String(financed ?? '—'), String(columns.planTotal), ...(columns.platesTotal != null ? [String(columns.platesTotal)] : []), '', '', '']] : [])} />
                 {columns?.note && <p className="mt-1 text-[13px] text-gray-600" data-testid="financials-page-program-columns">{columns.note}</p>}
               </>
               : <p className="text-sm text-gray-500">The proforma did not report rents by unit type for this plan.</p>}
