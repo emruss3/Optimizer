@@ -11,6 +11,7 @@
  * drawable, and the townhome plan's own figures when it is on the sheet.
  */
 import { useEffect, useState } from 'react';
+import { engineCheck } from '../api/planChecks';
 import type { LayoutChoice, LayoutKind } from '../api/layoutChoice';
 import { homesPhrase } from '../api/layoutChoice';
 import { guestParkingLine, type ThV3Summary } from '../api/thV3Plan';
@@ -24,7 +25,7 @@ function ThV3Facts({ s }: { s: ThV3Summary }) {
   return (
     <div data-testid="layout-thv3" data-homes={s.homes} className="mt-2 rounded-md border border-sky-200 bg-sky-50/60 p-2 text-[11px] leading-snug text-slate-700">
       <div className="font-semibold text-slate-800">
-        {homesPhrase(s.homes, true)}{s.pattern ? ` on a ${s.pattern}` : ''} · townhome engine (th_v3), by right
+        {homesPhrase(s.homes, true)}{s.pattern ? ` on a ${s.pattern}` : ''} · by right
       </div>
       <dl className="mt-1 grid grid-cols-[auto,1fr] gap-x-2 gap-y-0.5">
         {s.unitWFt != null && s.unitDFt != null && (<><dt className="text-slate-500">Homes</dt><dd>{s.unitWFt} × {s.unitDFt} ft, attached in rows{s.homesPerAcre != null ? ` · ${fmt(s.homesPerAcre, 1)} / ac` : ''}</dd></>)}
@@ -34,13 +35,11 @@ function ThV3Facts({ s }: { s: ThV3Summary }) {
         {guest && (<><dt className="text-slate-500">Guest parking</dt><dd data-testid="layout-thv3-guest" className={guest.short ? 'text-amber-800' : ''}>{guest.text}</dd></>)}
         {s.stormwaterSf != null && (<><dt className="text-slate-500">Stormwater</dt><dd>{fmt(s.stormwaterSf)} SF{s.stormwaterNeededSf != null ? ` (${fmt(s.stormwaterNeededSf)} needed)` : ''}</dd></>)}
       </dl>
-      {s.requiredFails.length > 0 ? (
-        <p data-testid="layout-thv3-fails" className="mt-1 font-medium text-red-700">Fails: {s.requiredFails.join(', ')}</p>
-      ) : (
-        <p className="mt-1 text-emerald-700">Every required test passes.</p>
+      {s.requiredFails.length > 0 && (
+        <p data-testid="layout-thv3-fails" className="mt-1 font-medium text-red-700">Fails: {s.requiredFails.map(id => engineCheck({ id }, true).label).join(', ')}</p>
       )}
       {s.contextFlags.length > 0 && (
-        <p className="text-[10px] text-amber-800" title="context tests: shown, not failed">Context flags: {s.contextFlags.join(', ')}</p>
+        <p className="text-[10px] text-amber-800" title="context tests: shown, not failed">Context flags: {s.contextFlags.map(id => engineCheck({ id }, false).label).join(', ')}</p>
       )}
       {s.overDensityBy != null && (
         <p data-testid="layout-thv3-density" className="mt-1 rounded border border-red-300 bg-red-50 px-1.5 py-1 font-medium text-red-800">

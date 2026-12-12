@@ -86,11 +86,12 @@ describe('SfV1CompetitionBlock — the third audit and the townhome candidate (2
     expect(screen.getByTestId('sfv1-competition-verdict').textContent).toBe('Engine verdict: buildable as drawn');
     expect(screen.getByTestId('sfv1-competition-density').textContent).toContain('allows 129 homes');
     expect(screen.getByTestId('sfv1-cand-townhome').textContent).toContain('32 homes');
-    expect(screen.getByTestId('sfv1-cand-engine-townhome').textContent).toContain('fn_generate_th_site_plan_v3');
+    expect(screen.getByTestId('sfv1-cand-engine-townhome').textContent).toContain('Townhome count only');
+    expect(screen.getByTestId('sfv1-cand-townhome').textContent).not.toContain('fn_');
     expect(screen.queryByTestId('sfv1-cand-view-townhome')).toBeNull();
     const nb = screen.getByTestId('sfv1-cand-neighborhood').textContent ?? '';
-    expect(nb).toContain('fails street.grade_max');
-    expect(nb).toContain('flags open.unassigned');
+    expect(nb).toContain('fails Street grade on existing ground');
+    expect(nb).toContain('flags Open land with no use');
     expect(screen.getByTestId('sfv1-cand-grid').textContent).toContain('no code fails');
   });
 
@@ -126,6 +127,6 @@ describe('SfV1CompetitionBlock — the third audit and the townhome candidate (2
     render(<SfV1CompetitionBlock competition={{ state: 'done', data, error: null }} shownRequested="loop" />);
     const v = screen.getByTestId('sfv1-competition-verdict');
     expect(v.getAttribute('data-buildable')).toBe('false');
-    expect(v.textContent).toBe('Engine verdict: the best plan fails a code test: not buildable as drawn (street.dead_end_max, street.grade_max)');
+    expect(v.textContent).toBe('Engine verdict: the best plan fails a code test: not buildable as drawn (Dead-end street length, Street grade on existing ground)');
   });
 });
