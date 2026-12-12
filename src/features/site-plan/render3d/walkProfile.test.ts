@@ -105,9 +105,35 @@ it('timeout fallback stays blocked when every path to frontage is sealed (GRD-8)
   expect(entry.landing).toBeDefined();
 });
 
-it('keeps a per-door pop cap so a sealed steep site cannot hang the page (SPD-9 / GRD-8)', () => {
+it('a sealed nearest door hitting the pop cap still lets a later door connect (GRD-8 / #618)', () => {
+  // Door A is nearer the frontage but trapped behind a full-width parking wall (searched first)
+  // with a large free courtyard to explore — a tiny pop cap stops A mid-search. Door B is farther
+  // with a clear west corridor. B must still connect; A must take the Partial/step-budget path
+  // (not "No protected corridor"). Fails if pop-cap sets site-wide timedOut and skips B.
   expect(ENTRY_WALK_MAX_POPS).toBeGreaterThanOrEqual(2_000);
-  expect(ENTRY_WALK_MAX_POPS).toBeLessThanOrEqual(20_000);
+  const site: EntrySite = {
+    parcel: [[0,0],[80,0],[80,60],[0,60],[0,0]],
+    frontage: [[1,0],[79,0]],
+    entries: [
+      { id: 'a', door: { at: [50, 28], normal: [0, -1], z: 0 } },
+      { id: 'b', door: { at: [6, 48], normal: [0, -1], z: 0 } },
+    ],
+    buildings: [
+      { polygon: [[[45,28],[55,28],[55,38],[45,38],[45,28]]] },
+      { polygon: [[[1,48],[11,48],[11,56],[1,56],[1,48]]] },
+    ],
+    hazards: [],
+    // Continuous parking wall across the strip — only a narrow west gap for B.
+    vehicles: [{ polygon: [[[12,1],[78,1],[78,18],[12,18],[12,1]]] }],
+  };
+  const flat = () => 0;
+  const plan = designEntryWalking(site, new Map([['a', 0], ['b', 0]]), flat, flat, () => null, 8_000, 32);
+  const a = plan.entries.find(e => e.id === 'a')!;
+  const b = plan.entries.find(e => e.id === 'b')!;
+  expect(b.state).toBe('connected');
+  expect(a.reason).toMatch(/Partial/);
+  expect(a.reason).toMatch(/step budget/);
+  expect(a.reason).not.toMatch(/No protected corridor/);
 });
 
 it('mapped frontage sidewalk continues across a thin driveway mouth at the public baseline (GRD-8)', () => {

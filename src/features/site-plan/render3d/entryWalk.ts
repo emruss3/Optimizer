@@ -232,7 +232,8 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
 /** Grades the concept only when it can fit between actual model thresholds
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
-  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
+  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,
+  budgetMs=ENTRY_WALK_BUDGET_MS,maxPops=ENTRY_WALK_MAX_POPS):EntryWalkingPlan{
   // Strip first, then door search. Measured on p659512: strip ~0.8 s, connectable door ~300 pops.
   // Charging the strip against the door clock left near-zero search time on a busy live main thread
   // (all three doors reported "No protected corridor"). SPD-9 hang guard is the per-door pop cap.
@@ -316,14 +317,19 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     return null;
   };
 
-  const acceptPartial=(id:string, door:ModeledEntry, z:number, start:XY, landing:FinishedWalk|null)=>{
+  const acceptPartial=(id:string, door:ModeledEntry, z:number, start:XY, landing:FinishedWalk|null,
+    stop:'budget'|'pops'|'reserve'='budget')=>{
     const partial=tryFallback(id,door,z,start);
     if(partial){
       walks.push(partial);
       entries.push({id,state:'connected',reason:'Partial: protected walk from the timeout corridor or perimeter fallback after the search budget ended.',walk:partial,...(landing?{landing}:{})});
       return;
     }
-    const reason='Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.';
+    const reason=stop==='pops'
+      ? 'Partial: the protected-walk search hit the step budget on this entrance; no usable corridor was finished.'
+      : stop==='reserve'
+        ? 'Partial: the protected-walk search hit this entrance\'s time reserve; no usable corridor was finished.'
+        : 'Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.';
     if(landing){entries.push({id,state:'blocked',reason,landing});walks.push(landing);}
     else entries.push({id,state:'blocked',reason});
   };
@@ -374,14 +380,18 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
     let pops=0;
+    // Per-door stop only — do not set site timedOut here (lead #618): a sealed nearest door
+    // that hits its pop cap or reserve must not skip later doors that still have budget.
+    let doorStopped: 'pops'|'reserve'|null=null;
     for(let v=q.pop();v&&!found;v=q.pop()){
       // Wall clock every pop (SPD-9 / #573): one near-frontage pop can take 20–300 ms.
       // Door reserve is checked every 256 pops so profile tries on the active door can finish.
-      // Mark timedOut on reserve / pop-cap exit so the timeout fallback still runs (live 451:
-      // reserve exit without timedOut was reported as "No protected corridor").
       if(over()){timedOut=true;break;}
-      if(++pops>ENTRY_WALK_MAX_POPS){timedOut=true;break;}
-      if((pops&255)===0&&doorOver()){timedOut=true;break;}
+      if(++pops>maxPops){doorStopped='pops';break;}
+      if((pops&255)===0&&doorOver()){
+        if(over()){timedOut=true;break;}
+        doorStopped='reserve';break;
+      }
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
@@ -431,7 +441,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
     else if (timedOut) {
-      acceptPartial(id,door,z,start,landing);
+      acceptPartial(id,door,z,start,landing,'budget');
+    } else if (doorStopped) {
+      acceptPartial(id,door,z,start,landing,doorStopped);
     } else if (!reachedFrontage) {
       fail('No protected corridor from this landing reached the modeled frontage. Rework the drive, footprint or entrance location.');
     } else if (!triedGradeProfile && Number.isFinite(shortestRunGapM)) {
