@@ -854,7 +854,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   } = useSitePlans(parcelIdStr);
 
   const homeRecovery = useHomeRecovery(parcelIdStr, elements, savedSchedule(metrics), homeHistory, homeAssignmentsRef);
-  const { captureSave, savedSheets } = homeRecovery;
+  const { captureSave, sheetOrigins } = homeRecovery;
   const planConfigForSave = useCallback(() => {
     const assignments = homeAssignmentsRef.current.parcel === parcelIdStr
       ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
@@ -1022,10 +1022,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const recounted = parking && snapshot?.th ? townhomeMetrics(snapshot.th, parking, plan.metrics) : null;
     setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision,
       ...(recounted ? { recountedRevision: planRevision(next, savedSchedule(recounted)) } : {}) });
-    savedSheets.current.set(next, plan.id);
+    sheetOrigins.current.set(next, { id: plan.id, schedule: savedSchedule(plan.metrics) });
     setPlanOutput(next, plan.metrics ?? null);
     setViolations(plan.violations ?? []);
-  }, [parcelIdStr, planRequests, setPlanOutput, markDraft, savedSheets, compileNonce]);
+  }, [parcelIdStr, planRequests, setPlanOutput, markDraft, sheetOrigins, compileNonce]);
 
   const envelopeMeters = useMemo(() => {
     // Step 1: Get the parcel polygon in EPSG:3857 (needed for all paths)
@@ -3074,6 +3074,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     commitNeighborhoodBasis();
     const next = carried?.elements ?? fresh;
+    // Preserve the original browser-draft key for generated rows, which used only the home count.
+    sheetOrigins.current.set(next, { schedule: { units: summary.homes } });
     setPlanOutput(next, townhomeMetrics(summary, townhomeParking(next, summary, null)));
     engineElementsRef.current = next;
     setThV3Error(null);
@@ -3117,7 +3119,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
     }
     return true;
-  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, commitNeighborhoodBasis, planRequests, allowStockPlacement, validateHomePlacement]);
+  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, commitNeighborhoodBasis, planRequests, allowStockPlacement, validateHomePlacement, sheetOrigins]);
   renderThV3PlanRef.current = renderThV3Plan;
 
   /** One neighborhood plan of the competition on the sheet: the townhome

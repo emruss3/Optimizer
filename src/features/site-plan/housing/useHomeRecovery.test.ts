@@ -2,7 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Element } from '../../../engine/types';
 import type { HomeAssignment } from './carry';
-import { readChoices, writeChoices, recoveryLifetime } from './homeRecovery';
+import { appearanceRevision, planRevision } from '../scene/buildScene';
+import { readChoices, writeChoices, recoveryKey, recoveryLifetime } from './homeRecovery';
 import { useHomeRecovery } from './useHomeRecovery';
 
 const auth = vi.hoisted(() => ({ identify: (id: string | null): void => { throw new Error('Inactive listener for ' + id); } }));
@@ -86,6 +87,47 @@ describe('home recovery on a single sheet', () => {
     expect(localStorage.length).toBe(0);
     h.unmount();
     expect(open().result.current.offer).toBeNull();
+  });
+
+  it.each([
+    { label: 'generated', id: undefined, schedule: { units: 2, stalls: null } },
+    { label: 'saved with an older site total', id: 'A', schedule: { units: 2, stalls: 5 } },
+    { label: 'saved without metrics', id: 'A', schedule: null },
+  ])('keeps one draft through the last garage edit on a $label row', ({ id, schedule }) => {
+    const row = [1, 2].map(i => ({ ...base[0]!, id: `thv3-home-${i}` }));
+    const choices = [first, { ...first, lotLabel: 'Lot 2', lotCentre: [-9679810, 4334090] as [number, number] }];
+    const revision = planRevision(row, { units: schedule?.units ?? null, stalls: schedule?.stalls ?? null, status: null });
+    const key = recoveryKey('a', parcel, JSON.stringify([id, revision, appearanceRevision(row)]));
+    const assignments = { current: { parcel, list: [] as HomeAssignment[] } };
+    const initialProps: { history: Parameters<typeof useHomeRecovery>[3] } = { history: null };
+    function openRow(rowId = id) {
+      const hook = renderHook(({ history }: typeof initialProps) =>
+        useHomeRecovery(parcel, history?.current ?? row, { units: 2, stalls: assignments.current.list.length === 2 ? 1 : null },
+          history, assignments), { initialProps });
+      hook.result.current.sheetOrigins.current.set(row, rowId ? { id: rowId, schedule } : { schedule });
+      identify('a');
+      return hook;
+    }
+
+    const h = openRow();
+    for (const n of [1, 2]) {
+      assignments.current.list = choices.slice(0, n);
+      h.rerender({ history: { current: [...row], past: [{ elements: row, assignments: [] }] } });
+      expect(readChoices(key)?.list).toEqual(assignments.current.list);
+      expect(localStorage.length).toBe(1);
+    }
+    h.unmount();
+    assignments.current.list = [];
+    const sibling = openRow('B');
+    expect(sibling.result.current.offer).toBeNull();
+    sibling.unmount();
+    const reopened = openRow();
+    expect(reopened.result.current.offer?.list).toEqual(choices);
+    assignments.current.list = choices;
+    reopened.rerender({ history: { current: [...row], past: [{ elements: row, assignments: [] }] } });
+    act(reopened.result.current.captureSave());
+    expect(localStorage.length).toBe(0);
+    reopened.unmount();
   });
 
   it('a late save cannot remove a newer edit', () => {
