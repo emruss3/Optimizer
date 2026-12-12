@@ -8,7 +8,7 @@ import { finishedWalkRings } from './walkGrading';
  */
 import type { MassingData } from '../ui/massingData';
 import { curbLength } from './curbLines';
-import { accessAlongDrive } from './driveAccess';
+import { accessAlongDrive, pathLengthFt } from './driveAccess';
 import { serviceCorridors } from './serviceCorridor';
 import { GRADED_KINDS, holesOfPolygon, type Grade } from './terrain';
 import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
@@ -99,27 +99,34 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
     heightAt: (x, y) => grade.terrain.heightAt(x, y),
   });
   const homes = utilityHomes(data, grade, label, unitsOf);
+  const singleLot = !profiles.length && !corridors.length && homes.length === 1
+    && (data.lots?.length ?? 0) <= 1 && /^sfv1-pad-\d+$/.test(homes[0]!.id);
   // one-lot / infill with a drawn driveway to the public street: services follow that driveway (LIVE-8)
   const driveways = data.polygons
     .filter(q => !q.building && (q.kind === 'driveway' || q.kind === 'drive' || q.privateDrive) && !String(q.id ?? '').startsWith('illustration:'))
     .map(ringOf).filter(r => r.length >= 3);
-  const accessPaths = (!profiles.length && homes.length >= 1 && driveways.length && existingStreets.length)
+  const accessPaths = (!profiles.length && homes.length >= 1 && driveways.length && existingStreets.length
+    && !(singleLot && data.vehicleAccessBreak))
     ? homes.flatMap(h => {
-      const a = accessAlongDrive({ home: h, driveways, existingStreets });
+      const a = accessAlongDrive({ home: h, driveways, existingStreets, drawnLengthOnly: singleLot });
       return a ? [{ home: a.home, path: a.path }] : [];
     })
     : [];
-  return utilitiesPlan({
+  const plan = utilitiesPlan({
     profiles,
     streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
     homes,
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
-    existingStreets,
+    // Without a traced drive, a straight line to the nearest street can cross held land (0 Martingale Dr).
+    // Do not turn that distance into three priced services. The normal unmeasured site allowance applies.
+    existingStreets: singleLot && !accessPaths.length ? [] : existingStreets,
     parking: data.polygons.filter(q => !q.building && PARKING_KINDS.includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
     ...(corridors.length ? { corridors } : {}),
     ...(accessPaths.length ? { accessPaths } : {}),
   });
+  if (singleLot) plan.singleDriveFt = accessPaths[0] ? pathLengthFt(accessPaths[0].path) : null;
+  return plan;
 }
 
 /** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking, a townhome's garage apron), curb and
