@@ -30,6 +30,7 @@ import { webGL2Available, renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { SELF_CLOSING_ON_ESCAPE } from '../ui/plannerEscape';
+import { DriveViews } from './DriveViews';
 import { MenuItem, ToolbarMenu } from './ToolbarMenu';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
@@ -1497,7 +1498,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     lastShot.current = { shot: 'frontage', basis: 'Grading detail: mapped street, sidewalk crossing and modeled driveway throat',
       position: eye, target: [x, y, z], fovDeg: 42 };
     setSightNote(null);
-    setShotNote('Modeled driveway crossing. See Grade evidence for the separate protected building walks.');
+    setShotNote(present ? 'Modeled driveway crossing.' : 'Modeled driveway crossing. See Grade evidence for the separate protected building walks.');
     setShotStamp(s => s + 1);
     r.controls.update();
     r.request();
@@ -1590,12 +1591,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
               ? <MenuItem close={close} onClick={() => frameWalk(gradedApproach)} data-testid="camera-approach"
                   title={gradeEntry?.state === 'connected' ? 'Show the graded path from the door' : 'Show the landing. There is no modeled connection from it to the street.'}>Front entry</MenuItem>
               : data.slabs.some(s => s.approach?.kind === 'walk') && <MenuItem close={close} onClick={() => frame('approach')} data-testid="camera-approach" title="Show the modeled front approach">Front entry</MenuItem>}
-            {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
-            {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <MenuItem close={close} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</MenuItem>}
+            <DriveViews close={close} painted={painted} previewOnly={!!previewOnly} present={present} proposed={groundBasis === 'proposed'}
+              hasApron={!!rig.current?.model.ground.approaches.some(a => a.kind === 'apron')}
+              hasCrossing={!!frontageDrive} onGarage={() => frame('garage')} onCrossing={frameFrontage} />
             {/* no Section item here: the Section tab above the view is the one place for it (owner, 12-09) */}
             {showy && waterSlabs.length > 0 && <MenuItem close={close} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</MenuItem>}
-            {!previewOnly && !present && frontageDrive && groundBasis === 'proposed' &&
-              <MenuItem close={close} onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</MenuItem>}
             {selectedId && <MenuItem close={close} onClick={focusSelected} data-testid="camera-focus" title="Frame the selected building and orbit around it">Focus on selected building</MenuItem>}
             <div className="mt-1 flex items-center gap-1 border-t border-gray-100 px-2 pt-1" role="group" aria-label="Orbit">
               <span className="mr-auto text-gray-500">Orbit</span>
@@ -1745,7 +1745,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
               const at: [number, number] = [active.camera.position.x, -active.camera.position.z];
               const target: [number, number] = [active.controls.target.x, -active.controls.target.z];
               onLocateCamera({ at: data.fromLocal(at), target: data.fromLocal(target),
-                label: shot.shot === 'walk' ? 'Street view position' : shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : shot.shot === 'frontage' ? 'Driveway crossing viewpoint' : 'Entry viewpoint' });
+                label: shot.shot === 'walk' ? 'Street view position' : shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : shot.shot === 'frontage' ? 'Driveway crossing viewpoint' : shot.shot === 'garage' ? 'Garage viewpoint' : 'Entry viewpoint' });
             }}>Locate on plan</button>
           )}
         </div>
