@@ -153,6 +153,7 @@ import {
   physicalOnlyBlock,
   type PlannerContextResponse,
 } from './api/plannerContext';
+import { startParcelOpen } from './api/parcelOpenBundle';
 import { fetchParcelFrontage, type ParcelFrontage } from './api/parcelFrontage';
 import { fetchParcelBuildability, isRefusal, type ParcelBuildability } from './api/parcelBuildability';
 import { fetchSeedPlan, type SeedPlan } from './api/seedPlan';
@@ -457,6 +458,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let cancelled = false;
     setFrontage(null);
     if (contextOgcFid == null) return;
+    startParcelOpen(contextOgcFid);
     fetchParcelFrontage(contextOgcFid).then(f => {
       if (!cancelled) setFrontage(f);
     });

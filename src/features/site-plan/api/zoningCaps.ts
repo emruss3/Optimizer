@@ -3,6 +3,7 @@
  * jurisdiction_zoning_standards (Metro code 17.12.020): minimum lot area for detached / two-family lots (A), lot area per
  * attached home (B.1), density for multifamily (B), FAR for mixed nonresidential (C). Open to every visitor.
  */
+import { readOpenPart } from './parcelOpenBundle';
 import { supabase } from '../../../lib/supabase';
 import { shareCall } from '../../../lib/shareCall';
 
@@ -22,7 +23,8 @@ export interface ZoningUnitCaps {
 export function fetchZoningUnitCaps(ogcFid: number): Promise<ZoningUnitCaps | null> {
   if (!supabase) return Promise.resolve(null);
   return shareCall(`fn_zoning_unit_caps_app:${ogcFid}`, async () => {
-    const { data, error } = await supabase!.rpc('fn_zoning_unit_caps_app', { p_ogc_fid: ogcFid });
+    const { data, error } = await readOpenPart(ogcFid, 'unit_caps', () =>
+      supabase!.rpc('fn_zoning_unit_caps_app', { p_ogc_fid: ogcFid }));
     if (error || !data) return null;
     return data as ZoningUnitCaps;
   });

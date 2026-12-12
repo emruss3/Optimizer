@@ -5,6 +5,7 @@
  * Display-only data; reprojected ONCE into the 3857 canvas frame here.
  */
 import type { Polygon, LineString } from 'geojson';
+import { readOpenPart } from './parcelOpenBundle';
 import { supabase } from '../../../lib/supabase';
 import { withRpcRetry } from '../../../lib/rpcRetry';
 import { feature4326To3857 } from '../../../utils/reproject';
@@ -58,10 +59,11 @@ export function fetchPlannerNeighbors(ogcFid: number): Promise<PlannerNeighbors 
     try {
       if (!supabase) return null;
       const client = supabase;
-      const { data, error } = await withRpcRetry(() => client.rpc('fn_planner_neighbors', {
-        p_ogc_fid: ogcFid,
-        p_radius_ft: 500,
-      }), { label: 'neighbors' });
+      const { data, error } = await readOpenPart(ogcFid, 'neighbors', () =>
+        withRpcRetry(() => client.rpc('fn_planner_neighbors', {
+          p_ogc_fid: ogcFid,
+          p_radius_ft: 500,
+        }), { label: 'neighbors' }));
       if (error || !data || typeof data !== 'object' || 'error' in (data as object)) {
         if (error) console.warn('[neighbors] RPC failed:', error.message ?? error);
         return null;

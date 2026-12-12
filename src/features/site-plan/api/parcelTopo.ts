@@ -9,6 +9,7 @@
  * DEM's own value, never estimated.
  */
 import type { LineString, MultiLineString, Position } from 'geojson';
+import { readOpenPart } from './parcelOpenBundle';
 import { supabase } from '../../../lib/supabase';
 import { withRpcRetry } from '../../../lib/rpcRetry';
 import { feature4326To3857 } from '../../../utils/reproject';
@@ -92,7 +93,8 @@ export function fetchParcelTopo(ogcFid: number): Promise<ParcelTopo | null> {
     try {
       if (!supabase) return null;
       const client = supabase;
-      const { data, error } = await withRpcRetry(() => client.rpc('fn_parcel_topo', { p_ogc_fid: ogcFid }), { label: 'parcelTopo' });
+      const { data, error } = await readOpenPart(ogcFid, 'topo', () =>
+        withRpcRetry(() => client.rpc('fn_parcel_topo', { p_ogc_fid: ogcFid }), { label: 'parcelTopo' }));
       if (error) {
         console.warn('[parcelTopo] RPC failed:', error.message ?? error);
         return null;

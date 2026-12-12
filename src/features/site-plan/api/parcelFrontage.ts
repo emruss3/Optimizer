@@ -1,3 +1,4 @@
+import { readOpenPart } from './parcelOpenBundle';
 import { supabase } from '../../../lib/supabase';
 
 /**
@@ -32,7 +33,8 @@ export async function fetchParcelFrontage(ogcFid: number): Promise<ParcelFrontag
   if (hit) return hit;
   const p = (async () => {
     try {
-      const { data, error } = await supabase.rpc('fn_parcel_frontage', { p_ogc_fid: ogcFid });
+      const { data, error } = await readOpenPart(ogcFid, 'frontage', () =>
+        supabase.rpc('fn_parcel_frontage', { p_ogc_fid: ogcFid }));
       if (error || !data) return null;
       return data as ParcelFrontage;
     } catch {
