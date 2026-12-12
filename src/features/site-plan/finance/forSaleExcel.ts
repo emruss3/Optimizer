@@ -7,8 +7,8 @@ import { CASH_NOISE } from './devModel';
  *  - cumulative starts at the starts pace once the site is ready; finishes after the build; closings no faster than the
  *    sales pace and no sooner than finish + lag;
  *  - each home's vertical cost (escalated from close to its start) spread over its build months;
- *  - one revolving loan: loan-to-cost of each month's spend, released home by home at closing (loan-to-cost of that
- *    home's cost and its share of land and site work), interest paid monthly, the fee on the peak balance;
+ *  - one revolving loan: advances on spend through its term, released home by home at closing (loan-to-cost of that
+ *    home's cost and its share of land and site work), interest paid monthly, origination fee on the cap or peak balance;
  *  - recycling: equity is called only when cash runs out, and cash is held back while any later month would need new
  *    equity, so all equity goes in before any comes out;
  *  - the monthly GP / LP waterfall.
@@ -16,8 +16,8 @@ import { CASH_NOISE } from './devModel';
  */
 import type ExcelJS from 'exceljs';
 import type { HousePricingBasis } from '../api/planFinancials';
-import { saleDesignRows, saleStressCases } from './forSalePresentation';
-import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
+import { saleDesignRows, salePublicationBlock, saleStressCases } from './forSalePresentation';
+import { sheet, band, text, put, f, colName, checkedCost, checkedLoanShare, validateCost, validateLoanShare, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
 import { missingSaleBasis, forSaleLand, siteworkBasis, type ForSaleResult, type ForSaleValues, type ForSaleKey } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: ForSaleKey; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
@@ -53,6 +53,8 @@ const fmtFor = (u: string) => (u === 'pct' ? PCT : u === 'months' || u === 'per_
 const unitText: Record<string, string> = { usd: '$', pct: '%', months: 'months', per_month: 'homes / month', psf: '$ / home SF', sf: 'SF', homes: 'homes' };
 
 export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<ExcelJS.Workbook> {
+  const issue = salePublicationBlock(i.values, i.result);
+  if (issue) throw new RangeError(issue);
   const Excel = (await import('exceljs')).default;
   const wb = new Excel.Workbook();
   wb.creator = 'Parcel Intelligence';
@@ -88,6 +90,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     for (const sp of i.specs.filter(x => x.group === g)) {
       text(s07, `A${row}`, sp.key); text(s07, `B${row}`, sp.label);
       put(s07, `C${row}`, i.values[sp.key], fmtFor(sp.unit), 'input', ['price_per_home', 'starts_per_month', 'sales_per_month', 'vertical_psf', 'land'].includes(sp.key));
+      if (sp.key === 'land' || sp.key === 'sitework') validateCost(s07.getCell(`C${row}`));
+      if (sp.key === 'loan_ltc') validateLoanShare(s07.getCell(`C${row}`));
       text(s07, `D${row}`, unitText[sp.unit] ?? '');
       text(s07, `E${row}`, `${sp.chosen ? 'Chosen · ' : ''}${sp.source}`, { note: true }); text(s07, `F${row}`, sp.ref, { note: true });
       name(`in_${sp.key}`, `'07 Assumptions'!$C$${row}`);
@@ -104,8 +108,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['calc_sp', 'Starts pace', 'MAX(0.01,in_starts_per_month)', '0.00'],
     ['calc_cp', 'Sales pace', 'MAX(0.01,in_sales_per_month)', '0.00'],
     ['calc_first', 'First closing month', 'calc_H+calc_B+calc_lag', NUM],
-    ['calc_closing', 'Closing costs', 'in_land*in_closing_pct', ACCT],
-    ['calc_site_soft', 'Soft costs on site work and fees', '(in_sitework+in_city_fees)*in_soft_pct', ACCT],
+    ['calc_closing', 'Closing costs', `${checkedCost('in_land')}*in_closing_pct`, ACCT],
+    ['calc_site_soft', 'Soft costs on site work and fees', `(${checkedCost('in_sitework')}+in_city_fees)*in_soft_pct`, ACCT],
     ['calc_horizontal', 'Land, closing, site work, fees and their soft costs', 'in_land+calc_closing+in_sitework+in_city_fees+calc_site_soft', ACCT],
     ['calc_per_lot', 'Horizontal basis per lot', 'IF(calc_N>0,calc_horizontal/calc_N,0)', ACCT],
     ['calc_hard_base', 'Vertical hard cost per home, today', i.values.homes === 1 ? 'in_home_sf*in_vertical_psf*(1+in_gc_fee_rate)' : 'in_home_sf*in_vertical_psf+in_gc_fee_per_home', ACCT],
@@ -118,7 +122,9 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   const facility = i.values.facility;
   const phased = !!i.values.phases?.length;
   const advanced = phased || !!facility;
-  const advance = facility ? 'in_advance' : 'in_loan_ltc';
+  const ltc = checkedLoanShare('in_loan_ltc');
+  // Both inputs remain editable in a facility workbook. Only the facility rate funds its draws.
+  const advance = facility ? `IF(ISNUMBER(${ltc}),${checkedLoanShare('in_advance')},NA())` : ltc;
   if (facility) {
     const tab = sheet(wb, '08 Facility', 'Construction facility · source as supplied', [40, 24, 45]);
     band(tab, 3, ['Term', 'Value', 'Document basis']);
@@ -129,12 +135,33 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     terms.forEach(([label, key, value, fmt], idx) => {
       const r = idx + 4;
       text(tab, `A${r}`, label); put(tab, `B${r}`, value, fmt, 'input');
+      if (key === 'advance') validateLoanShare(tab.getCell(`B${r}`));
+      if (key === 'interest_reserve' || key === 'extension_fee') validateCost(tab.getCell(`B${r}`));
+      if (key === 'debt_cap') tab.getCell(`B${r}`).dataValidation = {
+        type: 'decimal', operator: 'greaterThanOrEqual', formulae: [1], allowBlank: false,
+        showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid borrowing cap', error: 'Enter a borrowing cap of $1 or more.',
+      };
       name(`in_${key}`, `'08 Facility'!$B$${r}`);
     });
     text(tab, 'C4', `${facility.basis} · ${facility.reference || 'Underwriting assumption'}`);
+    for (const [cell, min] of [['B7', 1], ['B8', 0]] as const) {
+      tab.getCell(cell).dataValidation = {
+        type: 'whole', operator: 'greaterThanOrEqual', formulae: [min], allowBlank: false,
+        showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid term', error: `Enter a whole number of months, at least ${min}.`,
+      };
+    }
+    // Pasting can bypass cell validation. Invalid terms must not turn a capped facility into a zero-debt model.
+    const validTerm = 'AND(ISNUMBER(in_maturity),in_maturity>=1,INT(in_maturity)=in_maturity,ISNUMBER(in_extend),in_extend>=0,INT(in_extend)=in_extend,'
+      + 'ISNUMBER(in_debt_cap),in_debt_cap>=1,ISNUMBER(in_interest_reserve),in_interest_reserve>=0,'
+      + 'ISNUMBER(in_extension_fee),in_extension_fee>=0,OR(in_extend>0,in_extension_fee=0))';
+    text(tab, 'A11', 'Last month for loan draws');
+    put(tab, 'B11', f(`IF(IFERROR(${validTerm},FALSE),in_maturity+in_extend,NA())`), NUM);
+    name('calc_due_month', "'08 Facility'!$B$11");
     text(tab, 'A12', 'Debt at facility maturity');
-    put(tab, 'B12', f(`SUMIF(${P(R.m)},in_maturity+in_extend,${P(R.balance)})`));
+    put(tab, 'B12', f(`IF(ISNUMBER(calc_due_month),SUMIF(${P(R.m)},calc_due_month,${P(R.balance)}),NA())`));
     text(tab, 'A13', 'A positive amount at maturity requires new terms. The model assumes debt continues to payoff.');
+    text(tab, 'A14', 'Draws stop at the end of the term, including any extension entered above.');
+    text(tab, 'A15', 'Sales and cash on hand cover later costs. Equity funds any shortfall.');
   }
   const batch = i.values.phases ?? [];
   if (phased) {
@@ -216,7 +243,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     put(s03, `${c}${R.spend}`, f(`${c}${R.site}+${c}${R.vertical}`));
     // the first n homes closed are the first n started: their cost is read off the started-to-date rows
     const n = `${c}${R.cc}`, idx = `MATCH(${n}-0.5,${csRow},1)`;
-    put(s03, `${c}${R.relCum}`, f(`IF(${n}<=0,0,in_loan_ltc*(INDEX(${cscRow},${idx})+(${n}-INDEX(${csRow},${idx}))*INDEX(${cpsRow},${idx}+1)+${n}*calc_per_lot))`));
+    put(s03, `${c}${R.relCum}`, f(`IF(${n}<=0,0,${ltc}*(INDEX(${cscRow},${idx})+(${n}-INDEX(${csRow},${idx}))*INDEX(${cpsRow},${idx}+1)+${n}*calc_per_lot))`));
     if (phased) {
       put(s03, `${c}${R.cs}`, f(`COUNTIF(${homeCol('B')},"<="&${M})`), NUM);
       put(s03, `${c}${R.cf_}`, f(`COUNTIF(${homeCol('C')},"<="&${M})`), NUM);
@@ -233,7 +260,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       put(s03, `${c}${R.relCum}`, f(`IF(${n}<=0,0,${advance}*(INDEX(${cscRow},${idx})+(${n}-INDEX(${csRow},${idx}))*INDEX(${cpsRow},${idx}+1)+${n}*calc_per_lot))`));
     }
     put(s03, `${c}${R.draw}`, f(facility
-      ? `MAX(0,MIN(${c}${R.spend}*${advance},in_debt_cap-${prev(R.balance)}))` : `${c}${R.spend}*${advance}`));
+      ? `IF(${M}<=calc_due_month,MAX(0,MIN(${c}${R.spend}*${advance},in_debt_cap-${prev(R.balance)})),0)` : `${c}${R.spend}*${advance}`));
     put(s03, `${c}${R.interest}`, f(`(${prev(R.balance)}+${c}${R.draw}/2)*calc_rate/12`));
     put(s03, `${c}${R.repay}`, f(`IF(AND(${c}${R.closings}>0,${c}${R.cc}=calc_N),${prev(R.balance)}+${c}${R.draw},MIN(${prev(R.balance)}+${c}${R.draw},${c}${R.relCum}-${prev(R.relCum)}))`));
     const remainingDebt = `${prev(R.balance)}+${c}${R.draw}-${c}${R.repay}`;
@@ -340,7 +367,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   const uses: Array<[string, string, string]> = [
     ['Land', 'in_land', 'Underwritten purchase basis (07)'], ['Closing costs', 'calc_closing', 'Land × recordation (07)'], ['Site work', 'in_sitework', `${siteworkBasis(i.specs)} (07)`],
     ['Permits, capacity and taps', 'in_city_fees', 'Metro fee schedule (07)'], ['Soft costs on site work and fees', 'calc_site_soft', 'Soft % (07)'],
-    ['Home construction with soft costs', 'ret_vertical', 'Home SF × $/SF + GC fee, escalated to each start (03)'], ['Interest', 'ret_interest', 'Revolving loan (03)'], ['Loan fee', 'ret_fee', 'Fee on the peak balance (03)'],
+    ['Home construction with soft costs', 'ret_vertical', 'Home SF × $/SF + GC fee, escalated to each start (03)'], ['Interest', 'ret_interest', 'Revolving loan (03)'],
+    ['Loan fee', 'ret_fee', facility ? 'Fee on the cap plus any extension fee (03)' : 'Fee on the peak balance (03)'],
   ];
   uses.forEach(([l, fx, note], k) => { const rw = 4 + k; text(s05, `A${rw}`, l); put(s05, `B${rw}`, f(fx)); put(s05, `C${rw}`, f(`B${rw}/MAX(1,calc_N)`)); put(s05, `D${rw}`, f(`B${rw}/ret_total_cost`), PCT); text(s05, `E${rw}`, note, { note: true }); });
   const ut = 4 + uses.length;
@@ -369,9 +397,9 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   for (let month = 0; month <= MONTHS; month++) {
     const row = 10 + month, col = MC(month);
     put(pricing, `A${row}`, f(`'03 Proforma'!${col}${R.m}`), NUM);
-    put(pricing, `B${row}`, f(`in_loan_ltc*(1+in_closing_pct)*(1-'03 Proforma'!${col}${R.cc}/MAX(1,calc_N))`), '0.000000');
+    put(pricing, `B${row}`, f(`${ltc}*(1+in_closing_pct)*(1-'03 Proforma'!${col}${R.cc}/MAX(1,calc_N))`), '0.000000');
     put(pricing, `C${row}`, f(`'03 Proforma'!${col}${R.balance}-B${row}*in_land`));
-    const opening = month ? `B${row - 1}` : 'in_loan_ltc*(1+in_closing_pct)/2';
+    const opening = month ? `B${row - 1}` : `${ltc}*(1+in_closing_pct)/2`;
     put(pricing, `D${row}`, f(`${opening}*calc_rate/12`), '0.000000');
     put(pricing, `E${row}`, f(`($B$4-$B$6-in_loan_fee_pct*C${row})/($B$5+in_loan_fee_pct*B${row})`));
   }
@@ -415,6 +443,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['Annual cash flow on 04 sums to the 03 total', `ABS(calc_cf_annual_sum-SUM(${P(R.cf)}))<1`],
     ['Budget lines add up to total cost', `ABS('05 Budget & Basis'!B${ut}-ret_total_cost)<1`],
   ];
+  if (facility) internal.push(['No draws after facility maturity', `AND(ISNUMBER(calc_due_month),SUMIF(${P(R.m)},">"&calc_due_month,${P(R.draw)})=0)`]);
   internal.forEach(([l, fx, na = 'FALSE'], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IFERROR(IF(${na},"N/A",IF(${fx},"TIE","CHECK")),"CHECK")`), '@'); });
   const fr = tEnd + 2 + internal.length + 1;
   text(s12, `A${fr}`, 'Failures (must be 0)', { bold: true }); put(s12, `E${fr}`, f(`COUNTIF(E4:E${fr - 1},"CHECK")`), '0');
@@ -440,12 +469,12 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     const breakEven = 'ret_total_cost/(1-in_selling_cost_pct)';
     const target = `(${breakEven})*(1+in_target_margin_on_cost)`;
     // For one closing the entire drawn balance remains outstanding in each extra month.
-    const drawn = '(calc_horizontal+ret_vertical)*in_loan_ltc';
+    const drawn = `(calc_horizontal+ret_vertical)*${ltc}`;
     const delayedCost = `ret_total_cost+(${drawn})*3*calc_rate/12+(${drawn}-ret_peak_debt)*in_loan_fee_pct`;
     // Incremental vertical spend is drawn evenly during construction. If sold on completion,
     // the final draw is repaid before month-end and does not increase the peak loan fee.
     const buildIncrease = '0.10*calc_hard_base*(1+in_cost_growth)^((calc_H+1)/12)*(1+in_soft_pct)';
-    const carryAndFee = '1+in_loan_ltc*((calc_B/2+calc_lag)*calc_rate/12+(1-IF(calc_lag=0,1/calc_B,0))*in_loan_fee_pct)';
+    const carryAndFee = `1+${ltc}*((calc_B/2+calc_lag)*calc_rate/12+(1-IF(calc_lag=0,1/calc_B,0))*in_loan_fee_pct)`;
     block('House bid & sale', [
       ['Underwritten lot price', 'in_land', ACCT],
       ['Supported lot price', 'ret_supported_land', ACCT],
