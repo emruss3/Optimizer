@@ -1,0 +1,29 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+module.exports = async function open(DIR, tag, parcel) {
+  const T0 = Date.now(), el = () => Math.round((Date.now() - T0) / 1000);
+  const L = []; const out = (...a) => { const s = `[${el()}s] ${a.join(' ')}`; L.push(s); console.log(s.slice(0, 900)); fs.writeFileSync(`${DIR}/${tag}.log`, L.join('\n') + '\n'); };
+  const b = await chromium.launch();
+  const page = await (await b.newContext({ viewport: { width: 1600, height: 1350 }, deviceScaleFactor: 1 })).newPage();
+  const net = [], cons = [];
+  page.on('response', r => { if (r.status() >= 400 && !/mapbox|arcgis/.test(r.url())) net.push(`${r.status()} ${r.url().split('?')[0].slice(-70)}`); });
+  page.on('pageerror', e => cons.push('pageerror ' + String(e).slice(0, 200)));
+  page.on('console', m => { if (m.type() === 'error') cons.push('console ' + m.text().replace(/(access_token|token|key)=[^&\s]+/gi, '$1=REDACTED').slice(0, 200)); });
+  const W = ms => page.waitForTimeout(ms);
+  const shot = async n => { await page.screenshot({ path: `${DIR}/${tag}_${n}.png` }).catch(() => out('shot fail', n)); out('shot', `${DIR}/${tag}_${n}.png`); };
+  const txt = (sel, max = 3000) => page.evaluate(([s, m]) => [...document.querySelectorAll(s)].map(e => e.innerText.replace(/\n+/g, ' | ')).join(' ## ').slice(0, m), [sel, max]).catch(() => '');
+  await page.goto('https://optimizer-omega-three.vercel.app/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await W(2500);
+  const trial = page.locator('[data-testid="landing-start"]').first(); if (await trial.isVisible().catch(() => false)) { await trial.click(); await W(2500); }
+  const skip = page.getByText('Skip Tour').first(); if (await skip.isVisible().catch(() => false)) { await skip.click(); await W(800); }
+  await page.evaluate(p => document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: p })), parcel);
+  await W(1500);
+  await page.getByText('Site Planner', { exact: true }).first().click({ timeout: 25000 });
+  await page.waitForSelector('canvas[data-export="site-plan"]', { timeout: 120000 });
+  await W(4000);
+  await page.waitForFunction(() => !document.querySelector('[data-testid="engine-working"]'), null, { timeout: 240000, polling: 2000 }).catch(() => out('engine still working'));
+  await W(3000); out('plan ready');
+  const build = await page.evaluate(() => (document.body.innerText.match(/\b[0-9a-f]{7}\b · \d{4}-\d\d-\d\d \d\d:\d\d UTC/) || [''])[0]);
+  out('build', build);
+  const finish = async () => { out('net', JSON.stringify([...new Set(net)].slice(0, 30))); out('console', JSON.stringify([...new Set(cons)].slice(0, 30))); out('done'); await b.close(); };
+  return { page, out, W, shot, txt, finish };
+};

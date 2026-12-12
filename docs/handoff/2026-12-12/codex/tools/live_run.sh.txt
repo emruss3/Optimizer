@@ -1,0 +1,11 @@
+#!/bin/bash
+# One audit run on the LIVE site at a time. Usage: live_run.sh <command...>   (max 9 minutes per run)
+L=/tmp/claude-0/s/875832778877/scratchpad/audit/live.lock
+while ! mkdir "$L" 2>/dev/null; do
+  # a lock older than 11 minutes is stale (its run was killed)
+  if [ -d "$L" ] && [ $(( $(date +%s) - $(stat -c %Y "$L" 2>/dev/null || date +%s) )) -gt 660 ]; then rmdir "$L" 2>/dev/null; continue; fi
+  sleep 10
+done
+trap 'rmdir "$L" 2>/dev/null' EXIT
+echo "$$ $(date -u +%H:%M:%S) $*" >> /tmp/claude-0/s/875832778877/scratchpad/audit/live_runs.log
+timeout 540 "$@"
