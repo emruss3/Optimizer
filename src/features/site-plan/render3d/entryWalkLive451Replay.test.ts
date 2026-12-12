@@ -15,12 +15,12 @@ import { distance } from './walkGrading';
  * parkingStatus verified), captured from optimizer-omega-three.vercel.app.
  * Pins GRD-8 to the live geometry — not the older harness p659512 (200 stalls).
  *
- * Before the drive-soft reachability fix: 0 of 3 connected, "No protected corridor"
- * on every door (same as the live Grading list). After: exactly 2 of 3 (Bldg 3
- * parking-sealed); homes stay 156. Grades at the live ENTRY_WALK_BUDGET_MS clock.
- * Soft-drive runs stay within ENTRY_DRIVE_CROSS_MAX_M (cross, don't ride).
+ * Soft-drive alone: 2 of 3 (Bldg 3 parking-sealed on the engine door). With the
+ * chooseEntryFace clearer-face keep (Bldg 3 face 2, 24 m clear): 3 of 3. Homes
+ * stay 156. Grades at the live ENTRY_WALK_BUDGET_MS clock. Soft-drive runs stay
+ * within ENTRY_DRIVE_CROSS_MAX_M (cross, don't ride).
  */
-it('live 451 plan 823c9300 connects two door walks at the live budget without cutting homes', () => {
+it('live 451 plan 823c9300 connects all three door walks at the live budget without cutting homes', () => {
   const planPath = path.resolve('docs/audit/2026-12-10/grade-harness/plans/p659512-live-823c9300.json');
   const cap = JSON.parse(fs.readFileSync(planPath, 'utf8')) as {
     elements: Parameters<typeof buildMassingData>[0];
@@ -42,6 +42,8 @@ it('live 451 plan 823c9300 connects two door walks at the live budget without cu
 
   const data = buildMassingData(cap.elements, cap.opts);
   expect(data.entrySite?.entries).toHaveLength(3);
+  // Bldg 3 keeps chooseEntryFace face 2 (24 m clear) over the parking-sealed engine door.
+  expect(data.entrySite?.entries.some(e => e.id === 'mfgen-bldg-3')).toBe(true);
 
   // Live production clock — not a generous harness budget that hid #576/#618.
   const grade = gradeMassingSite(data, {
@@ -49,9 +51,9 @@ it('live 451 plan 823c9300 connects two door walks at the live budget without cu
     entryWalkMaxPops: ENTRY_WALK_MAX_POPS,
   })!;
   const connected = (grade.entries ?? []).filter(e => e.state === 'connected');
-  // Pin the claim: Bldg 1+2 cross the drive; Bldg 3 stays parking-sealed.
-  expect(connected.length).toBe(2);
+  expect(connected.length).toBe(3);
   expect(grade.entries).toHaveLength(3);
+  expect(grade.entries?.find(e => e.id === 'mfgen-bldg-3')?.state).toBe('connected');
 
   const soft = (data.entrySite?.vehicles ?? []).filter(v => isCrossableDrive(v.kind));
   for (const e of connected) {
@@ -67,9 +69,8 @@ it('live 451 plan 823c9300 connects two door walks at the live budget without cu
         maxRun = Math.max(maxRun, run);
       } else { on = false; run = 0; }
     }
-    // Cross the drive; do not ride the aisle.
+    // Cross the drive; do not ride the aisle. Face-2 Bldg 3 may avoid soft paving.
     expect(maxRun).toBeLessThanOrEqual(ENTRY_DRIVE_CROSS_MAX_M);
-    expect(maxRun).toBeGreaterThan(0);
   }
 
   // Frontage strip still reports a parking-edge gap (same live "Gap remains" finding).
