@@ -139,6 +139,35 @@ describe('fetchThV3Plan (the drawing of the competition\'s townhome candidate)',
     expect(rpcMock).toHaveBeenCalledTimes(2);
   });
 
+  it('shares a pending search for the same parcel, budget and settings regardless of setting order', async () => {
+    rpcMock.mockResolvedValue({ data: PLAN, error: null });
+    const first = fetchThV3Plan(660125, 12000, { unit_w_ft: 24, max_row_homes: 6 });
+    const second = fetchThV3Plan(660125, 12000, { max_row_homes: 6, unit_w_ft: 24 });
+    expect(second).toBe(first);
+    expect((await second).data).toEqual(PLAN);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps different search budgets apart for the same parcel', async () => {
+    rpcMock.mockResolvedValue({ data: PLAN, error: null });
+    await Promise.all([fetchThV3Plan(660125), fetchThV3Plan(660125, 20000)]);
+    expect(rpcMock.mock.calls.map(call => call[1].p_args.p_budget_ms)).toEqual([12000, 20000]);
+  });
+
+  it('keeps the new drawing when an earlier request fails after a change of design', async () => {
+    let fail!: (result: unknown) => void;
+    rpcMock.mockReturnValueOnce(new Promise(resolve => { fail = resolve; }))
+      .mockResolvedValue({ data: PLAN, error: null });
+    const previous = fetchThV3Plan(660125);
+    forgetThV3Plan(660125);
+    const next = fetchThV3Plan(660125);
+    expect((await next).data).toEqual(PLAN);
+    fail({ data: null, error: { message: 'earlier response timed out' } });
+    expect((await previous).error).toContain('timed out');
+    expect(fetchThV3Plan(660125)).toBe(next);
+    expect(rpcMock).toHaveBeenCalledTimes(2);
+  });
+
   it('an error is reported and not kept', async () => {
     rpcMock.mockResolvedValueOnce({ data: null, error: { message: 'canceling statement due to statement timeout' } });
     const r = await fetchThV3Plan(660125);

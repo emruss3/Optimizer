@@ -421,16 +421,16 @@ export function thV3SummaryLine(s: ThV3Summary): string {
 
 export type ThV3Result = { data: ThV3Response | null; error: string | null };
 
-// One drawing per parcel per session: the competition has usually just run
+// One drawing per parcel, budget and settings per session: the competition has usually just run
 // the search, so this is ~1 s; a failure or an unfinished search is not kept.
 const thCache = new Map<string, Promise<ThV3Result>>();
-const thKey = (ogcFid: number, params: Record<string, number | boolean>) =>
-  `${ogcFid}|${JSON.stringify(Object.keys(params).sort().map(k => [k, params[k]]))}`;
+const thKey = (ogcFid: number, budgetMs: number, params: Record<string, number | boolean>) =>
+  `${ogcFid}|${budgetMs}|${JSON.stringify(Object.keys(params).sort().map(k => [k, params[k]]))}`;
 
 /** The townhome plan for a parcel. A search still running is asked again (up to three calls). With settings (from plan
  *  feedback, owner 11-27) it runs fn_generate_th_site_plan_v3_app_opt, which checks them against the engine's ranges. */
 export function fetchThV3Plan(ogcFid: number, budgetMs = 12000, params: Record<string, number | boolean> = {}): Promise<ThV3Result> {
-  const key = thKey(ogcFid, params);
+  const key = thKey(ogcFid, budgetMs, params);
   const withSettings = Object.keys(params).length > 0;
   const hit = thCache.get(key);
   if (hit) return hit;
@@ -453,7 +453,10 @@ export function fetchThV3Plan(ogcFid: number, budgetMs = 12000, params: Record<s
     }
   })();
   thCache.set(key, p);
-  void p.then(r => { if (r.error || !r.data || thV3Status(r.data) !== 'done') thCache.delete(key); });
+  void p.then(r => {
+    // A choice change may have replaced this request before its answer arrived.
+    if (thCache.get(key) === p && (r.error || !r.data || thV3Status(r.data) !== 'done')) thCache.delete(key);
+  });
   return p;
 }
 
