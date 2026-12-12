@@ -326,10 +326,44 @@ export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, 
     const a = firstCell(s, ci, cj), b = firstCell(t, ci, cj);
     return a < b || (a === b && s < t);
   };
+  // Each 4 m square within 48 m of the profiles keeps, once asked, the segments that can be nearest to some point in it,
+  // or exactly as near: those no farther from its middle than the nearest plus the square's diagonal. A point in such a
+  // square measures only those (the cell search measured 30 to 60 segments a point at 4701 Bowfield Dr).
+  const FINE = 4, PAD = 48, fx0 = gi0 * cell - PAD, fy0 = gj0 * cell - PAD;
+  const fnx = Math.ceil(((gi1 + 1) * cell + PAD - fx0) / FINE), fny = Math.ceil(((gj1 + 1) * cell + PAD - fy0) / FINE);
+  const fine: Array<Int32Array | undefined> | null = fnx * fny <= 1_000_000 ? new Array<Int32Array | undefined>(fnx * fny) : null;
+  const candidates = (f: number): Int32Array => {
+    const cx = fx0 + ((f % fnx) + 0.5) * FINE, cy = fy0 + (Math.floor(f / fnx) + 0.5) * FINE, diag = FINE * Math.SQRT2;
+    const d = new Float64Array(n);
+    let nearest = Infinity;
+    for (let s = 0; s < n; s++) {
+      const o = s * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2));
+      d[s] = Math.hypot(cx - (ax + dx * t), cy - (ay + dy * t));
+      if (d[s]! < nearest) nearest = d[s]!;
+    }
+    const keep: number[] = [];
+    for (let s = 0; s < n; s++) if (d[s]! <= nearest + diag + 1e-6) keep.push(s);
+    return Int32Array.from(keep);
+  };
   return (x: number, y: number) => {
     const ci = Math.floor(x / cell) - gi0, cj = Math.floor(y / cell) - gj0;
-    if (++query === 0x7fffffff) { seen.fill(0); query = 1; }
     let best = Infinity, best2 = Infinity, z = 0, bestSeg = -1;
+    const fi = Math.floor((x - fx0) / FINE), fj = Math.floor((y - fy0) / FINE);
+    if (fine && fi >= 0 && fj >= 0 && fi < fnx && fj < fny) {
+      const f = fj * fnx + fi, list = fine[f] ?? (fine[f] = candidates(f));
+      for (let q = 0; q < list.length; q++) {
+        const sg = list[q]!, o = sg * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+        const ex = x - (ax + dx * t), ey = y - (ay + dy * t), e2 = ex * ex + ey * ey;
+        if (e2 > best2 * (1 + 1e-9)) continue;
+        const d = Math.hypot(ex, ey);
+        if (e2 < best2) best2 = e2;
+        if (d < best || (d === best && before(sg, bestSeg, ci, cj))) { best = d; bestSeg = sg; z = S[o + 4]! + (S[o + 5]! - S[o + 4]!) * t; }
+      }
+      return best > 6 * cell ? all(x, y) : { z, d: best };
+    }
+    if (++query === 0x7fffffff) { seen.fill(0); query = 1; }
     for (let r = 0; r <= 6; r++) {
       for (let i = ci - r; i <= ci + r; i++) {
         if (i < 0 || i >= ni) continue;
