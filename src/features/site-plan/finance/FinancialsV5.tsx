@@ -232,6 +232,7 @@ export const FinancialsV5: React.FC<{
   }
   const units = model.program.totalUnits;
   const areaIssue = programAreaIssue(basis.program);
+  const inputsOnly = !!areaIssue;
 
   return (
     <div className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5">
@@ -270,7 +271,7 @@ export const FinancialsV5: React.FC<{
       </div>
 
       {areaIssue ? <div role="alert" data-testid="fin5-area-issue" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-        <strong>{areaIssue}</strong> Returns, saving and export are paused until the areas agree.{' '}
+        <strong>{areaIssue}</strong> Projections, saving and export are paused until the areas agree.{' '}
         <button type="button" className="underline" onClick={() => setTab('Revenue & Lease-up')}>Review unit mix</button>{' · '}
         <button type="button" className="underline" onClick={() => setTab('Development Budget')}>Review gross area</button>
       </div> : <Kpis r={model} hold={values.hold_years} />}
@@ -293,10 +294,10 @@ export const FinancialsV5: React.FC<{
       </details>}
       {!areaIssue && tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
-      {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
-      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={budgetEdits}
+      {tab === 'Revenue & Lease-up' && <RevenueView inputsOnly={inputsOnly} basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
+      {tab === 'Development Budget' && <BudgetView inputsOnly={inputsOnly} basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={budgetEdits}
         onBudgetEdit={change => setOverrides(o => editBudgetLine(o, current, change))} />}
-      {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
+      {tab === 'Operating Expenses' && <OpexView inputsOnly={inputsOnly} basis={basis} r={model} values={values} rows={rowsOf} />}
       {!areaIssue && tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
       {!areaIssue && tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
       {!areaIssue && tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} current={current} />}
@@ -311,7 +312,14 @@ export const FinancialsV5: React.FC<{
   function prog(): ProgramCtl { return { plan: planBasis!.program, edits: overrides.program ?? {}, setProgram, setGsf }; }
 
   function rowsOf(keys: ModelKey[], results: Partial<Record<ModelKey, string>> = {}) {
-    return <InputTable specs={keys.map(k => basis!.inputs[k])} values={values!} results={results} onSet={setValue} onReset={resetValue} isOverridden={isOverridden} />;
+    // A residual land bid and rates back-solved from fixed dollars are outputs even in the input column.
+    const deferred = (key: ModelKey) => inputsOnly && (
+      (key === 'land' && !isOverridden(key) && overrides.askingPrice == null)
+      || hasLineEdits(lineEdits, key)
+      || (key === 'hard_cost_psf' && basis!.costLedger.garage > 0 && !isOverridden(key) && basis!.cases[current].hard_cost_psf == null)
+    );
+    return <InputTable specs={keys.map(k => basis!.inputs[k])} values={values!} results={inputsOnly ? null : results}
+      deferred={deferred} onSet={setValue} onReset={resetValue} isOverridden={isOverridden} />;
   }
 };
 
@@ -363,13 +371,15 @@ const SourceCell: React.FC<{ spec: InputSpec; onPick: (v: number) => void }> = (
   </div>
 );
 
-const InputTable: React.FC<{ specs: InputSpec[]; values: ModelValues; results: Partial<Record<ModelKey, string>>; onSet: (k: ModelKey, v: number) => void; onReset: (k: ModelKey) => void; isOverridden: (k: ModelKey) => boolean }> = ({ specs, values, results, onSet, onReset, isOverridden }) => (
-  <Table cols={['Assumption', 'Model input', 'Source / basis', 'Model result']} align={['l', 'l', 'l', 'r']} maxW="" colW={['w-[14rem]', 'w-[13rem]', '', 'w-[11rem]']}
+const InputTable: React.FC<{ specs: InputSpec[]; values: ModelValues; results: Partial<Record<ModelKey, string>> | null; deferred?: (key: ModelKey) => boolean; onSet: (k: ModelKey, v: number) => void; onReset: (k: ModelKey) => void; isOverridden: (k: ModelKey) => boolean }> = ({ specs, values, results, deferred, onSet, onReset, isOverridden }) => (
+  <Table cols={['Assumption', 'Model input', 'Source / basis', ...(results ? ['Model result'] : [])]} align={['l', 'l', 'l', 'r']} maxW="" colW={['w-[14rem]', 'w-[13rem]', '', ...(results ? ['w-[11rem]'] : [])]}
     rows={specs.filter(Boolean).map(s => [
       <span key="l" className="text-gray-900">{s.label}</span>,
-      <NumberField key="i" spec={s} value={values[s.key]} overridden={isOverridden(s.key)} onSet={v => onSet(s.key, v)} onReset={() => onReset(s.key)} />,
+      deferred?.(s.key)
+        ? <span key="i" className="text-gray-600">{s.key === 'land' ? 'Bid paused' : `Source rate ${s.unit === 'pct' ? pc(s.value, 2) : `$${n0(s.value, 2)} / GSF`} · allocation paused`}</span>
+        : <NumberField key="i" spec={s} value={values[s.key]} overridden={isOverridden(s.key)} onSet={v => onSet(s.key, v)} onReset={() => onReset(s.key)} />,
       <SourceCell key="s" spec={s} onPick={v => onSet(s.key, v)} />,
-      <span key="r" className="text-gray-700">{results[s.key] ?? ''}</span>,
+      ...(results ? [<span key="r" className="text-gray-700">{results[s.key] ?? ''}</span>] : []),
     ])} />
 );
 
@@ -548,27 +558,27 @@ const CompsView: React.FC<{ basis: FinanceBasis; values: ModelValues; excluded: 
 
 type RowsFn = (keys: ModelKey[], results?: Partial<Record<ModelKey, string>>) => React.ReactNode;
 
-const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl }> = ({ basis, r, values, rows, prog }) => {
+const RevenueView: React.FC<{ inputsOnly: boolean; basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl }> = ({ inputsOnly, basis, r, values, rows, prog }) => {
   const p = r.program;
   const pc_ = prog();
   return (
     <>
       <Card title="Unit mix and rents" subtitle={basis.programNote} testid="fin5-mix">
-        <Table cols={['Unit type', 'Units', 'Avg. net SF', 'Monthly rent', '$ / SF', 'Gross annual rent']} sumRows={[UNIT_TYPES.length]} testid="fin5-mix-table"
+        <Table cols={['Unit type', 'Units', 'Avg. net SF', 'Monthly rent', ...(inputsOnly ? [] : ['$ / SF', 'Gross annual rent'])]} sumRows={[UNIT_TYPES.length]} testid="fin5-mix-table"
           rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t],
             <CellField key="u" value={p.units[t]} source={pc_.plan.units[t]} edited={pc_.edits.units?.[t] != null} label={`${UNIT_LABEL[t]} homes`} testid={`fin5-units-${t}`} width="w-16" onSet={v => pc_.setProgram('units', t, Math.round(v))} onReset={() => pc_.setProgram('units', t, null)} />,
             <CellField key="s" value={p.netSf[t]} source={pc_.plan.netSf[t]} edited={pc_.edits.netSf?.[t] != null} label={`${UNIT_LABEL[t]} average net SF`} testid={`fin5-netsf-${t}`} onSet={v => pc_.setProgram('netSf', t, v)} onReset={() => pc_.setProgram('netSf', t, null)} />,
-            usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t] * 12)]; }),
-            ['Total / weighted avg.', n0(p.totalUnits), p.totalUnits ? n0(p.netSfTotal / p.totalUnits) : '—', usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly * 12)]]} />
+            usd(rent), ...(inputsOnly ? [] : [p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t] * 12)])]; }),
+            ...(inputsOnly ? [] : [['Total / weighted avg.', n0(p.totalUnits), p.totalUnits ? n0(p.netSfTotal / p.totalUnits) : '—', usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly * 12)]])]} />
         <div className="mt-3">{rows(UNIT_TYPES.map(t => `rent_${t}` as ModelKey))}</div>
       </Card>
-      <Card title="Revenue and lease-up" subtitle={`Homes deliver at month ${r.timeline.delivery} and lease up evenly over ${r.timeline.leaseUp} months to stabilization at month ${r.timeline.stabilization}.`}>
+      <Card title="Revenue and lease-up" subtitle={inputsOnly ? '' : `Homes deliver at month ${r.timeline.delivery} and lease up evenly over ${r.timeline.leaseUp} months to stabilization at month ${r.timeline.stabilization}.`}>
         {rows(['vacancy', 'credit_loss_pct', 'bad_debt_pct', 'concession_months', 'absorption_units_per_month', 'other_income_per_occupied_unit', 'rent_growth'], {
           vacancy: `${pc(1 - values.vacancy)} occupied`, absorption_units_per_month: `${r.timeline.leaseUp}-month lease-up`,
           concession_months: mm(r.months.reduce((a, m) => a + m.concessions, 0)), other_income_per_occupied_unit: `${mm(p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit)} / yr stabilized`,
         })}
       </Card>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      {!inputsOnly && <div className="grid items-start gap-4 lg:grid-cols-2">
       <Card title="Delivery schedule" subtitle="The plan delivers as one phase; it leases from first delivery at the absorption rate." testid="fin5-delivery">
         <Table cols={['Phase', 'Homes', 'Construction starts', 'First delivery', 'Stabilizes']} rows={[['Phase 1', n0(p.totalUnits), 'Month 1', `Month ${r.timeline.delivery}`, `Month ${r.timeline.stabilization}`]]} />
       </Card>
@@ -576,7 +586,7 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
         {(() => { const gpr = r.stabilized.gpr, vac = gpr * values.vacancy, collected = gpr - vac, credit = collected * values.credit_loss_pct, bad = collected * values.bad_debt_pct, other = p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit;
           return <Table cols={['Revenue', 'Annual']} sumRows={[5]} rows={[['Gross potential rent', usd(gpr)], ['Vacancy loss', usd(-vac)], ['Credit loss', usd(-credit)], ['Bad debt', usd(-bad)], ['Other income', usd(other)], ['Effective gross income', usd(r.stabilized.egi)]]} />; })()}
       </Card>
-      </div>
+      </div>}
     </>
   );
 };
@@ -586,43 +596,45 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
  * engine's "garage inside the building rate, taken out" credit is already folded into the building line
  * (foldBudgetCredits), so the building line here is at the rate with DELUX's garage taken out and the levels add to it.
  */
-const GarageCard: React.FC<{ ledger: FinanceBasis['costLedger']; hard: number; gsf: number }> = ({ ledger, hard, gsf }) => {
+const GarageCard: React.FC<{ inputsOnly: boolean; ledger: FinanceBasis['costLedger']; hard: number; gsf: number }> = ({ inputsOnly, ledger, hard, gsf }) => {
   const levels = ledger.garageLines, building = ledger.hardLine;
   const qty = (l: { qty?: number; qty_unit?: string }) => l.qty != null ? `${n0(l.qty)} ${l.qty_unit === 'SF garage' ? 'sq ft of garage' : l.qty_unit ?? ''}` : '—';
   const rate = (l: { rate?: number; qty_unit?: string }) => l.rate != null ? `${l.rate < 0 ? '-' : ''}$${n0(Math.abs(l.rate), 2)}${l.qty_unit === 'GSF' ? ' / GSF' : ''}` : '—';
   const rows: React.ReactNode[][] = [...levels.map(l => [l.line, qty(l), rate(l), usd(l.amount)]), ['Structured parking, all levels', '', '', usd(ledger.garage)]];
   const sums = [levels.length];
-  const included = !!building?.qty && building.qty > 0 && ledger.buildingRate != null && hard >= ledger.garage && gsf > 0;
+  const included = !inputsOnly && !!building?.qty && building.qty > 0 && ledger.buildingRate != null && hard >= ledger.garage && gsf > 0;
   if (building && included) {
     const vertical = hard - ledger.garage;
     rows.push([building.line, qty({ ...building, qty: gsf }), rate({ ...building, rate: vertical / gsf }), usd(vertical)], ['Building with structured parking', '', '', usd(hard)]);
     sums.push(rows.length - 1);
   }
   return (
-    <Card title="Structured parking" subtitle={included ? 'Garage levels retain their quoted cost when residential area changes. The basement dig is under Separate site construction.' : 'Quoted garage levels for reference. The current building budget cannot cover these levels.'} testid="fin5-garage">
+    <Card title="Structured parking" subtitle={inputsOnly ? 'Quoted garage costs. The combined building cost is paused until the areas agree.' : included ? 'Garage levels retain their quoted cost when residential area changes. The basement dig is under Separate site construction.' : 'Quoted garage levels for reference. The current building budget cannot cover these levels.'} testid="fin5-garage">
       <Table cols={['Cost item', 'Quantity', 'Rate', 'Amount']} sumRows={sums} rows={rows} />
       {building?.note && <p className="mt-2 text-[12px] text-gray-600" data-testid="fin5-garage-note">{building.note}</p>}
     </Card>
   );
 };
 
-const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl; budgetEdits: Record<string, number>; onBudgetEdit: EditLine }> = ({ basis, r, values, rows, prog, budgetEdits, onBudgetEdit }) => {
+const BudgetView: React.FC<{ inputsOnly: boolean; basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl; budgetEdits: Record<string, number>; onBudgetEdit: EditLine }> = ({ inputsOnly, basis, r, values, rows, prog, budgetEdits, onBudgetEdit }) => {
   const b = r.budget;
   const pc_ = prog();
   return (
     <>
-      <Card title="Project uses" subtitle="Every line is a formula over the inputs below; the total reconciles to Financing & Carry and the monthly cash flow." testid="fin5-uses">
+      {inputsOnly ? <Card title="Project uses" testid="fin5-uses">
+        <p>{n0(r.program.gsf)} GSF · Correct the area or unit mix to see projected costs.</p>
+      </Card> : <Card title="Project uses" subtitle="Every line is a formula over the inputs below; the total reconciles to Financing & Carry and the monthly cash flow." testid="fin5-uses">
         <Table cols={['Project uses', 'Cost', '$ / unit']} sumRows={[12]} rows={[
           ['Land', b.land], ['Closing costs', b.closing], ['Acquisition fee', b.acqFee], ['Permits, capacity and taps', b.cityFees],
           [`${basis.inputs.hard_cost_psf.label} (${n0(r.program.gsf)} GSF × $${n0(values.hard_cost_psf, 2)})`, b.hard], ['Separate site construction', b.sitework], ['Hard cost contingency', b.contingency], ['Soft costs and design', b.soft], ['Developer fee', b.devFee],
           ['Pre-opening land tax carry', b.carry], ['Loan origination fee', b.loanFee], ['Interest to stabilization', b.interestToStabilization], ['Total development cost', b.total],
         ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, r.program.totalUnits))])} />
-      </Card>
+      </Card>}
       {!!basis.costLedger.issues.length && <Card title="Budget basis needs review" testid="fin5-budget-evidence">
         <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">{basis.costLedger.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>
       </Card>}
-      <Card title="Budget detail" subtitle="The building and soft-cost templates are editable allocations. A separate site takeoff is shown below." testid="fin5-budget-detail-card">
-        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitework={b.sitework} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
+      <Card title="Budget detail" subtitle={inputsOnly ? 'Line allocations are paused. Your edits are retained.' : 'The building and soft-cost templates are editable allocations. A separate site takeoff is shown below.'} testid="fin5-budget-detail-card">
+        <BudgetDetail inputsOnly={inputsOnly} hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitework={b.sitework} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">
@@ -634,7 +646,7 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
           land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), sitework: usd(b.sitework), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}
       </Card>
-      {!!basis.costLedger.garageLines.length && <GarageCard ledger={basis.costLedger} hard={b.hard} gsf={r.program.gsf} />}
+      {!!basis.costLedger.garageLines.length && <GarageCard inputsOnly={inputsOnly} ledger={basis.costLedger} hard={b.hard} gsf={r.program.gsf} />}
       <Card title="Separate site construction" subtitle="Detail behind the selected site budget. Costs are drawn during construction, not charged as fees." testid="fin5-sitework">
         <Table cols={['Cost item', 'Quantity', 'Amount']} rows={basis.costLedger.siteLines.map(line => [
           line.line, line.qty != null ? `${n0(line.qty, 1)} ${line.qty_unit ?? ''}` : '—', usd(line.amount),
@@ -650,24 +662,24 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
   );
 };
 
-const OpexView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+const OpexView: React.FC<{ inputsOnly: boolean; basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ inputsOnly, basis, r, values, rows }) => {
   const u = r.program.totalUnits;
   const staff = basis.sources.staffing;
   const appraised = r.budget.direct * values.tax_appraisal_share_of_cost;
   return (
     <>
-      <Card title="Operating expenses · stabilized year" subtitle="Per-unit lines from the assumption registry, payroll from the staffing table, taxes from the Metro rate on the assessor's expected appraisal." testid="fin5-opex">
+      <Card title={inputsOnly ? 'Operating expense assumptions' : 'Operating expenses · stabilized year'} subtitle="Per-unit lines from the assumption registry, payroll from the staffing table, taxes from the Metro rate on the assessor's expected appraisal." testid="fin5-opex">
         {rows([...FIXED_OPEX_KEYS, 'payroll_per_unit', 'mgmt_fee_pct', 'expense_growth'], { ...Object.fromEntries([...FIXED_OPEX_KEYS, 'payroll_per_unit'].map(k => [k, `${usd(values[k as ModelKey] * u)} / yr`])), mgmt_fee_pct: `${usd(r.stabilized.egi * values.mgmt_fee_pct)} / yr`, expense_growth: 'from first delivery' })}
-        <Table cols={['', 'Annual', '$ / unit']} sumRows={[2]} rows={[
+        {!inputsOnly && <Table cols={['', 'Annual', '$ / unit']} sumRows={[2]} rows={[
           ['Effective gross income', usd(r.stabilized.egi), usd(r.stabilized.egi / u)], ['Operating expenses incl. taxes and management', usd(r.stabilized.opex), usd(r.stabilized.opex / u)], ['Net operating income', usd(r.stabilized.noi), usd(r.stabilized.noi / u)],
-        ]} />
+        ]} />}
       </Card>
       <Card title="Real estate taxes" subtitle="Appraisal as a share of direct cost, times the commercial assessment ratio and the district rate.">
         {rows(['tax_appraisal_share_of_cost', 'assessment_ratio', 'tax_rate_per_100'], { tax_appraisal_share_of_cost: `${usd(appraised)} appraised`, assessment_ratio: `${usd(appraised * values.assessment_ratio)} assessed`, tax_rate_per_100: `${usd(appraised * values.assessment_ratio * values.tax_rate_per_100 / 100)} / yr` })}
       </Card>
       <Card title="Staffing library" subtitle="cost.mf_staffing (library_v1): the engine sizes payroll from these rows; the payroll input above is its result per unit." testid="fin5-staff">
-        <Table cols={['Position', 'FTE per 100 units', 'Minimum FTE', 'Hourly', 'Burden', 'FTE here', 'Source']} align={['l', 'r', 'r', 'r', 'r', 'r', 'l']}
-          rows={staff.map(s => [s.position, n0(s.fte_per_100_units, 3), n0(s.min_fte, 1), usd(s.hourly), pc(s.burden, 0), n0(Math.max(s.min_fte, s.fte_per_100_units * u / 100), 2), <span key="s" className="text-[11.5px] text-gray-600">{s.source ?? ''}</span>])} />
+        <Table cols={['Position', 'FTE per 100 units', 'Minimum FTE', 'Hourly', 'Burden', ...(inputsOnly ? [] : ['FTE here']), 'Source']} align={['l', 'r', 'r', 'r', 'r', 'r', 'l']}
+          rows={staff.map(s => [s.position, n0(s.fte_per_100_units, 3), n0(s.min_fte, 1), usd(s.hourly), pc(s.burden, 0), ...(inputsOnly ? [] : [n0(Math.max(s.min_fte, s.fte_per_100_units * u / 100), 2)]), <span key="s" className="text-[11.5px] text-gray-600">{s.source ?? ''}</span>])} />
       </Card>
     </>
   );

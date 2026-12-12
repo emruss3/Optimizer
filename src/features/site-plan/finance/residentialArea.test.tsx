@@ -10,6 +10,7 @@ import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { buildBasis, CASES } from './inputs';
 import { selectedRentalScenario, publishRental } from './publishScenario';
 import { FinancialsV5 } from './FinancialsV5';
+import { BudgetDetail } from './BudgetDetail';
 import { buildWorkbook } from './excelExport';
 import { programAreaIssue } from './devModel';
 import { rentalHeadline } from './detailedResult';
@@ -75,6 +76,11 @@ describe('residential gross area, fixed-price decks and the area available for r
     expect(screen.getByTestId('fin5-uses').textContent).toContain('$81,374,251');
     fireEvent.click(screen.getByTestId('fin5-gsf-reset'));
     expect(card()).toBe(before);
+    edit('fin5-gsf', 100000);
+    expect(card()).toContain('Structured parking, all levels$15,118,718');
+    expect(card()).not.toContain('Building with structured parking');
+    expect(screen.getByTestId('fin5')).toHaveTextContent('Source rate');
+    expect(screen.queryByTestId('fin5-input-hard_cost_psf')).toBeNull();
   });
 
   it('retains invalid inputs so the user can correct them without publishing projections', () => {
@@ -96,6 +102,67 @@ describe('residential gross area, fixed-price decks and the area available for r
     expect(screen.getByTestId('fin5-area-issue')).toBeTruthy();
     fireEvent.click(screen.getByTestId('fin5-netsf-1br-reset'));
     expect(screen.queryByTestId('fin5-area-issue')).toBeNull();
+  });
+
+  it('keeps sourced inputs available but pauses projected rents, expenses and uses until the mix fits', () => {
+    render(<FinancialsV5 {...garden} ogcFid={659493} address="Vantage" initialSources={{ status: 'done', data: VANTAGE_SOURCES }} />);
+    fireEvent.click(screen.getByTestId('fin5-tab-development-budget'));
+    edit('fin5-gsf', 200000);
+    expect(screen.getByTestId('fin5-area-issue')).toHaveTextContent(/255,315.*200,000/);
+    expect(screen.getByTestId('fin5-uses')).not.toHaveTextContent('Total development cost');
+    expect(screen.queryByTestId('fin5-input-land')).toBeNull();
+    expect(screen.getByTestId('fin5-input-hard_cost_psf')).toBeEnabled();
+    expect(screen.getByText('cost.assumption · mf_garden.hard_cost_psf')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Review unit mix'));
+    expect(screen.getByTestId('fin5-mix-table')).not.toHaveTextContent(/Gross annual rent|weighted avg/);
+    expect(screen.getByTestId('fin5-units-1br')).toBeEnabled();
+    expect(screen.getByTestId('fin5-netsf-1br')).toBeEnabled();
+    expect(screen.getByTestId('fin5-input-rent_1br')).toBeEnabled();
+    expect(screen.queryByTestId('fin5-rev-bridge')).toBeNull();
+    expect(screen.queryByTestId('fin5-delivery')).toBeNull();
+    expect(screen.getByTestId('fin5')).not.toHaveTextContent(/yr stabilized|month lease-up/);
+
+    fireEvent.click(screen.getByTestId('fin5-tab-operating-expenses'));
+    expect(screen.getByTestId('fin5')).not.toHaveTextContent(/Effective gross income|Net operating income|Operating expenses incl|Model result|\$[\d,]+ appraised/);
+    expect(screen.getByTestId('fin5-staff')).not.toHaveTextContent('FTE here');
+    expect(screen.getByTestId('fin5-input-mgmt_fee_pct')).toBeEnabled();
+    expect(screen.getByTestId('fin5-input-tax_rate_per_100')).toBeEnabled();
+
+    fireEvent.click(screen.getByText('Review gross area'));
+    fireEvent.click(screen.getByTestId('fin5-gsf-reset'));
+    fireEvent.click(screen.getByTestId('fin5-tab-operating-expenses'));
+    expect(screen.getByTestId('fin5-opex')).toHaveTextContent('Net operating income');
+    expect(screen.getByTestId('fin5-staff')).toHaveTextContent('FTE here');
+    fireEvent.click(screen.getByTestId('fin5-tab-revenue-lease-up'));
+    expect(screen.getByTestId('fin5-rev-bridge')).toHaveTextContent('Effective gross income');
+    expect(screen.getByTestId('fin5-mix-table')).toHaveTextContent('Gross annual rent');
+    edit('fin5-netsf-1br', 2000);
+    expect(screen.queryByTestId('fin5-rev-bridge')).toBeNull();
+    fireEvent.click(screen.getByTestId('fin5-netsf-1br-reset'));
+    expect(screen.getByTestId('fin5-rev-bridge')).toBeTruthy();
+  });
+
+  it('shows fixed trade edits and their sources without publishing an infeasible allocation', () => {
+    const props = {
+      hardTotal: 35000000, softTotal: 3700000, contingency: 200000, devFee: 450000, units: 293, gsf: 200000,
+      edits: { 'hard:Building:Framing': 650000 }, onEdit: vi.fn(),
+      initial: {
+        source: { project: 'Quoted trades', units: 100, gsf: 100000, document: 'Quote' },
+        hard_total: 100, soft_total: 0, soft: [],
+        hard: [{ group: 'Building', line: 'Framing', amount: 20, share: 0.2 },
+          { group: 'Building', line: 'Doors', amount: 80, share: 0.8, source: 'Door schedule' }],
+      },
+    };
+    const { rerender } = render(<BudgetDetail {...props} inputsOnly />);
+    fireEvent.click(screen.getByTestId('fin5-bd-building-toggle'));
+    expect(screen.getByLabelText('Framing')).toHaveValue('650,000');
+    expect(screen.getByText('Door schedule')).toBeTruthy();
+    expect(screen.queryByTestId('fin5-bd-total')).toBeNull();
+    expect(screen.getByTestId('fin5-budget-detail')).not.toHaveTextContent(/35,000,000|34,350,000/);
+    rerender(<BudgetDetail {...props} />);
+    expect(screen.getByLabelText('Doors')).toHaveValue('34,350,000');
+    expect(screen.getByTestId('fin5-bd-total')).toBeTruthy();
   });
 
   it('allows equality but withholds impossible or incomplete restored programs', () => {
