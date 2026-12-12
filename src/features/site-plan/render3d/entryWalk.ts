@@ -335,7 +335,8 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       }
       acceptPartial(id,door,z,start,landing);
     }
-    return {walks,entries,frontageGaps};
+    const byIdEarly=new Map(entries.map(e=>[e.id,e]));
+    return {walks,entries:site.entries.map(e=>byIdEarly.get(e.id)!).filter(Boolean),frontageGaps};
   }
 
   let doorsLeft=doorOrder.length;
@@ -432,5 +433,8 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     }
     doorsLeft--;
   }
-  return {walks,entries,frontageGaps};
+  // Search nearest-frontage first for the shared budget; emit in the site's entry
+  // order so callers (studies, Grading list) keep stable A/B labels.
+  const byId=new Map(entries.map(e=>[e.id,e]));
+  return {walks,entries:site.entries.map(e=>byId.get(e.id)!).filter(Boolean),frontageGaps};
 }

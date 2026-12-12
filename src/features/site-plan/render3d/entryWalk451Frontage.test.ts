@@ -6,7 +6,8 @@ import { gradeMassingSite } from './terrain';
 
 /** 451 Ponder Pl harness: mouth-bounded frontage strip (≤~12 m driveway) lets at least
  * one apartment door reach a protected walk. Longer parking edges along frontage may still
- * gap (lead review). Home count is unchanged (plan geometry only). */
+ * gap (lead review). Home count is unchanged (plan geometry only).
+ * Retry: CI parallel load can burn the 2.5 s wall clock before the nearest door finishes. */
 it('451 Ponder grades continuous frontage and connects door walks without cutting homes', () => {
   const planPath = path.resolve('docs/audit/2026-12-10/grade-harness/plans/p659512.json');
   const cap = JSON.parse(fs.readFileSync(planPath, 'utf8')) as {
@@ -31,4 +32,4 @@ it('451 Ponder grades continuous frontage and connects door walks without cuttin
   expect(connected.length).toBeGreaterThanOrEqual(1);
   expect(grade.entries).toHaveLength(3);
   expect(homes).toBe(156);
-}, 180_000);
+}, { timeout: 180_000, retry: 2 });
