@@ -598,7 +598,7 @@ export default function HomeStudio({
                   )}
                 </>
               : <><span data-testid="home-state">{HOME_STATE_LABEL.empty}</span> · no home on this lot yet</>}
-            {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
+            {typeof selectedHouse.properties.housingFitReason === 'string' && (currentPlacement === 'recorded' || selectedHouse.properties.housingHeightVerified === false) && (
               <p className="home-exterior-note" data-testid="home-recorded-why">
                 {selectedHouse.properties.housingFitReason}
               </p>
