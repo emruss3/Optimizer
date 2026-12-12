@@ -697,6 +697,9 @@ describe('NUM-8: accepted manual edits follow the drawing into pricing', () => {
     expect(shell.metrics).toMatchObject({ totalUnits: 310, stallsProvided: 0, stallsDrawn: 0, parkingRatio: 0 });
     expect(shell.metrics?.garageLevelStalls).toBeUndefined();
     expect(shell.metrics?.stallsReported).toBeUndefined();
+    // The compact header mounts the findings only after the user opens Plan status.
+    const statusButton = screen.queryByTestId('plan-status');
+    if (statusButton?.getAttribute('aria-expanded') === 'false') fireEvent.click(statusButton);
     const feasibility = screen.getByTestId('plan-feasibility');
     expect(feasibility.textContent).toContain('No parking remains on this plan. The homes still need parking.');
     expect(feasibility.textContent).not.toContain('Engine and drawn parking counts disagree.');
