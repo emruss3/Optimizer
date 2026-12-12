@@ -201,7 +201,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type DocumentsWorkbook, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
-import { apartmentUnitsEdited, reconcileApartments } from './api/apartmentReconciliation';
+import { apartmentUnitsEdited, completeApartmentMix, reconcileApartments } from './api/apartmentReconciliation';
 import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
 import { designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { removePlanParking } from './api/manualParkingEdit';
@@ -6163,15 +6163,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the Program card: the unit mix the plan's buildings carry (apartments), or the homes it draws
   const UNIT_LABEL: Record<string, string> = { studio: 'Studio', '1br': '1 bedroom', '2br': '2 bedroom', '3br': '3 bedroom', '4br': '4 bedroom' };
   const programRows = useMemo((): { rows: Array<{ label: string; value: number }>; total: number } | null => {
-    if (financialsDrawnMix) {
+    if (completeApartmentMix(financialsDrawnMix, financialsSheet?.units ?? null)) {
       const rows = Object.entries(financialsDrawnMix).map(([k, v]) => ({ label: UNIT_LABEL[k] ?? k, value: v }));
       return { rows, total: rows.reduce((t, r) => t + r.value, 0) };
     }
+    if (financialsSheet?.kind === 'mf' && financialsSheet.units)
+      return { rows: [{ label: 'Planned homes', value: financialsSheet.units }], total: financialsSheet.units };
     if (thV3OnSheet && thV3Summary) return { rows: [{ label: 'Townhomes', value: thV3Summary.homes }], total: thV3Summary.homes };
     if (sfV1OnSheet && sfV1Summary) return { rows: [{ label: 'Lots', value: sfV1Summary.lots }], total: sfV1Summary.lots };
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [financialsDrawnMix, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary]);
+  }, [financialsDrawnMix, financialsSheet?.kind, financialsSheet?.units, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary]);
   const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
   // the plan against what the zoning allows, on the Overview (owner, 12-01: "Units vs. Max allowed, FAR, SF vs. Max
   // allowed, parking stalls"). A limit the zoning does not set says so; none is invented.
@@ -7568,6 +7570,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               />
             ))}
             {fitPriceControl}
+            {apartmentCheck?.note && <p className="text-sm text-amber-900" data-testid="inspector-apartment-check">
+              <strong>{pricingCaveat ?? 'Review apartment counts'}</strong> · {apartmentCheck.note}
+            </p>}
             {programRows && (
               <section className="rounded-lg border border-gray-200 bg-white px-4 py-3" data-testid="inspector-program">
                 <h3 className="mb-1 text-[19px] font-semibold text-gray-900">Program</h3>

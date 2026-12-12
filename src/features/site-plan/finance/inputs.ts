@@ -5,6 +5,7 @@ import { rentalCostLedger, type CostLine } from './costLedger';
  * written with it, its date, and whether it is a chosen figure (proxy) rather than a measured one. A user's edit
  * overrides the value for that case only and can be reset to the source.
  */
+import { apartmentPriceEvidence } from '../api/apartmentReconciliation';
 import type { FinancialsResult } from '../api/planFinancials';
 import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
@@ -105,18 +106,22 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   // pricing engine accepted the full test-fit count. Never override a lower
   // engine cap or its priced fees with a larger client-side program.
   const useFittedMix = !!i.fittedMix && UNIT_TYPES.reduce((n,t)=>n+(i.fittedMix?.[t]??0),0)===fin.unit_program?.units;
+  const financed = fin.unit_program?.units ?? fin.units ?? null;
+  const { recovered } = apartmentPriceEvidence(fin);
   const program: Program = {
-    units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
+    units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : recovered?.[t] ?? byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
     netSf: Object.fromEntries(UNIT_TYPES.map(t => [t, byType.get(t)?.net_sf ?? metro(t)?.net_sf ?? 0])) as Record<UnitType, number>,
     gsf: i.gsf ?? hardLine?.qty ?? 0,
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
-  const financed = fin.unit_program?.units ?? fin.units ?? null;
   // what limits the financed count and what it costs, when the engine says (owner, 12-10)
   const limits = parseMfCountLimits(fin.unit_program?.limits);
   const limitNote = i.limitLine ?? (limits ? mfCountLimitNote(limits) : null);
+  const modeled = UNIT_TYPES.reduce((sum, type) => sum + program.units[type], 0);
   const programNoteBase = useFittedMix ? `${financed} units from the selected typical-floor test fit. Rents remain based on market evidence.`
+    : recovered ? `${financed} homes from the price summary. Pricing detail is incomplete. Verify area and rent for missing types.${limitNote ? ' ' + limitNote : ''}`
     : financed == null ? 'The priced apartment count is unavailable.'
+    : modeled !== financed ? `The price reports ${financed} homes but the monthly model covers ${modeled}. Check the bedroom breakdown.${limitNote ? ' ' + limitNote : ''}`
     : i.drawnUnits != null && financed !== i.drawnUnits
     ? (limitNote
       ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}. ${limitNote}`

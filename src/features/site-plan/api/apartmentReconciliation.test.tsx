@@ -5,6 +5,7 @@ import { selectedRentalScenario } from '../finance/publishScenario';
 import { buildWorkbook } from '../finance/excelExport';
 import { buildBasis, editedBasis } from '../finance/inputs';
 import { FinancialsPanel } from '../ui/FinancialsPanel';
+import { FinancialsPage } from '../ui/ProjectPages';
 import { programColumns, programRows } from '../ui/unitMixReconcile';
 import { PlanStatus } from '../ui/PlanStatus';
 import { apartmentUnitsEdited, reconcileApartments } from './apartmentReconciliation';
@@ -62,6 +63,39 @@ describe('NUM-12 apartment totals and mix on one pricing revision', () => {
     expect(screen.getByTestId('financials-program-columns').textContent).toContain('same count in another mix');
   });
 
+  it('keeps a partial plan mix out of both comparison tables without lowering the ten-home plan', () => {
+    const planMix = { studio: 4 };
+    const data = { ...base.price, unit_program: { ...base.price.unit_program, unit_mix: mix } };
+    const result = check({ planMix, price: data });
+    expect(result.status).toBe('conditional');
+    const props = {
+      state: { status: 'done' as const, data }, drawnUnits: 10, drawnMix: planMix, platesMix: result.platesMix,
+      options: {}, onOptions: () => {}, onRun: () => {},
+    };
+    render(<><FinancialsPanel {...props} plateNote={result.note} />
+      <FinancialsPage {...props} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => {}} /></>);
+    fireEvent.click(screen.getByTestId('financials-tab-assumptions'));
+    expect(screen.getByTestId('financials-units').textContent).toContain('Units financed: 10 (the same count as the plan)');
+    expect(screen.queryByTestId('financials-mix-differ')).toBeNull();
+    expect(screen.getByTestId('financials-home-count').textContent).toContain('plan bedroom mix');
+    for (const id of ['financials-program', 'financials-page-comps']) {
+      const card = screen.getByTestId(id);
+      expect(card.textContent).not.toMatch(/In the plan|Plates draw|6 more than the plan/);
+      const bedroom = [...card.querySelectorAll('tbody tr')].find(row => row.children[0]?.textContent === '1br');
+      expect(bedroom?.children[1]?.textContent).toBe('6');
+    }
+  });
+
+  it('still compares complete floor and price mixes and known counts when the plan mix is incomplete', () => {
+    const planMix = { studio: 4 };
+    const swapped = check({ planMix, price: price({ studio: 4, '2br': 6 }) });
+    expect(swapped.status).toBe('unsupported');
+    expect(swapped.note).toContain('Pricing and the floor drawings have different bedroom mixes.');
+    expect(conditionalPricing(feasibility(swapped))).toBe('Study only');
+    expect(check({ planMix, price: price({ studio: 4, '1br': 5 }) }).note).toContain('Pricing uses 9 homes against 10');
+    expect(check({ planMix, floors: floors({ studio: 4, '1br': 5 }) }).note).toContain('1 fewer');
+  });
+
   it('reports both a shortfall of one and excesses even when the room drawings agree', () => {
     for (const studio of [3, 5]) {
       const drawn = { ...mix, studio };
@@ -107,6 +141,29 @@ describe('NUM-12 apartment totals and mix on one pricing revision', () => {
     expect(check({ planMix: four, floors: floors(four), fit: fit(four), price: price(four) }).note)
       .toContain('model omits a priced apartment type');
     expect(feasibility(check({ price: price(alternate) }), false).state).toBe('screened');
+  });
+
+  it('uses an agreeing price summary for an omitted detail row and identifies the scenario in Excel', async () => {
+    const partial = { ...base.price, unit_program: { ...base.price.unit_program, unit_mix: mix,
+      by_type: [{ unit_type: 'studio', units: 4 }] } };
+    const comparison = check({ price: partial });
+    expect(comparison.status).toBe('conditional');
+    const basis = buildBasis({ fin: partial, src: VANTAGE_SOURCES, gsf: 12000, plateNote: comparison.note });
+    expect(basis.program.units).toMatchObject(mix);
+    expect(basis.programNote).toContain('Pricing detail is incomplete');
+    const selected = selectedRentalScenario(basis, 'Base case', {});
+    const book = await buildWorkbook({ basis, cases: selected.cases, current: 'Base case',
+      address: 'Partial detail', zoning: null, fin: partial, planLine: conditionalPricing(feasibility(comparison)) });
+    const sheet = book.getWorksheet('08 Rent Roll Audit')!;
+    expect(sheet.getCell('B2').text).toContain('SELECTED SCENARIO');
+    expect(sheet.getCell('C8').value).toBe(4);
+    expect(sheet.getCell('C9').value).toBe(6);
+    const conflict = { ...partial, unit_program: { ...partial.unit_program, unit_mix: { studio: 3, '1br': 7 } } };
+    expect(buildBasis({ fin: conflict, src: VANTAGE_SOURCES }).programNote).toContain('monthly model covers 4');
+    expect(check({ price: conflict }).status).toBe('unsupported');
+    expect(check({ price: { ...partial, unit_program: { ...partial.unit_program,
+      by_type: [{ unit_type: 'studio', units: 3 }, { unit_type: 'studio', units: 7 }] } } }).status).toBe('unsupported');
+    expect(buildBasis({ fin: { ...partial, units: 11 }, src: VANTAGE_SOURCES }).programNote).not.toContain('from the price summary');
   });
 
   it('labels edited scenarios as studies even if the original aggregates agree', () => {

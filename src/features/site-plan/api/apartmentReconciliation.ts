@@ -24,22 +24,36 @@ export interface ApartmentReconciliation {
 }
 
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
-const complete = (mix: Mix | null | undefined, units: number): mix is Mix =>
+/** Only a complete breakdown establishes a zero for a type absent from the table. */
+export const completeApartmentMix = (mix: Mix | null | undefined, units: number | null): mix is Mix =>
   !!mix && Object.keys(mix).length > 0 && Object.entries(mix).every(([key, n]) => key.trim() && count(n))
   && Object.values(mix).reduce((a, b) => a + b, 0) === units;
 const differs = (a: Mix, b: Mix) =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].some(key => (a[key] ?? 0) !== (b[key] ?? 0));
 
-/** The detailed model reads by_type. Missing counts and duplicate type rows cannot establish its mix. */
-function pricedRows(price: FinancialsResult): Mix | null {
-  const rows = price.unit_program?.by_type;
-  if (!rows?.length) return null;
-  const mix: Mix = {};
+// Use a summary to recover unlisted types only if every known detail agrees.
+// Keep a malformed or contradictory record distinct from one that is simply incomplete.
+export function apartmentPriceEvidence(price: FinancialsResult) {
+  const units = price.unit_program?.units ?? price.units ?? null;
+  const summary = price.unit_program?.unit_mix;
+  const reported = completeApartmentMix(summary, units) ? summary : null;
+  const rows = price.unit_program?.by_type ?? [];
+  const counts: Mix = {};
+  const seen = new Set<string>();
+  let conflict = false;
   for (const row of rows) {
-    if (!row.unit_type || row.unit_type in mix || !count(row.units)) return null;
-    mix[row.unit_type] = row.units;
+    const key = row.unit_type;
+    if (!key?.trim() || seen.has(key)) conflict = true;
+    seen.add(key);
+    if (row.units == null) continue;
+    if (!count(row.units) || (reported && row.units !== (reported[key] ?? 0))) conflict = true;
+    counts[key] = row.units;
   }
-  return mix;
+  if (count(units) && Object.values(counts).reduce((sum, n) => sum + n, 0) > units) conflict = true;
+  const priced = rows.length === Object.keys(counts).length && completeApartmentMix(counts, units) ? counts : null;
+  const recovered = !priced && !conflict && reported && (price.units == null || price.units === units)
+    && Object.keys(reported).every(key => !reported[key] || UNIT_TYPES.some(t => t === key)) ? reported : null;
+  return { priced, reported, conflict, recovered };
 }
 
 /**
@@ -50,7 +64,7 @@ function pricedRows(price: FinancialsResult): Mix | null {
 export function reconcileApartments({ homes, planMix, floors, fit, price }: Evidence): ApartmentReconciliation {
   const conflicts: string[] = [];
   const missing: string[] = [];
-  const plan = complete(planMix, homes) ? planMix : null;
+  const plan = completeApartmentMix(planMix, homes) ? planMix : null;
   if (!plan) missing.push('plan bedroom mix');
 
   let platesMix: Mix | null = null;
@@ -71,7 +85,7 @@ export function reconcileApartments({ homes, planMix, floors, fit, price }: Evid
       floorCount = `Floor drawings show ${floors.drawn} homes against ${homes} in the plan, ${Math.abs(short)} ${short > 0 ? 'fewer' : 'more'}.`;
     }
     const drawn = Object.fromEntries(floors.types.map(row => [row.type, row.drawn]));
-    if (complete(drawn, floors.drawn)) {
+    if (completeApartmentMix(drawn, floors.drawn)) {
       platesMix = drawn;
       if (plan && homes === floors.drawn && differs(plan, drawn))
         conflicts.push('The floor drawings and plan have different bedroom mixes.');
@@ -82,7 +96,7 @@ export function reconcileApartments({ homes, planMix, floors, fit, price }: Evid
   else if (partial) missing.push(`remaining room drawings (${fit.units} fits shown so far)`);
   else if (fit.units !== (drawnCount ?? homes))
     conflicts.push(`Room drawings show ${fit.units} homes against ${drawnCount ?? homes} ${drawnCount ? 'on the floors' : 'in the plan'}.`);
-  else if (!complete(fit.mix, fit.units)) missing.push('room-fit bedroom mix');
+  else if (!completeApartmentMix(fit.mix, fit.units)) missing.push('room-fit bedroom mix');
   else if (platesMix && differs(platesMix, fit.mix))
     conflicts.push('The room drawings and floor drawings have different bedroom mixes.');
 
@@ -92,11 +106,10 @@ export function reconcileApartments({ homes, planMix, floors, fit, price }: Evid
     if (units !== homes) conflicts.push(`Pricing uses ${units} homes against ${homes} in the plan.`);
     if (count(price.units) && price.units !== units)
       conflicts.push(`The price lists ${price.units} homes and its unit program lists ${units}.`);
-    const rows = pricedRows(price);
-    const summary = price.unit_program?.unit_mix;
-    const priced = complete(rows, units) ? rows : null;
-    const reported = complete(summary, units) ? summary : null;
-    if (!priced || (summary && !reported)) missing.push('complete pricing by bedroom type');
+    const { priced, reported, conflict } = apartmentPriceEvidence(price);
+    if (!priced || (price.unit_program?.unit_mix && !reported)) missing.push('complete pricing by bedroom type');
+    if (conflict && !(priced && reported && differs(priced, reported)))
+      conflicts.push('Check repeated or conflicting bedroom counts in the price details.');
     if (priced && Object.keys(priced).some(t => priced[t]! > 0 && !UNIT_TYPES.some(type => type === t)))
       conflicts.push('The detailed model omits a priced apartment type.');
     if (priced && reported && differs(priced, reported))
@@ -104,6 +117,9 @@ export function reconcileApartments({ homes, planMix, floors, fit, price }: Evid
     const mix = priced ?? reported;
     if (mix && plan && units === homes && differs(plan, mix))
       conflicts.push('Pricing uses a different bedroom mix from the plan.');
+    // A missing plan breakdown does not erase a comparison between two complete observations.
+    if (!plan && mix && platesMix && units === drawnCount && differs(platesMix, mix))
+      conflicts.push('Pricing and the floor drawings have different bedroom mixes.');
   }
 
   const status = floorCount || conflicts.length ? 'unsupported' : missing.length ? 'conditional' : 'matched';
