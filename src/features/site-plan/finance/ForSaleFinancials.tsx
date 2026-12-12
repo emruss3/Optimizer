@@ -12,8 +12,7 @@ import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
 import { saleBudget, saleDesignRows, modeledSaleBasis, salePlanBasis, salePlanTotals, salePriceSourceFlag, salePublicationBlock, saleStressCases, tooFewProductSales } from './forSalePresentation';
 import type { LandTerms } from './supportedLand';
-import { fundingIssue } from './devModel';
-import { forSaleLand, runForSale, saleInputIssue, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { forSaleLand, runForSale, saleFundingIssue, saleProgramIssue, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, activeSaleEvidence, type AppliedSaleEvidence, type SaleCompSet } from './SaleComps';
 import { exportForSaleWorkbook } from './exportWorkbook';
@@ -310,9 +309,9 @@ export const ForSaleFinancials: React.FC<{
   const single = values.homes === 1;
   const show = (view: SaleSection) => single || section === view;
   const blocked = salePublicationBlock(values, r);
-  const inputIssue = saleInputIssue(values);
-  const field = fundingIssue(values)?.key;
-  const fixSection = !inputIssue ? 'Home Mix & Sales'
+  const inputIssue = saleProgramIssue(values);
+  const field = saleFundingIssue(values)?.key;
+  const fixSection = !field ? 'Home Mix & Sales'
     : field === 'sitework' ? 'Development Budget' : field === 'land' ? 'Summary' : 'Financing & Cadence';
   const design = saleDesignRows(fin.house_pricing);
   // by product and size (LIVE-3): present only when the engine priced each house plan from sales of its own product
@@ -436,7 +435,13 @@ export const ForSaleFinancials: React.FC<{
           ]} />
         </Card>
       </div>}
-      {!single && show('Home Mix & Sales') && <SalePhaseEditor values={values} designs={design} onChange={phases => setOver(o => ({ ...o, phases }))} />}
+      {(!single || !!values.phases?.length) && show('Home Mix & Sales') && <SalePhaseEditor values={values} designs={design}
+        onChange={phases => setOver(o => {
+          const next = { ...o };
+          if (phases?.length) next.phases = phases;
+          else delete next.phases;
+          return next;
+        })} />}
       {(!single || values.facility) && show('Financing & Cadence') && <SaleFacilityEditor values={values} facility={values.facility}
         onChange={facility => setOver(o => {
           const next = { ...o };

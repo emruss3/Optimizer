@@ -1,6 +1,7 @@
 import type { FinancialsResult } from '../api/planFinancials';
 import { byYear, programAreaIssue, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
-import { forSaleByYear, saleInputIssue, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { salePublicationBlock } from './forSalePresentation';
+import { forSaleByYear, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { CASES, caseValues, editedBasis, rentalInputIssue, type CaseName, type FinanceBasis } from './inputs';
 import { activeBudgetLines, budgetSplit } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
@@ -108,7 +109,7 @@ export function publishRental(fin: FinancialsResult, current: CaseName, selected
 }
 
 export function publishForSale(fin: FinancialsResult, v: ForSaleValues, r: ForSaleResult): FinancialsResult {
-  const issue = saleInputIssue(v);
+  const issue = salePublicationBlock(v, r);
   if (issue) throw new RangeError(issue);
   const t = r.totals, c = r.capital;
   return {
