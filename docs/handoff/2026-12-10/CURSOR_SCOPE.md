@@ -1,7 +1,7 @@
-> **Codex and any new worker:** start with `docs/handoff/2026-12-12/codex/CODEX_HANDOFF.md` (current as of
-> 2026-12-12 03:30 UTC, `main` at `193440cd`); this file's Status column is updated to the same point. Rows marked
-> "in progress (main Claude session, ...) - do not pick up" belong to the owner's main Claude session.
-
+> **Status lives in GitHub issue #608, not in this file** (https://github.com/emruss3/Optimizer/issues/608). Every
+> worker (the Claude project, Eric's Claude Code session, Cursor, Codex) reads #608 before starting, claims a row before
+> working on it, updates its state as items land, and never edits a row someone else owns. This file keeps the briefs,
+> the batches and the owner decisions. Codex and any new worker: also read `docs/handoff/2026-12-12/codex/CODEX_HANDOFF.md`.
 # Cursor scope: the open audit items, 2026-12-10
 
 For Cursor, to clean up the open items on the 12-10 audit list. Written from `main` at `8d4fcc1` (PR #511) on
@@ -9,7 +9,7 @@ For Cursor, to clean up the open items on the 12-10 audit list. Written from `ma
 `docs/handoff/2026-12-10/HANDOFF.md`, `docs/handoff/2026-12-10/engine/`, the ten reports in `docs/audit/2026-12-10/`,
 and the code under `src/`.
 
-Status column rule: keep the Status column in section 5 current in the same pull request that finishes an item (merged / live-seen / in progress / waiting / not started, and whether verified or inferred).
+Status rule: item status is kept in issue #608 only. Update your row there when an item lands; do not add status to this file.
 
 How this file is laid out. Part 1 is what you need before you start: the rules, what not to touch, the order of work,
 the owner decisions, and one table of every item. Part 2 has one brief per item, grouped by workstream. Each brief says
@@ -381,85 +381,82 @@ raised to the maximum and the pro forma prices what is drawn. Anonymous sign-in:
 
 ## 5. Every item
 
-One row per item. Items that appear under several IDs are one row, with the other IDs in brackets; close all of them in
-the ledger together. Status values: **merged** (PR number); **live-seen** (PR number, date); **in progress** (branch or
-PR); **waiting on owner** (which decision); **waiting on engine**; **waiting on ground mesh**; **not started**. Mark each
-as **verified** or **inferred**. Filled from `docs/SITE_AUDIT_LEDGER.md`, merged PRs on `main`, and open PRs/branches;
-where the ledger lags `main`, git wins. "Engine" means the item needs the live database: owner or engine session only.
-Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (PR #589); earlier snapshot 2026-12-11 at `4561c6dd`. Not rows here, both main Claude session: GRD-15 (1011 21st Ave N ground) and GRD-16 (water away from homes).
+One row per item, with its priority, effort and batch. Items that appear under several IDs are one row, with the other
+IDs in brackets. **Owner and state for every item are in issue #608** (https://github.com/emruss3/Optimizer/issues/608),
+the single live checklist; this table no longer holds status.
 
-| ID | Title | Priority | Effort | Status | Batch |
-|---|---|---|---|---|---|
-| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | waiting on owner (decision 10); `solver-floors` green on main `193440cd` (553450 at 110 homes, 98.5% capture, app plan call 17.5 s); homes floor reopened on timeouts — verified (check runs + ledger); claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 1 |
-| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | live-seen (#518 app on 553602, 2026-12-11; engine 2026-12-10). Owner ruling 2026-12-11 "multifamily plans are parked" replaces its premise for multifamily; limit wording redone in #571 (live-seen) and #589 (merged 2026-12-12, not live-seen); engine switch `mf_parking_binds` still on per ledger and may now disagree with the ruling (owner) — verified (git + CLAUDE.md); wording: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up; engine: Claude engine thread | 2 (engine parts: Engine) |
-| MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | live-seen (#537, 2026-12-11); not Done: plates draw 305 of 349 at 1023 21st and 109 of 127 at 1011 21st (build `45247a1`, the #579 merge); 2700 Charlotte not opened; 1011 raise: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up; waits on MF-2 switch — verified (ledger + live look) | 8 |
-| MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | live-seen (#504, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 1 |
-| MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | merged (#518, 2026-12-11); 0 Martingale live look not recorded; ledger row still says Built — verified (git) | 2 |
-| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515 app); not live-seen; engine `pending` + `fn_mf_rework_to_fit_app` on live, switched off (`mf_rework_pending_off_2026-12-11`, #553); app half (call it on the long path) not started — verified (ledger + RELEASES.md); engine: Claude engine thread | 10 |
-| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors); engine squaring on live, switched off (`mf_square_ring_off_2026-12-11`, #553), not a clear win yet — verified (ledger); engine: Claude engine thread | 6 |
-| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); engine `mf_floor_schedule.on` on live, switched off (`mf_floor_schedule_off_2026-12-11`, #553); app half (read and draw it) not started, overlaps the 1011 plate raise (main Claude session): coordinate first — verified (ledger); engine: Claude engine thread | 7 |
-| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); engine per-arm bays on live, switched off (`mf_garage_bays`, #570); waiting on owner switch — verified (RELEASES.md) | 11 |
-| MF-6 | Exit travel distance not checked | P1 | M | live-seen: exit travel (#572, seen #578) and stair density (#581, seen #584), build `674c527`, 553602 R2 180 ft vs 250, +2 stairs, 1 home/floor; engine half pending — verified (ledger) | 32 |
-| MF-7 | Surface lots over-parked | P1 | M | in progress, engine on live: long double-loaded bays (#483), compact lot and stall target in the UZO, drawn lot kept where a redraw paves 40%+ more (#546); 53-parcel battery 379 to 337 sq ft per stall, no homes lost — verified (ledger); claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | Engine |
-| MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger); free (Codex handoff) | 33 |
-| MF-10 | Legend, plan basis and wording | P2 | S each | not started; wording files (`planBasisText`, `overviewLimits`, `countLimits`) changed by #565, #571, #589: rebase on #589 — verified (ledger + git); free (Codex handoff) | 33 |
-| CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
-| CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger); free (Codex handoff) | 1 |
-| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5), not Done; step 6 engine function on live, switched off (`parcel_open_bundle_off_2026-12-11`, #553); app half in progress (`codex/parcel-open-bundle`), one shared bundle when enabled, individual fallback reads. Live counts pending — verified (RELEASES.md and mocked tests). Engine owned by Claude engine thread | 3, 4, 38 |
-| CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 37 |
-| CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 38 (engine first) |
-| CAP-7 | Research off the production database | P1 | M | waiting on owner (decision 6: research off production) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | Engine |
-| CAP-8 | Database size | P0 | Minutes | waiting on owner (decision 5: database size) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | Owner |
-| SPD-3 | Page freezes while the 3D model builds (stage A) | P0 | M | stage A merged (#556, 2026-12-11), not live-seen (2400 W Heiman not opened); stage B (mesh step 10): in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (git + ledger) | 25 |
-| SPD-4 | Instanced homes | P0 | S | live-seen (#503, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 1 |
-| SPD-5 (NUM-11, GP-8) | Grading computed twice from two data objects | P1 | S to M | step 1 live-seen (#558, seen #562, build `c41a7f0`); step 2 (hand the grading to the 3D): in progress (main Claude session, branch `gm-speed`, not pushed; patch `docs/handoff/2026-12-12/codex/patches/gm-speed.patch` commit 3) - do not pick up — verified (ledger + patch) | 24, then 39 |
-| SPD-6 | Wall scan is two thirds of grading | P1 | M | in progress (main Claude session, branch `gm-speed`, not pushed; patch commit 2, wall scan from arrays) - do not pick up — verified (patch) | 39 |
-| SPD-9 | Entry-walk search takes most of 10 s at 451 Ponder | P1 | S to M | live-seen (#560 + #573, build `45247a1`): 451 Ponder Grading ready in 0.5 s, no minute freeze; one 5.45 s task on first 3D open remains (mesh speed: main Claude session); ledger row still says In PR — verified (live look) | 23 |
-| SPD-10 | 3.5 MB first bundle; far trees a third of triangles | P2 | M | not started — verified (ledger); bundle split free (Codex handoff); far-trees part touches `siteScene.ts`: ask the main Claude session | 35 |
-| NUM-1 | Drawn, fitted and priced home counts differ | P0 | M | live-seen (#555; 349 at build `1b4cd85`, recorded #566) — verified (ledger Done) | 9 |
-| NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 12 |
-| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger); free (Codex handoff) | 36 |
-| NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); surface-plan record merged (#565, ledger row NUM-9s still says Built); garage pricing closed by #547 — verified (git + ledger) | 20 |
-| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) app merged (sends `impervious_sf`); engine fee on live, switched off (`proforma_impervious_fee_off_2026-12-11`, #553) — verified (ledger); engine: Claude engine thread | 14 |
-| NUM-12 | Tie-out tests | P1 | M | merged (#520, #565, #589). Batch 14 extension in progress (`codex/num12-tieouts`). Verified locally on 550510 and 667574 for impervious area, subdivision pricing mix and townhome earthwork without walls. Live checks pending | 5 |
-| LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened on the Mt View first-layout sentence: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (ledger) | 1, 17 |
-| LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | in progress: engine draws 161 stalls on long bays (cohort cmp3_1211); reach check reads drive holes (#548 merged); not yet re-seen on live — inferred; claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | Engine |
-| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | engine **ON** live 2026-12-11 (release `sale_price_by_product_on_2026-12-11`); app merged (#519); SF-5 `price_by_plan` merged (#574); `dense_then_widen` still false — verified (RELEASES.md + git) | 19 |
-| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | live-seen garage cost (#547) and no negative line (#554), 2026-12-11; engine fold on (`proforma_garage_fold_on_2026-12-11`, #553); ledger row still names branch garage-cost; GP-2 basement on the Grading tab not started, garage display: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (git + live looks) | 18 |
-| LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | partial live-seen (#577, seen #580, 2026-12-11): Built SF 139,200 and Utilities 58 homes / not-evaluated outfall on 451 Ponder Neighborhood, build `1f536cb`; parking ratio still open; 451 Ponder now opens as 156 apartments, so pick the Neighborhood scheme to repeat the look — verified (ledger) | 16 |
-| LIVE-7 | No land price returned | P1 | M | waiting on owner (decision 13: land price) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | Engine |
-| LIVE-8 | One house, three distances to the street | P1 | S to M | merged (#557, 2026-12-11); 0 Martingale live look not done; ledger row still says Built (in review) — verified (git) | 21 |
-| LIVE-9 | "Queued" bar with no outcome | P1 | S | live-seen (#504, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 1 |
-| LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | merged (#557, 2026-12-11); live look (2400 W Heiman Schedule tab, 43 rows; Martingale same-address search) not done; ledger stale — verified (git) | 21 |
-| GRD-5 | Aprons and front walks climbing from the door | P0 | S | merged (#501 partly); remaining part in the ground mesh: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (ledger) | 39 |
-| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | app half merged (#559); engine half on live, `th_walks.live` ON 2026-12-11 23:05 UTC by owner decision (#568); next: the app reads `walks` (not built) — verified (RELEASES.md); claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | 22 (wiring 39) |
-| GRD-8 | Apartment entries with no walk | P1 | M | search part merged (#560, live-seen with #573); frontage-gap fix in progress (PR #576, `cursor/entry-walk-frontage-gap-ebd1`: conflicts with main, no check runs); #576 reports 451 Ponder 0 of 3 entries connected on live — verified (gh) | 23 |
-| GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | live-seen (#503, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 1 |
-| GRD-10 | Driveways over 12% in the plan | P1 | M | live-seen screen (#525, 2026-12-11); plan half in the ground mesh: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up; walk level waiting on owner (decision 2) — verified (ledger) | 14, 39 |
-| GRD-11 | Sidewalks at ramp grade | P1 | S to M | waiting on owner (decision 1: sidewalk grade rule) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 39 |
-| GRD-12 (3D-6) | Site drive not meeting the street | P1 | M | in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up; step 8 merged (#569); seen on live: no curb returns and no walk across drive mouths, 1023 21st drive crossing torn (grass through the apron) — verified (live look) | 39 |
-| GRD-13 | Retaining wall pieces between houses | P2 | M | in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up; wall work in patch `gp-st` failed review (`docs/handoff/2026-12-12/codex/patches/`) — verified (patch) | 39 |
-| GRD-14 | Duplicate sheets | P2 | S | not started; main Claude session's area (ground mesh step 9) - do not pick up — verified (ledger + section 2) | 39 |
-| GP-3 | Disturbed area larger than the site | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 14 |
-| GP-5 (3D-8) | Floors below existing ground, cuts to 6 ft, no walls | P1 | S report; M to L plan | live-seen report (#525, 2026-12-11); plan half in the ground mesh: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (ledger) | 14, 39 |
-| GP-6 | No earthwork cost on the Grading tab without walls | P2 | S | live-seen (#525, 2026-12-11) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 14 |
-| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | live-seen (#567, 2026-12-11); 553602 walk.steps 0 on Grading and Grade evidence, build `e88d8f5` — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 15 |
-| 3D-1 | Frontage drawn twice | P0 | M | main Claude session's area (the drawing side is inside the ground mesh; step 8 merged #569); no separate fix started - do not pick up — verified (section 2 + ledger) | 39 |
-| 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | asphalt aprons merged (#559), not live-seen (451 Ponder alley: pick the townhome scheme, the parcel now opens as apartments); ledger still says In PR; lip and height part in the ground mesh: in progress (main Claude session, `claude/eager-bell-SSYei`) - do not pick up — verified (git) | 22, 39 |
-| 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | merged (#557 app parts 1–2); live look not done; pond pad is engine — verified (git) | 21 |
-| SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 31 |
-| SF-5 | Auto mix ignores price | P1 | M | merged (#574, 2026-12-12): engine switch on, Homes panel uses `price_by_plan`, starter margin ranking; auto-mix not yet rewired to pass margins at solve; not live-seen — verified (git); last owner Cursor (`-7445`) | 30 |
-| SF-8 | Fill all lots with a mix | P1 | M to L | merged (#586, #587, #588; last 2026-12-12 03:05 UTC): All-lots fill from a target mix, starter designs, all-lots replace scope; Cursor's open PR #590 records 2400 W Heiman Fill 5 of 5 (43 homes) on live at build `193440c`; not yet in the ledger on main — verified (gh); in progress: Cursor (`-86be`) | 27 |
-| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | panel session **Done** on live (#582, Heiman `b2229d4`); height fallback **Merged** only (not live-seen — needs a no-height parcel); stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions); rechecked 2026-12-12 at `193440cd`, no change | 26 |
-| TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table); rechecked 2026-12-12 at `193440cd`, no change | 26 |
-| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | in progress: Cursor (`-86be`, branch `cursor/ui1-plan-screen-share-86be`, 1 commit 2026-12-12 03:33 UTC, no PR yet) — verified (git); the 3D toolbar is the main Claude session's (#554): coordinate | 28 |
-| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table); tab-switch part free (Codex handoff); rechecked 2026-12-12 at `193440cd`, no change | 29 |
-| UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row); do not reword the #589 multifamily limit lines | 34 |
-| Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger); non-ground materials free (Codex handoff), ground materials are the main Claude session's; rechecked 2026-12-12 at `193440cd`, no change | 34 |
-| PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 13 |
-| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | **Done** LIVE-13 (#582); live `b2229d4` Review=Illustrated **"5 lots are empty…"** — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 26 |
-| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, 2026-12-11 as LIVE-11); engine checked in #570: "no street access" is correct (W Heiman St is 820 ft away, across another owner's lot), so no engine change; ledger LIVE-11 still says engine part open — verified (#570) | 17 |
-| NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | live-seen (#524, 2026-12-11 as LIVE-12 / CAP-4 step 1); 553602 and the Saved Plans line not yet seen — verified (ledger) | 3 |
+| ID | Title | Priority | Effort | Batch |
+|---|---|---|---|---|
+| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | 1 |
+| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | 2 (engine parts: Engine) |
+| MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | 8 |
+| MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | 1 |
+| MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | 2 |
+| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | 10 |
+| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | 6 |
+| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | 7 |
+| MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | 11 |
+| MF-6 | Exit travel distance not checked | P1 | M | 32 |
+| MF-7 | Surface lots over-parked | P1 | M | Engine |
+| MF-9 | Building summary for a developer | P2 | M | 33 |
+| MF-10 | Legend, plan basis and wording | P2 | S each | 33 |
+| CAP-2 | Stored plans | P0 | M engine; S to M app | 38 (engine first) |
+| CAP-3 | Price once per plan | P1 | S | 1 |
+| CAP-4 | Fewer engine calls per parcel open | P1 | M | 3, 4, 38 |
+| CAP-5 | Load test and a load view | P1 | S to M | 37 |
+| CAP-6 | One job queue for long work | P1 | L | 38 (engine first) |
+| CAP-7 | Research off the production database | P1 | M | Engine |
+| CAP-8 | Database size | P0 | Minutes | Owner |
+| SPD-3 | Page freezes while the 3D model builds (stage A) | P0 | M | 25 |
+| SPD-4 | Instanced homes | P0 | S | 1 |
+| SPD-5 (NUM-11, GP-8) | Grading computed twice from two data objects | P1 | S to M | 24, then 39 |
+| SPD-6 | Wall scan is two thirds of grading | P1 | M | 39 |
+| SPD-9 | Entry-walk search takes most of 10 s at 451 Ponder | P1 | S to M | 23 |
+| SPD-10 | 3.5 MB first bundle; far trees a third of triangles | P2 | M | 35 |
+| NUM-1 | Drawn, fitted and priced home counts differ | P0 | M | 9 |
+| NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | 12 |
+| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | 36 |
+| NUM-9 | Five parking counts on one page | P2 | M | 20 |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | 14 |
+| NUM-12 | Tie-out tests | P1 | M | 5 |
+| LIVE-1 | Fallback plan shown, priced and exported | P0 | S | 1, 17 |
+| LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | Engine |
+| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | 19 |
+| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | 18 |
+| LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | 16 |
+| LIVE-7 | No land price returned | P1 | M | Engine |
+| LIVE-8 | One house, three distances to the street | P1 | S to M | 21 |
+| LIVE-9 | "Queued" bar with no outcome | P1 | S | 1 |
+| LIVE-10 | Empty Schedule tab; same-address search | P1 | S each | 21 |
+| GRD-5 | Aprons and front walks climbing from the door | P0 | S | 39 |
+| GRD-6 (TH-1, 3D-4) | Townhome front walks end in the lawn | P0 | M app + M engine | 22 (wiring 39) |
+| GRD-8 | Apartment entries with no walk | P1 | M | 23 |
+| GRD-9 (GP-1) | Garage inside a building graded as a sloped lot | P1 | S | 1 |
+| GRD-10 | Driveways over 12% in the plan | P1 | M | 14, 39 |
+| GRD-11 | Sidewalks at ramp grade | P1 | S to M | 39 |
+| GRD-12 (3D-6) | Site drive not meeting the street | P1 | M | 39 |
+| GRD-13 | Retaining wall pieces between houses | P2 | M | 39 |
+| GRD-14 | Duplicate sheets | P2 | S | 39 |
+| GP-3 | Disturbed area larger than the site | P2 | S | 14 |
+| GP-5 (3D-8) | Floors below existing ground, cuts to 6 ft, no walls | P1 | S report; M to L plan | 14, 39 |
+| GP-6 | No earthwork cost on the Grading tab without walls | P2 | S | 14 |
+| GP-7 (3D-7) | Grading tab and 3D evidence panel disagree | P1 | S to M | 15 |
+| 3D-1 | Frontage drawn twice | P0 | M | 39 |
+| 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | 22, 39 |
+| 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | 21 |
+| SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | 31 |
+| SF-5 | Auto mix ignores price | P1 | M | 30 |
+| SF-8 | Fill all lots with a mix | P1 | M to L | 27 |
+| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | 26 |
+| TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | 26 |
+| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | 28 |
+| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | 29 |
+| UI-4 | Too many hedges; internal tags on show | P2 | M | 34 |
+| Look | The rendered look's materials | Unranked | S to M | 34 |
+| PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | 13 |
+| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | 26 |
+| NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | 17 |
+| NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | 3 |
 
 70 items. Also checked in batch 1, with no brief of their own: SF-1, SF-2, SF-3, NUM-2, NUM-3, NUM-4, NUM-5, NUM-7,
 3D-2 and SPD-2 (live-seen 2026-12-10 per ledger). Not for Cursor: GRD-1 stage B, GP-9, SPD-7, SPD-8, TH-3, PROC-1, MF-8,
@@ -2216,6 +2213,8 @@ Every claim below was checked against `main` at commit `8d4fcc1`. Line numbers a
 
 # How to report back
 
+- **Update your row in issue #608 first** (https://github.com/emruss3/Optimizer/issues/608): claim it before you
+  start, then set its state and PR as the item lands. Never edit a row someone else owns; comment on the issue instead.
 - **Update `docs/SITE_AUDIT_LEDGER.md` in every pull request.** Change the item's row: its status, the check you made
   and its numbers (before and after), and what you saw on live. For an item with several IDs (for example NUM-6, GP-4
   and TH-2), update every row. For NEW-1 to NEW-3, add a row under "Live findings" with the next free LIVE number.

@@ -61,7 +61,9 @@ plans and report before and after.
 - `docs/SITE_AUDIT_SCOPE_2026-12-10.md`: the ranked scope from the 12-10 audit.
 - `docs/SITE_AUDIT_LEDGER.md`: one row per scope item with its status and the check made. Update it with every pull
   request. An item is done only when it is on `main`, re-measured, and seen on the live site where it shows. Keep the
-  Status column in `docs/handoff/2026-12-10/CURSOR_SCOPE.md` current in the same pull request that finishes an item.
+  row in GitHub issue #608 (the one live audit checklist; it replaced the Status column in
+  `docs/handoff/2026-12-10/CURSOR_SCOPE.md`) current when an item lands: read it before starting, claim a row before
+  working, never edit a row someone else owns.
 - `docs/handoff/2026-12-10/HANDOFF.md`: where everything stood at the end of that day, including built fixes saved as
   patches and engine diagnoses not yet applied.
 - `docs/audit/2026-12-10/`: the ten audit reports.
