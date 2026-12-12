@@ -184,13 +184,17 @@ class Queue {
   pop(){const at=this.a[0], last=this.a.pop();if(!last||!this.a.length)return at;let i=0;while(i*2+1<this.a.length){let c=i*2+1;if(c+1<this.a.length&&this.a[c+1]!.cost<this.a[c]!.cost)c++;if(this.a[c]!.cost>=last.cost)break;this.a[i]=this.a[c]!;i=c;}this.a[i]=last;return at;}
 }
 const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]] as const;
-/** The whole entry-walk search on one site, ms. 451 Ponder Pl (12-09): on a steep site every corridor failed the slope check,
- *  so each door searched the full 18,000-point grid and the page froze for minutes once the plan arrived. Doors not reached
- *  within the budget are reported with a usable fallback when one exists, never as a hang. */
+/** Door-search wall clock per site, ms (after the mapped frontage strip is built). 451 Ponder Pl (12-09): on a steep
+ *  site every corridor failed the slope check, so each door searched the full 18,000-point grid and the page froze.
+ *  Doors not reached within the budget get a usable fallback when one exists, never a hang. The strip is not charged
+ *  against this clock (GRD-8 follow-up): charging it starved the connectable door on live under main-thread load. */
 export const ENTRY_WALK_BUDGET_MS = 2500;
 /** Extra time after the search budget for the timeout fallback (GRD-8). The search `over()` clock stays expired;
  *  fallback tries use this grace so a corridor or perimeter walk can still finish. */
 export const ENTRY_WALK_FALLBACK_GRACE_MS = 250;
+/** Per-door A* pop cap (SPD-9 hang guard). 451 Ponder Bldg 3 connects in ~300 pops at 1.9 m step; the cap is well
+ *  above that so a connectable door finishes, while a sealed steep site cannot run the full grid. */
+export const ENTRY_WALK_MAX_POPS = 8_000;
 
 function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(x:number,y:number)=>number, receiving: FinishedWalk) {
   const stations=sampleWalk(path,.65);
@@ -228,23 +232,17 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
 /** Grades the concept only when it can fit between actual model thresholds
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
-  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
-  // Count strip build and search against the budget (SPD-9 / #560): setup must not
-  // run unbounded while doors wait. Nearest-door order + mouth-bounded strip keep
-  // a usable door result inside the same clock.
+  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,
+  budgetMs=ENTRY_WALK_BUDGET_MS,maxPops=ENTRY_WALK_MAX_POPS):EntryWalkingPlan{
+  // Strip first, then door search. Measured on p659512: strip ~0.8 s, connectable door ~300 pops.
+  // Charging the strip against the door clock left near-zero search time on a busy live main thread
+  // (all three doors reported "No protected corridor"). SPD-9 hang guard is the per-door pop cap.
   const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
-  const started=now();
-  const deadline=started+budgetMs;
-  const fallbackDeadline=deadline+ENTRY_WALK_FALLBACK_GRACE_MS;
-  let timedOut=false;
-  const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
-  /** Fallback runs after the search clock; do not reuse `over()` or every try exits immediately. */
-  const fallbackOver=()=>now()>fallbackDeadline;
-
   const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
   const walks=[...front], entries:EntryCheck[]=[];
   const {parcel,buildings,hazards,vehicles,frontage}=site;
   if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
+
   // Nearest door to mapped frontage first so a long far-door search cannot burn the
   // shared budget before a nearby door that can connect (451 Ponder Bldg 3).
   const doorOrder=[...site.entries].sort((a,b)=>{
@@ -267,6 +265,24 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   const minX=Math.min(...parcel.map(p=>p[0])),minY=Math.min(...parcel.map(p=>p[1]));
   const step=1.9, nx=Math.ceil((Math.max(...parcel.map(p=>p[0]))-minX)/step)+1, ny=Math.ceil((Math.max(...parcel.map(p=>p[1]))-minY)/step)+1;
   const graph: XY[] = front.length&&nx*ny<18000?Array.from({length:nx*ny},(_,i)=>[minX+(i%nx)*step,minY+Math.floor(i/nx)*step]):[];
+  // one answer per pair of grid points, shared by every door (each check samples 9 points every 0.54 m)
+  const spanMemo=new Map<number,boolean>();
+  const gridSpan=(i:number,j:number)=>{
+    const k=i<j?i*graph.length+j:j*graph.length+i;
+    let v=spanMemo.get(k);
+    if(v===undefined){v=spanClear(graph[i]!,graph[j]!);spanMemo.set(k,v);}
+    return v;
+  };
+  // Terminal filter is strip follow-on setup, not door search: do it before the door clock.
+  const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
+
+  const searchStarted=now();
+  const deadline=searchStarted+budgetMs;
+  const fallbackDeadline=deadline+ENTRY_WALK_FALLBACK_GRACE_MS;
+  let timedOut=false;
+  const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
+  /** Fallback runs after the search clock; do not reuse `over()` or every try exits immediately. */
+  const fallbackOver=()=>now()>fallbackDeadline;
   // Lazy free (SPD-9): test a grid point only when the search reaches it.
   const freeMemo=new Uint8Array(graph.length); // 0 unknown, 1 free, 2 blocked
   const freeAt=(i:number)=>{
@@ -277,15 +293,6 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     freeMemo[i]=ok?1:2;
     return ok;
   };
-  // one answer per pair of grid points, shared by every door (each check samples 9 points every 0.54 m)
-  const spanMemo=new Map<number,boolean>();
-  const gridSpan=(i:number,j:number)=>{
-    const k=i<j?i*graph.length+j:j*graph.length+i;
-    let v=spanMemo.get(k);
-    if(v===undefined){v=spanClear(graph[i]!,graph[j]!);spanMemo.set(k,v);}
-    return v;
-  };
-  const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
 
   /** Timeout corridor / perimeter walk (GRD-8). Uses the fallback grace clock, not the expired search `over()`. */
   const tryFallback=(id:string, door:ModeledEntry, z:number, start:XY):FinishedWalk|null=>{
@@ -310,14 +317,19 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     return null;
   };
 
-  const acceptPartial=(id:string, door:ModeledEntry, z:number, start:XY, landing:FinishedWalk|null)=>{
+  const acceptPartial=(id:string, door:ModeledEntry, z:number, start:XY, landing:FinishedWalk|null,
+    stop:'budget'|'pops'|'reserve'='budget')=>{
     const partial=tryFallback(id,door,z,start);
     if(partial){
       walks.push(partial);
       entries.push({id,state:'connected',reason:'Partial: protected walk from the timeout corridor or perimeter fallback after the search budget ended.',walk:partial,...(landing?{landing}:{})});
       return;
     }
-    const reason='Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.';
+    const reason=stop==='pops'
+      ? 'Partial: the protected-walk search hit the step budget on this entrance; no usable corridor was finished.'
+      : stop==='reserve'
+        ? 'Partial: the protected-walk search hit this entrance\'s time reserve; no usable corridor was finished.'
+        : 'Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.';
     if(landing){entries.push({id,state:'blocked',reason,landing});walks.push(landing);}
     else entries.push({id,state:'blocked',reason});
   };
@@ -368,11 +380,18 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
     let pops=0;
+    // Per-door stop only — do not set site timedOut here (lead #618): a sealed nearest door
+    // that hits its pop cap or reserve must not skip later doors that still have budget.
+    let doorStopped: 'pops'|'reserve'|null=null;
     for(let v=q.pop();v&&!found;v=q.pop()){
       // Wall clock every pop (SPD-9 / #573): one near-frontage pop can take 20–300 ms.
       // Door reserve is checked every 256 pops so profile tries on the active door can finish.
       if(over()){timedOut=true;break;}
-      if((++pops&255)===0&&doorOver())break;
+      if(++pops>maxPops){doorStopped='pops';break;}
+      if((pops&255)===0&&doorOver()){
+        if(over()){timedOut=true;break;}
+        doorStopped='reserve';break;
+      }
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
@@ -422,7 +441,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
     else if (timedOut) {
-      acceptPartial(id,door,z,start,landing);
+      acceptPartial(id,door,z,start,landing,'budget');
+    } else if (doorStopped) {
+      acceptPartial(id,door,z,start,landing,doorStopped);
     } else if (!reachedFrontage) {
       fail('No protected corridor from this landing reached the modeled frontage. Rework the drive, footprint or entrance location.');
     } else if (!triedGradeProfile && Number.isFinite(shortestRunGapM)) {

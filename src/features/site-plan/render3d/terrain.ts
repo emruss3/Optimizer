@@ -926,16 +926,18 @@ export function builtFromGrade(grade: Grade): Map<string, unknown> {
 }
 
 /** Shared grading inputs for the section, interactive model and render export.
- * `entryWalkBudgetMs` is for harnesses that need a deterministic entry-walk clock
- * (CI CPU load can burn the production 2.5 s wall budget before a door finishes). */
-export function gradeMassingSite(data: MassingData, opts?: { entryWalkBudgetMs?: number }): Grade | null {
-  if (opts?.entryWalkBudgetMs == null && gradedModels.has(data)) return gradedModels.get(data)!;
+ * `entryWalkBudgetMs` / `entryWalkMaxPops` override the production door-search
+ * clocks for harnesses. The 451 harness pins the production pop cap with an
+ * ample wall clock so CI CPU cannot flake the assert (lead #618). */
+export function gradeMassingSite(data: MassingData, opts?: { entryWalkBudgetMs?: number; entryWalkMaxPops?: number }): Grade | null {
+  const custom = opts?.entryWalkBudgetMs != null || opts?.entryWalkMaxPops != null;
+  if (!custom && gradedModels.has(data)) return gradedModels.get(data)!;
   const grade = gradeMassingSiteOnce(data, opts);
-  if (opts?.entryWalkBudgetMs == null) gradedModels.set(data, grade);
+  if (!custom) gradedModels.set(data, grade);
   return grade;
 }
 
-function gradeMassingSiteOnce(data: MassingData, opts?: { entryWalkBudgetMs?: number }): Grade | null {
+function gradeMassingSiteOnce(data: MassingData, opts?: { entryWalkBudgetMs?: number; entryWalkMaxPops?: number }): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
   const engine: EngineGrading = { ...(data.conceptDriveTie ? { conceptDriveTie: data.conceptDriveTie } : {}), ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}), ...(data.parkingTerraces ? { terraces: data.parkingTerraces } : {}) };
@@ -1024,7 +1026,7 @@ function gradeMassingSiteOnce(data: MassingData, opts?: { entryWalkBudgetMs?: nu
     ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, ring: ring(p) }] : []);
   const result = balanced(data, limits, offset => gradeSite(survey, buildings, paved, structures, engine, limits, offset,
     aprons.length ? { roads: data.roads ?? [], aprons, driveRings } : undefined, data.entrySite,
-    lineAprons.length ? { aprons: lineAprons, limitAt } : undefined, opts?.entryWalkBudgetMs));
+    lineAprons.length ? { aprons: lineAprons, limitAt } : undefined, opts?.entryWalkBudgetMs, opts?.entryWalkMaxPops));
   // the courtyard terrace is graded like a pad but is not a building: it stays out of the pad schedule
   return courtStructures.length || buildings.some(b => b.id.startsWith('court:'))
     ? { ...result, padList: result.padList.filter(p => !p.building.startsWith('court:')), gradedBy: 'site' } : { ...result, gradedBy: 'site' };
@@ -1708,7 +1710,8 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  */
 export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0, publicFrontage?: { roads: Parameters<typeof tiePublicFrontage>[1]; aprons: Parameters<typeof tiePublicFrontage>[2]; driveRings?: Array<Array<[number, number]>> }, entrySite?: EntrySite,
   parcelLine?: { aprons: ParcelLineApron[]; limitAt?: (x: number, y: number) => number },
-  entryWalkBudgetMs: number = ENTRY_WALK_BUDGET_MS): Grade {
+  entryWalkBudgetMs: number = ENTRY_WALK_BUDGET_MS,
+  entryWalkMaxPops?: number): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -1841,7 +1844,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
   const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? driveAt(x,y) ?? plane(x, y);
   const walking = entrySite ? designEntryWalking(entrySite, pads, (x,y) => survey.heightAt(x,y), (x,y) => survey.heightAt(x,y),
-    (x,y) => frontage?.apronAt(x,y)?.heightAt(x,y) ?? null, entryWalkBudgetMs) : null;
+    (x,y) => frontage?.apronAt(x,y)?.heightAt(x,y) ?? null, entryWalkBudgetMs, entryWalkMaxPops) : null;
   const finishedWalks = walking?.walks ?? [];
 
   const shaped = (x: number, y: number): number => {
