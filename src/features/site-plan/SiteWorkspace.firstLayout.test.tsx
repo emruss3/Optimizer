@@ -379,6 +379,34 @@ const bar = () => screen.queryByTestId('engine-working');
 const exportButton = () => screen.getByTestId('export-menu') as HTMLButtonElement;
 
 describe('SiteWorkspace: the first apartment layout is a placeholder until the engine finishes comparing it (live audit 12-10)', () => {
+  it.each(['draw', 'failed draw', 'kept', 'replaced', 'tabs'])('stops apartment follow-up calls on close and keeps them on tab changes (%s)', async stage => {
+    const draw = deferred<MfPlanResponse | null>();
+    const comparison = deferred<Long>();
+    const closeDuringDraw = stage === 'draw' || stage === 'failed draw';
+    genV2Mock.mockReturnValueOnce(stage === 'failed draw'
+      ? draw.promise.then(() => { throw new Error('drawing failed after close'); })
+      : draw.promise);
+    longMock.mockReturnValueOnce(comparison.promise);
+    const view = render(<React.StrictMode><SiteWorkspace parcel={PARCEL} /></React.StrictMode>);
+    await waitFor(() => expect(genV2Mock).toHaveBeenCalledTimes(1));
+    if (closeDuringDraw) {
+      view.unmount();
+      await act(async () => draw.resolve(serverResp('ctx-mf')));
+      expect(longMock).not.toHaveBeenCalled();
+      expect(sfV1CandMock).not.toHaveBeenCalled();
+      return;
+    }
+    await act(async () => draw.resolve(serverResp('ctx-mf')));
+    await screen.findByTestId('first-layout-notice');
+    if (stage === 'tabs') {
+      fireEvent.click(screen.getByTestId('project-tab-compliance'));
+      fireEvent.click(screen.getByTestId('project-tab-planner'));
+    } else view.unmount();
+    await act(async () => comparison.resolve(stage === 'replaced' ? MODEL_WON : ENGINE_KEPT));
+    expect(genV2Mock).toHaveBeenCalledTimes(1);
+    expect(moneyMock).toHaveBeenCalledTimes(stage === 'tabs' ? 1 : 0);
+  });
+
   it('a slow engine answer replaces the placeholder: labelled, unpriced and not exportable until then, with the bar up throughout', async () => {
     const plan = deferred<MfPlanResponse | null>();
     const compare = deferred<Long>();

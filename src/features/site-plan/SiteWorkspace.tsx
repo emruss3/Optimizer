@@ -571,7 +571,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // (the scope's P0.1: a delayed response from an old parcel or scheme cannot
   // replace the current plan).
   const mfRunSeqRef = useRef(0);
-  useEffect(() => { mfRunSeqRef.current += 1; }, [contextOgcFid]);
+  useEffect(() => {
+    mfRunSeqRef.current += 1;
+    return () => {
+      // Retire the draw and the comparison that could still price or replace its layout.
+      mfRunSeqRef.current += 1;
+      firstLayoutRef.current = null;
+    };
+  }, [contextOgcFid]);
   // The single-family seed was asked for the one house and could not place it.
   const [sfSeedError, setSfSeedError] = useState<string | null>(null);
   // The compile's physical verdict when it blocks a by-right use (the floodplain).
@@ -2599,7 +2606,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // the reply carries tries_total; the cap only stops a loop that makes no progress
     for (let call = 0; call < 200; call += 1) {
       const first = searchId == null;
-      const res = await fetchSfV1DeepSearch(fid, first ? deepSearchOpt(opt) : (skipNext ? { skip_try: 'true' } : {}), searchId);
+      const res = await fetchSfV1DeepSearch(fid, first ? deepSearchOpt(opt) : (skipNext ? { skip_try: 'true' } : {}), searchId, live);
       if (!live()) { ended(); return; }
       skipNext = false;
       const d = res.data;
@@ -3623,8 +3630,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     layoutCompetitionRanRef.current = false;
     setThV3Summary(null);
     setThV3Error(null);
-    return () => { cancelled = true; };
-  }, [contextOgcFid]);
+    return () => {
+      cancelled = true;
+      // A late initial plan can start a new comparison. Retire both the drawing and its search when leaving.
+      planRequests.invalidate();
+      competitionSeqRef.current += 1;
+    };
+  }, [contextOgcFid, planRequests]);
 
   // The plan pattern is not asked for with nobody signed in (the live function answers a visitor 401), so a visitor
   // who signs in on an open parcel gets it then.
@@ -3679,6 +3691,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       // User pins carry through a re-plan (use switch, context refresh) —
       // same parcel, so they remain valid until geometry says otherwise.
       const ok = await runServerMfPlan({ seed: 1, pins: mfPinsRef.current }).catch(e => {
+        if (mfRunSeqRef.current !== seq) return null;
         // A throw here is a client bug, not a solver verdict — name it on
         // the card rather than hiding it behind a different plan.
         console.error('[autoPlanMf] server massing path threw:', e);
@@ -3688,7 +3701,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       // runServerMfPlan returns true for HANDLED rejections (generation
       // blocked, context-contract error, compile blocked) — those screens
       // already name themselves. false = the card-worthy failures.
-      if (optionReplayRef.current || (!ok && mfRunSeqRef.current !== seq && !serverFailCauseRef.current)) return;
+      if (ok === null || optionReplayRef.current || (!ok && mfRunSeqRef.current !== seq && !serverFailCauseRef.current)) return;
       setAutomaticMassing(false);
       if (!ok && !generationBlockedRef.current && !compileBlockedRef.current) {
         setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.');

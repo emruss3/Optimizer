@@ -27,7 +27,15 @@ export const engineQueue = {
   waiting: (): number => waiting,
 };
 
-export interface BusyWaitOptions { maxMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; random?: () => number; startedAfterMs?: number }
+export interface BusyWaitOptions {
+  maxMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  random?: () => number;
+  startedAfterMs?: number;
+  /** For unshared work only. A retired caller discards the empty result without retrying. */
+  retryWhile?: () => boolean;
+}
 /** A "busy" answer comes back at once (the gate computes nothing; 1.2 s through the long-running path on the live site,
  *  audit 12-10). An ask still open after this long has its engine slot and is running: it no longer counts as queued.
  *  Live audit 12-10: the bar must say what the engine is doing. */
@@ -48,10 +56,12 @@ export async function whileEngineBusy<T>(call: () => PromiseLike<EngineResult<T>
       const r = await call();
       if (started != null) clearTimeout(started);
       if (r.error || !isEngineBusy(r.data)) return r;
+      if (opts.retryWhile?.() === false) return { data: null, error: null };
       if (now() - t0 >= (opts.maxMs ?? ENGINE_QUEUE_MAX_MS)) return { data: null, error: { code: ENGINE_BUSY_CODE, message: ENGINE_BUSY_MESSAGE } };
       if (!queued) { queued = true; setWaiting(waiting + 1); }
       const s = Number((r.data as EngineBusy).retry_after_s);
       await sleep(Math.round(1000 * Math.min(Math.max(Number.isFinite(s) ? s : 4, 1), 30) * (0.75 + 0.5 * random())));
+      if (opts.retryWhile?.() === false) return { data: null, error: null };
     }
   } finally {
     release();
