@@ -49,9 +49,10 @@ export const ProjectHeader: React.FC<{
   onClose?: () => void;
   /** opens Documents: the exhibit and report package for the current revision */
   onGenerateOm: () => void;
+  planStatus?: React.ReactNode;
   buildStamp?: string;
-}> = ({ address, saved, onBack, onClose, onGenerateOm, buildStamp }) => (
-  <header className="flex flex-shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-2" data-testid="project-header">
+}> = ({ address, saved, onBack, onClose, onGenerateOm, buildStamp, planStatus }) => (
+  <header className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 bg-white px-4 py-2 lg:flex-nowrap lg:gap-3" data-testid="project-header">
     <span className="whitespace-nowrap text-[17px] font-bold tracking-tight text-gray-900">Parcel Proforma</span>
     <span className="h-6 w-px flex-shrink-0 bg-gray-200" aria-hidden />
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[15px]">
@@ -61,8 +62,9 @@ export const ProjectHeader: React.FC<{
       </>}
       <span className="truncate font-medium text-gray-900" data-testid="project-address">{address}</span>
     </nav>
-    <div className="ml-auto flex flex-shrink-0 items-center gap-2">
+    <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 lg:flex-shrink-0 lg:flex-nowrap">
       {buildStamp && <span className="hidden font-mono text-[10px] text-gray-300 xl:inline" title="Build (commit · UTC time)">{buildStamp}</span>}
+      {planStatus}
       {saved != null && (
         <span className="rounded-md bg-gray-100 px-3 py-1 text-sm text-gray-700" data-testid="project-saved-state">{saved ? 'Saved' : 'Draft'}</span>
       )}

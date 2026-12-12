@@ -20,6 +20,12 @@ const sample: Financials = {
 };
 
 describe('the Financials tab (platform financials, 11-30)', () => {
+  it('keeps the financial model and version in the tooltip only', () => {
+    const { container } = render(<FinancialsPanel state={{ status: 'done', data: { ...sample, version: 'fin_v4' } }}
+      drawnUnits={116} options={{}} onOptions={() => {}} onRun={() => {}} />);
+    expect(container.textContent).not.toMatch(/fin_v4|multifamily rental development/);
+    expect(screen.getByText('Pro forma').title).toBe('multifamily rental development · fin_v4');
+  });
   it('leads with yield on cost, shows uses and sources, returns, refinance, and both unit counts', () => {
     render(<FinancialsPanel state={{ status: 'done', data: sample }} drawnUnits={116} options={{ hold_years: 5 }} onOptions={() => {}} onRun={() => {}} />);
     expect(screen.getByTestId('financials-yoc').textContent).toBe('3.61%');

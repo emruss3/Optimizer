@@ -94,6 +94,8 @@ export interface UtilitiesInput {
 export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
 export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null; existing?: boolean }
 export interface UtilitiesPlan {
+  /** One detached lot without a new main. Null means no continuous driveway to public frontage was found. */
+  singleDriveFt?: number | null;
   sewer: { mains: P[][]; manholes: P[]; laterals: SewerLateral[] };
   water: { mains: P[][]; hydrants: P[]; services: Lateral[] };
   electric: { conduit: P[][]; services: Lateral[]; lights: P[] };
