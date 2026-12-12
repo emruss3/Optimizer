@@ -285,6 +285,9 @@ export function financialsPlan(sheet: {
       put('garage_stalls_above', sum(above, l => l.drawn)); put('garage_stalls_below', sum(below, l => l.drawn));
       put('garage_sf_above', sum(above, l => l.sqFt)); put('garage_sf_below', sum(below, l => l.sqFt));
       if (below.length) put('garage_level_height_ft', GARAGE_LEVEL_FT);
+    } else if (sheet.stalls === 0) {
+      // A deleted last garage or bay is a measured zero, not an omitted parking input.
+      metrics.stalls = 0;
     } else put('stalls', sheet.stalls);
     // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
     if (site) put('site_units', sheet.units);

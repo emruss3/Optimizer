@@ -18,6 +18,7 @@ import { Building, Crosshair, Hand, Maximize2, Undo2 } from 'lucide-react';
 import { centerOf, panFor, recall2D, remember2D } from '../lib/viewMemory';
 import { overlaysOver, safeInsets } from '../lib/safeInsets';
 import { SelectedParcel } from '../types/parcel';
+import { isPlanParking } from '../features/site-plan/api/manualParkingEdit';
 import type { Element, SiteMetrics, PlannerOutput } from '../engine/types';
 import { feature4326To3857 } from '../utils/reproject';
 import { normalizeToPolygon } from '../engine/geometry';
@@ -95,6 +96,8 @@ interface EnterpriseSitePlannerProps {
    * building is cosmetic — it reappears on the next re-solve.
    */
   onDeleteBuildings?: (ids: string[]) => void;
+  /** A parking deletion changes the workspace drawing and its takeoff. */
+  onDeleteParking?: ((ids: string[]) => void) | undefined;
   /**
    * Duplicate buildings worker-side (paste). Same reasoning as delete: a
    * locally-cloned building would vanish on the next re-solve.
@@ -104,7 +107,7 @@ interface EnterpriseSitePlannerProps {
    * The plan is a server/SF-generated system (no local worker session).
    * Local-only edits (paste, align, vertex edit) would be wiped by the next
    * regeneration, so those tools disable with an explanation; deleting is
-   * limited to pinned buildings (a real edit → regeneration).
+   * limited to pinned buildings (regeneration) and editable parking.
    */
   staticPlan?: boolean;
   /** Degraded-mode honesty: watermark the canvas as a default-assumption draft */
@@ -156,6 +159,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   analysis = true,
   walking = null,
   onDeleteBuildings,
+  onDeleteParking,
   onCloneBuildings,
   staticPlan = false,
   draftMode = false,
@@ -1107,19 +1111,29 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   }, [selection.selectAll, processedGeometry]);
 
   // Element operations
+  // A pin release regenerates parking. Do not accept a simultaneous deletion that it would discard.
+  // Apply the same restrictions to keyboard shortcuts and the Delete button.
+  const selectedForDelete = useMemo(
+    () => elements.filter(el => selection.selectedElements.has(el.id)),
+    [elements, selection.selectedElements],
+  );
+  const deletesParking = !!onDeleteParking && selectedForDelete.some(isPlanParking);
+  const canDelete = selectedForDelete.length > 0 && (deletesParking
+    ? selectedForDelete.every(isPlanParking)
+    : !staticPlan || (!!onDeleteBuildings && selectedForDelete.every(el => el.type === 'building' && el.properties?.pinned)));
   const handleDelete = useCallback(() => {
-    // Buildings must be deleted worker-side or they reappear on the next
-    // re-solve; everything else (user-drawn annotations) is local state.
-    const buildingIds = elements
-      .filter(el => selection.selectedElements.has(el.id) && el.type === 'building')
-      .map(el => el.id);
-    if (buildingIds.length > 0 && onDeleteBuildings) {
-      onDeleteBuildings(buildingIds);
+    if (!canDelete) return;
+    if (deletesParking) {
+      // Wait for the workspace's updated planElements instead of hiding a plan feature locally.
+      onDeleteParking?.(selectedForDelete.map(e => e.id));
+    } else {
+      const buildings = selectedForDelete.filter(el => el.type === 'building');
+      if (buildings.length) onDeleteBuildings?.(buildings.map(e => e.id));
+      setElements(prev => ElementService.deleteElements(prev, selection.selectedElements));
     }
-    setElements(prev => ElementService.deleteElements(prev, selection.selectedElements));
     selection.clearSelection();
     vertexEditing.disableVertexEditing();
-  }, [elements, selection.selectedElements, selection.clearSelection, vertexEditing.disableVertexEditing, onDeleteBuildings]);
+  }, [canDelete, deletesParking, selectedForDelete, selection, vertexEditing, onDeleteBuildings, onDeleteParking]);
 
   const handleCopy = useCallback(() => {
     const toCopy = elements.filter(el => selection.selectedElements.has(el.id));
@@ -1300,13 +1314,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
           onToggleSnapToGrid={grid.toggleSnapToGrid}
           canCopy={selection.selectedCount > 0 && !staticPlan}
           canPaste={copiedElements.length > 0 && !staticPlan}
-          canDelete={
-            selection.selectedCount > 0 &&
-            (!staticPlan ||
-              elements
-                .filter(el => selection.selectedElements.has(el.id) && el.type === 'building')
-                .every(el => el.properties?.pinned))
-          }
+          canDelete={canDelete}
           canAlign={selection.selectedCount >= 2 && !staticPlan}
           canVertexEdit={!staticPlan && (vertexEditing.isVertexEditing || selection.selectedCount === 1)}
           isVertexEditing={vertexEditing.isVertexEditing}
