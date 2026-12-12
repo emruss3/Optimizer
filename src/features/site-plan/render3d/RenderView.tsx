@@ -1472,7 +1472,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     lastShot.current = { shot: 'frontage', basis: 'Grading detail: mapped street, sidewalk crossing and modeled driveway throat',
       position: eye, target: [x, y, z], fovDeg: 42 };
     setSightNote(null);
-    setShotNote('Modeled driveway crossing. See Grade evidence for the separate protected building walks.');
+    setShotNote(present ? 'Modeled driveway crossing.' : 'Modeled driveway crossing. See Grade evidence for the separate protected building walks.');
     setShotStamp(s => s + 1);
     r.controls.update();
     r.request();
@@ -1565,7 +1565,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
               ? <MenuItem close={close} onClick={() => frameWalk(gradedApproach)} data-testid="camera-approach"
                   title={gradeEntry?.state === 'connected' ? 'Show the graded path from the door' : 'Show the landing. There is no modeled connection from it to the street.'}>Front entry</MenuItem>
               : data.slabs.some(s => s.approach?.kind === 'walk') && <MenuItem close={close} onClick={() => frame('approach')} data-testid="camera-approach" title="Show the modeled front approach">Front entry</MenuItem>}
-            <DriveViews close={close} painted={painted} previewOnly={!!previewOnly} proposed={groundBasis === 'proposed'}
+            <DriveViews close={close} painted={painted} previewOnly={!!previewOnly} present={present} proposed={groundBasis === 'proposed'}
               hasApron={!!rig.current?.model.ground.approaches.some(a => a.kind === 'apron')}
               hasCrossing={!!frontageDrive} onGarage={() => frame('garage')} onCrossing={frameFrontage} />
             {/* no Section item here: the Section tab above the view is the one place for it (owner, 12-09) */}

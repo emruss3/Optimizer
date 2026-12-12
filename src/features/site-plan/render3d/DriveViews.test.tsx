@@ -7,7 +7,7 @@ import { ToolbarMenu } from './ToolbarMenu';
 function openViews(options: Partial<React.ComponentProps<typeof DriveViews>> = {}) {
   const onGarage = vi.fn(), onCrossing = vi.fn();
   render(<ToolbarMenu kind="menu" label="Views" testid="views">
-    {close => <DriveViews close={close} painted proposed hasApron hasCrossing previewOnly={false}
+    {close => <DriveViews close={close} painted proposed hasApron hasCrossing previewOnly={false} present={false}
       onGarage={onGarage} onCrossing={onCrossing} {...options} />}
   </ToolbarMenu>);
   fireEvent.click(screen.getByRole('button', { name: 'Views' }));
@@ -44,4 +44,9 @@ it('leaves site crossings out of a home preview', () => {
   openViews({ previewOnly: true });
   expect(screen.queryByTestId('camera-frontage')).toBeNull();
   expect(screen.getByTestId('camera-garage').hasAttribute('disabled')).toBe(false);
+});
+
+it('explains how to reach Concept grade when the controls are hidden in Present', () => {
+  openViews({ proposed: false, present: true });
+  expect(screen.getByTestId('camera-frontage').textContent).toContain('Exit Present to select Concept grade');
 });

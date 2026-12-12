@@ -4,6 +4,7 @@ interface DriveViewsProps {
   close: () => void;
   painted: boolean;
   previewOnly: boolean;
+  present: boolean;
   proposed: boolean;
   hasApron: boolean;
   hasCrossing: boolean;
@@ -12,9 +13,10 @@ interface DriveViewsProps {
 }
 
 // Camera availability follows the model, independently of the Review / Illustrated look.
-export function DriveViews({ close, painted, previewOnly, proposed, hasApron, hasCrossing, onGarage, onCrossing }: DriveViewsProps) {
+export function DriveViews({ close, painted, previewOnly, present, proposed, hasApron, hasCrossing, onGarage, onCrossing }: DriveViewsProps) {
   const garageHint = !painted ? 'Loading model' : !hasApron ? 'No garage approach drawn' : '';
-  const crossingHint = !proposed ? 'Select Concept grade' : !painted ? 'Loading model' : !hasCrossing ? 'No crossing drawn' : '';
+  const gradeHint = present ? 'Exit Present to select Concept grade' : 'Select Concept grade';
+  const crossingHint = !proposed ? gradeHint : !painted ? 'Loading model' : !hasCrossing ? 'No crossing drawn' : '';
   return <>
     {(!previewOnly || hasApron) && (
       <MenuItem close={close} onClick={onGarage} disabled={!!garageHint} data-testid="camera-garage"
