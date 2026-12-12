@@ -5440,9 +5440,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     contextReview: contextState !== 'applied' && contextState !== 'standards-direct',
     heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
     parkingRequired: metrics?.stallsRequired ?? null, parkingEligible: usableSurface,
-    parkingDisagrees: metrics?.parkingStatus === 'needs_verification'
-      || (metrics?.stallsReported != null && metrics.stallsDrawn != null
-        && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0)),
+    // Manual edits clear the engine count. They still need review, but there is no longer a count to compare.
+    parkingDisagrees: metrics?.stallsReported != null && metrics.stallsDrawn != null
+      && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0),
+    parkingVerificationReason: metrics?.parkingStatus === 'needs_verification'
+      ? metrics.parkingStatusReason || 'Parking needs verification.' : null,
     fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
   });
   const pricingCaveat = conditionalPricing(feasibility);

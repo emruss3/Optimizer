@@ -18,6 +18,7 @@ type Evidence = {
   parkingRequired: number | null;
   parkingEligible: number | null;
   parkingDisagrees: boolean;
+  parkingVerificationReason?: string | null;
   fit: { demonstrated: number; scheduled: number } | null;
 };
 export function assessPlanFeasibility(i: Evidence): PlanFeasibility {
@@ -30,6 +31,7 @@ export function assessPlanFeasibility(i: Evidence): PlanFeasibility {
   if (i.multifamily) {
     if (i.access !== 'clear') reasons.push(i.access === 'failed' ? 'No route to mapped frontage was found.' : 'Public-street access is not resolved.');
     if (i.parkingDisagrees) reasons.push('Engine and drawn parking counts disagree.');
+    else if (i.parkingVerificationReason) reasons.push(i.parkingVerificationReason.replace(/\.?$/, '.'));
     if (i.parkingRequired != null && i.parkingEligible == null) reasons.push('Eligible parking supply has not been demonstrated.');
     if (i.parkingRequired != null && i.parkingEligible != null && i.parkingEligible < i.parkingRequired)
       reasons.push(`${i.parkingEligible} surface stalls meeting the modeled access and fit screen against ${i.parkingRequired} required.`);
