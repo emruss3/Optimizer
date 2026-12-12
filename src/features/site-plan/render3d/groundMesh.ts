@@ -1815,6 +1815,141 @@ const push = (a: number, b: number, c: number): void => {
   G.index[k * 3] = local[a]!; G.index[k * 3 + 1] = local[b]!; G.index[k * 3 + 2] = local[c]!;
 };
 
+/** After a build: the build's state let go (the mesh returned keeps what its look-ups need), so the last grading and
+ *  its arrays are not held in memory until the next build. */
+const release = (): void => {
+  plan = null!;
+  regionsIn = null!;
+  lines = null!;
+  win = null!;
+  opts = null!;
+  open = null!;
+  H = null!;
+  regions = null!;
+  RB = null!;
+  sx0 = null!;
+  sy0 = null!;
+  sx1 = null!;
+  sy1 = null!;
+  sWall = null!;
+  sRegion = null!;
+  sLine = null!;
+  SX0 = null!;
+  SY0 = null!;
+  SX1 = null!;
+  SY1 = null!;
+  ownedAt = null!;
+  top = null!;
+  xs = null!;
+  pairBin = null!;
+  pairSeg = null!;
+  binStart = null!;
+  binSeg = null!;
+  fill = null!;
+  regStart = null!;
+  regIn = null!;
+  regFill = null!;
+  onEdge = null!;
+  leaves = null!;
+  leafCut = null!;
+  unexplainedAt = null!;
+  fineFn = null!;
+  vid = null!;
+  occupied = null!;
+  VX = null!;
+  VY = null!;
+  VN = null!;
+  nodeV = null!;
+  headX = null!;
+  headY = null!;
+  linkV = null!;
+  linkNext = null!;
+  registered = null!;
+  scratch = null!;
+  scratchKey = null!;
+  cellPieces = null!;
+  cellWalls = null!;
+  cellCreases = null!;
+  noLineAt = null!;
+  seen = null!;
+  corner = null!;
+  pStart = null!;
+  pRegion = null!;
+  pLeaf = null!;
+  pIn = null!;
+  pCx = null!;
+  pCy = null!;
+  pSign = null!;
+  CV = null!;
+  CO = null!;
+  leafPoly = null!;
+  cellEdgeA = null!;
+  cellEdgeB = null!;
+  quad = null!;
+  cPoly = null!;
+  CH = null!;
+  CK = null!;
+  CS = null!;
+  TWO = null!;
+  OWN = null!;
+  dir = null!;
+  offLineAt = null!;
+  atPoint = null!;
+  wallSide = null!;
+  vStart = null!;
+  vCorner = null!;
+  shortcutMissesBy = null!;
+  order = null!;
+  groupOf = null!;
+  groups = null!;
+  byColor = null!;
+  regionGroup = null!;
+  OX = null!;
+  OY = null!;
+  OZ = null!;
+  OG = null!;
+  ON = null!;
+  OU = null!;
+  OW = null!;
+  NSX = null!;
+  NSY = null!;
+  NSZ = null!;
+  eHead = null!;
+  eNext = null!;
+  eOut = null!;
+  eCls = null!;
+  TA = null!;
+  TB = null!;
+  TC = null!;
+  TR = null!;
+  FA = null!;
+  FB = null!;
+  FC = null!;
+  stepsBy = null!;
+  wallStepMax = null!;
+  rims = null!;
+  wHead = null!;
+  wNext = null!;
+  wC = null!;
+  wEnd = null!;
+  wState = null!;
+  wOrd = null!;
+  wTw = null!;
+  wSeq = null!;
+  leafTri = null!;
+  ids = null!;
+  straight = null!;
+  ear = null!;
+  loop = null!;
+  startsAt = null!;
+  leftover = null!;
+  left = null!;
+  sewnUp = null!;
+  local = null!;
+  out = null!;
+  nv = null!;
+  nt = null!;
+};
 
 export function buildGroundMesh(planArg: (x: number, y: number) => number, regionsInArg: GroundRegion[], linesArg: GroundLine[],
   windowArg: [number, number, number, number], optsArg: GroundOptions = {}): GroundMesh {
@@ -2087,7 +2222,7 @@ export function buildGroundMesh(planArg: (x: number, y: number) => number, regio
   const squares: GroundStep[] = wallIdx.length ? [{ between: ['plan', PLAN_SQUARES], lengthFt: Math.round(wallLen / FT_M * 10) / 10,
     maxIn: Math.round(Math.max(0, ...wallIdx.map(n => wallStepMax[n] ?? 0)) / IN_M * 100) / 100, places: wallIdx.length,
     along: wallIdx.map(n => lines[n]!.path.map(p => [p[0]!, p[1]!])), bandM: PLAN_SQUARES_BAND_M }] : [];
-  return {
+  const built: GroundMesh = {
     groups: out,
     heightAt: (x, y) => (look.locate(x, y) ? look.z : meshPlan(x, y)),
     finishAt: (x, y) => { if (!look.locate(x, y)) return -1; const r = R[look.tri]!; return r < 0 ? -1 : meshRegions[r]!.orig; },
@@ -2120,4 +2255,6 @@ export function buildGroundMesh(planArg: (x: number, y: number) => number, regio
       ms: { paint: tPaint - t0, refine: tRefine - tPaint, cut: tCut - tRefine, heights: tHeights - tCut, emit: tEmit - tHeights, total: tEmit - t0 },
     },
   };
+  release();
+  return built;
 }
