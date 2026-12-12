@@ -17,10 +17,12 @@ import { distance } from './walkGrading';
  *
  * Soft-drive alone: 2 of 3 (Bldg 3 parking-sealed on the engine door). With the
  * chooseEntryFace clearer-face keep (Bldg 3 face 2, 24 m clear): 3 of 3. Homes
- * stay 156. Grades at the live ENTRY_WALK_BUDGET_MS clock. Soft-drive runs stay
- * within ENTRY_DRIVE_CROSS_MAX_M (cross, don't ride).
+ * stay 156. Asserts on the production pop cap with ample wall slack (same as
+ * #618 / entryWalk451Frontage) — CI CPU contention flakes under the live 2.5 s
+ * wall. Production still uses ENTRY_WALK_BUDGET_MS + ENTRY_WALK_MAX_POPS; live
+ * looks cover the 2.5 s budget. Soft-drive runs stay within ENTRY_DRIVE_CROSS_MAX_M.
  */
-it('live 451 plan 823c9300 connects all three door walks at the live budget without cutting homes', () => {
+it('live 451 plan 823c9300 connects all three door walks at the live pop cap without cutting homes', () => {
   const planPath = path.resolve('docs/audit/2026-12-10/grade-harness/plans/p659512-live-823c9300.json');
   const cap = JSON.parse(fs.readFileSync(planPath, 'utf8')) as {
     elements: Parameters<typeof buildMassingData>[0];
@@ -45,20 +47,13 @@ it('live 451 plan 823c9300 connects all three door walks at the live budget with
   // Bldg 3 keeps chooseEntryFace face 2 (24 m clear) over the parking-sealed engine door.
   expect(data.entrySite?.entries.some(e => e.id === 'mfgen-bldg-3')).toBe(true);
 
-  // Live production clock — not a generous harness budget that hid #576/#618.
-  // One retry: under parallel CI the 2.5 s wall clock can starve a door even when
-  // the same geometry hits 3/3 alone (and on live). Seen failing on main @ 521c4a26
-  // and on this docs PR with no code change — same AssertionError expected 2 to be 3.
-  const gradeOnce = () => gradeMassingSite(data, {
-    entryWalkBudgetMs: ENTRY_WALK_BUDGET_MS,
+  // Ample wall slack so CI CPU cannot starve the assert; production pop cap governs
+  // (lead #618 / #621 — do not pin CI on the 2.5 s wall or hide flakes with a retry).
+  const grade = gradeMassingSite(data, {
+    entryWalkBudgetMs: 30_000,
     entryWalkMaxPops: ENTRY_WALK_MAX_POPS,
   })!;
-  let grade = gradeOnce();
-  let connected = (grade.entries ?? []).filter(e => e.state === 'connected');
-  if (connected.length < 3) {
-    grade = gradeOnce();
-    connected = (grade.entries ?? []).filter(e => e.state === 'connected');
-  }
+  const connected = (grade.entries ?? []).filter(e => e.state === 'connected');
   expect(connected.length).toBe(3);
   expect(grade.entries).toHaveLength(3);
   expect(grade.entries?.find(e => e.id === 'mfgen-bldg-3')?.state).toBe('connected');
