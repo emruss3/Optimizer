@@ -28,10 +28,10 @@ describe('floor plates fit the real facade (MF-1)', () => {
   it('fits every outline of a typical floor on 1023 21st Ave N (16 of 60 before)', () => {
     expect(building.polygons[0]![0]!.length).toBeGreaterThan(40);
     expect(study.units.filter(u => !u.fit).map(u => [u.key, u.type, u.reason])).toEqual([]);
-    // MF-6: IBC Table 1017.2 travel adds a third stair on this plate (62 → 61 homes a floor).
-    expect(study.units).toHaveLength(61);
-    expect(study.coreKinds.filter(k => k === 'stair')).toHaveLength(3);
-    expect(study.exitTravel?.homesCostOnPlate).toBe(1);
+    // MF-6 density: mid-span travel stairs on needy bars only — 62 homes, 4 stairs, 0 homes cost.
+    expect(study.units).toHaveLength(62);
+    expect(study.coreKinds.filter(k => k === 'stair')).toHaveLength(4);
+    expect(study.exitTravel?.homesCostOnPlate).toBe(0);
     const fit = apartmentFitTakeoff(scene, planHomes(scene))!;
     const typical = fit.ledger.filter(f => f.basis === 'typical-floor-repeat');
     expect(typical.length).toBeGreaterThan(0);
@@ -39,10 +39,10 @@ describe('floor plates fit the real facade (MF-1)', () => {
       expect(floor.outlines - floor.fitted).toBeLessThanOrEqual(1);
       expect(floor.fitted).toBeGreaterThanOrEqual(59);
     }
-    // 78 of 310 before MF-1. MF-6 costs 1 home a typical floor for the travel stair (294 drawn vs 299).
+    // 78 of 310 before MF-1. Density fix restores the 299 drawn (was 294 when travel cost 1 home/floor).
     expect(planHomes(scene)).toBe(310);
-    expect(fit.units).toBe(294);
-    expect(fit.outlines).toBe(294);
+    expect(fit.units).toBe(299);
+    expect(fit.outlines).toBe(299);
   });
 
   it('leaves less of the floor unassigned than its corridors and cores take (63% before)', () => {
