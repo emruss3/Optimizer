@@ -83,13 +83,15 @@ type Massing3DProps = {
   focusHomeToken?: number;
   homeCompare?: boolean;
   previewOnly?: boolean;
+  /** Empty-lot notice from the base plan (NEW-1). */
+  lotNotice?: import('./HomeModelNotice').HomeLotNotice | null;
   still?: RenderStill | null;
   stillStyle?: string;
   onBackTo2D?: () => void;
 };
 
 /** The deck.gl view: the original massing, and the fallback for the rendering. */
-const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envelope, neighbors, edgeClassifications, scene, selectedId, onSelect, accessBreak }) => {
+const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envelope, neighbors, edgeClassifications, scene, selectedId, onSelect, accessBreak, lotNotice }) => {
   // Order-6 item 5b (second head of the same bug): during a resize/teardown
   // race, luma's device probe reads `limits.maxTextureDimension2D` off an
   // undefined device and throws UNCAUGHT — it never reaches DeckGL's onError
@@ -680,7 +682,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
           ))}
         </div>
       )}
-      <HomeModelNotice issues={homeModelIssues} selectedId={selectedId} />
+      <HomeModelNotice issues={homeModelIssues} selectedId={selectedId} lotNotice={lotNotice} />
       {selected && (
         <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />
       )}
@@ -734,6 +736,7 @@ const Massing3D: React.FC<Massing3DProps> = props => {
         focusHomeToken={props.focusHomeToken}
         homeCompare={props.homeCompare}
         previewOnly={props.previewOnly === true}
+        lotNotice={props.lotNotice}
         onFail={onFail}
       />
     );

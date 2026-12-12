@@ -62,12 +62,13 @@ const limitParts = (l: HeightLimit): { ft: number | null; stories: number | null
 export const hasHeightLimit = (l: HeightLimit): boolean => { const p = limitParts(l); return p.ft != null || p.stories != null; };
 
 /** What the screening needs, or why it cannot run. */
-function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, limit: HeightLimit, mode: ScreeningMode):
-  { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
+function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, limit: HeightLimit, _mode: ScreeningMode):
+  { houses: Element[]; height: number | null; stories: number | null; heightVerified: boolean; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
   const { ft: height, stories } = limitParts(limit);
   if (!siteBoundary) return { skipped: 'the parcel boundary is not a single polygon, so no lot could be screened' };
-  // the height limit is required data: without it nothing is suggested (manual choice still works)
-  if (height == null && stories == null && mode === 'starter') return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
+  // SF-11: a missing height limit must not leave lots empty. When neither feet nor stories is
+  // recorded, still suggest homes and mark each "height not verified" (manual choice always works).
+  const heightVerified = height != null || stories != null;
   const fitsHeight=(design:NonNullable<ReturnType<typeof findHome>>) =>
     (height===null || roofHeight(design)<=height) && (stories===null || design.levels.length<=stories);
   const candidates = STARTERS.flatMap(id => {
@@ -78,7 +79,7 @@ function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, 
   // screened fallback, after trying every current design. Its ID stays pinned
   // to revision 7 so placement, drawings and pricing cannot jump to the estate.
   if (fitsHeight(BELMONT_V7)) candidates.push(BELMONT_V7);
-  return { houses: residentialHomes(elements), height, stories, candidates };
+  return { houses: residentialHomes(elements), height, stories, heightVerified, candidates };
 }
 
 /** Optional margin per design id (sale price minus cost). When present (engine `price_by_plan` is on), the starter
@@ -96,11 +97,11 @@ const marginOf = (id: string, margins: StarterMargins | null | undefined): numbe
 function* screen(
   elements: Element[],
   siteBoundary: Element['geometry'],
-  prep: { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] },
+  prep: { houses: Element[]; height: number | null; stories: number | null; heightVerified: boolean; candidates: ReturnType<typeof findHome>[] },
   mode: ScreeningMode,
   margins?: StarterMargins | null,
 ): Generator<StarterResult | undefined, StarterResult> {
-  const { houses, height, stories } = prep;
+  const { houses, height, stories, heightVerified } = prep;
   const candidates = prep.candidates.filter((d): d is NonNullable<typeof d> => !!d);
   const lotName = (h: Element, plan: Element[]) => parentLotOf(h, plan)?.name ?? h.name ?? h.id;
   let plan = elements;
@@ -140,15 +141,19 @@ function* screen(
         first ??= 'Recorded setbacks or parcel-boundary checks are incomplete.';
         continue;
       }
+      const fitReason = mode === 'preview'
+        ? '3D preview only. Screened against drawn lot geometry and mapped access. Not assigned or verified for construction.'
+        : heightVerified
+          ? 'Suggested concept. Screened against the drawn lot, recorded setbacks, mapped access and the height limit. Grading and architectural sheets are not verified.'
+          : 'Suggested concept. Height not verified: no height limit is recorded for this parcel. Screened against the drawn lot, recorded setbacks and mapped access. Grading and architectural sheets are not verified.';
       plan = fit.placement.elements.map(e => e.id !== house.id ? e : {
         ...e,
         properties: {
           ...e.properties,
           housingAssignmentSource: mode === 'preview' ? 'preview' : 'starter',
           ...(mode === 'preview' ? { housingAssignmentIntent: 'study' } : {}),
-          housingFitReason: mode === 'preview'
-            ? '3D preview only. Screened against drawn lot geometry and mapped access. Not assigned or verified for construction.'
-            : 'Suggested concept. Screened against the drawn lot, recorded setbacks, mapped access and the height limit. Grading and architectural sheets are not verified.',
+          ...(mode === 'starter' && !heightVerified ? { housingHeightVerified: false } : {}),
+          housingFitReason: fitReason,
           housingPreviousEnginePlan: house.properties.housePlan,
         },
       });
@@ -156,7 +161,7 @@ function* screen(
       used.set(design.id, (used.get(design.id) ?? 0) + 1);
       break;
     }
-    report.push({ houseId: house.id, lot: lotName(house, plan), placed, reason: placed ? null : candidates.length ? `no suggested home fits (${first ?? 'none cleared'})` : 'no suggested home is under the height limit' });
+    report.push({ houseId: house.id, lot: lotName(house, plan), placed, reason: placed ? null : candidates.length ? `no suggested home fits (${first ?? 'none cleared'})` : heightVerified ? 'no suggested home is under the height limit' : 'no suggested home fits the lot' });
     // Paint the first usable model quickly, then refresh in batches rather than rebuilding 3D per lot.
     const publish = mode === 'preview' && ((!previewPublished && placed != null) || report.length % 24 === 0);
     if (publish && placed) previewPublished = true;
@@ -168,7 +173,8 @@ function* screen(
 /** Runs only on fresh SF-v1 solves, after explicit assignments have been carried.
  * Non-matches keep the surveyed/solver geometry and legacy IDs for traceability.
  * The screening is the same as manual selection's: placeHome against the drawn lot, its recorded
- * setbacks, mapped access and the recorded height limit. Without a recorded limit nothing is suggested.
+ * setbacks, mapped access and the recorded height limit when one exists. Without a recorded limit
+ * homes are still suggested and marked height-not-verified (SF-11).
  * A plan larger than `syncLots` is left for placeStarterHomesInBackground (deferred: true).
  * When `margins` is set (from the engine's price-by-plan answer), higher-margin homes are tried first. */
 export function placeStarterHomesWithReport(

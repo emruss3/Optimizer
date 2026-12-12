@@ -19,8 +19,16 @@ import { HOME_STATE_LABEL, homeStateOf, homeStateText, placementStateFromHouse }
 import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
 import './homeStudio.css';
 
-type StudioMode = 'verified' | 'catalog' | 'mine' | 'library' | 'stock';
+export type StudioMode = 'verified' | 'catalog' | 'mine' | 'library' | 'stock';
 type ApplyIntent = 'verified' | 'study';
+
+/** What the Homes panel remembers across Financials and back (SF-11). */
+export type HomesPanelSession = {
+  mode: StudioMode;
+  choiceId: string | null;
+  houseId: string;
+  view: 'Exterior' | 'Plans' | 'Elevations' | 'Interiors';
+};
 
 interface Props {
   siteBoundary?: Element['geometry'] | null;
@@ -68,6 +76,9 @@ interface Props {
   /** Show, in 3D, a home that fits on every empty lot at once (a preview with its own Apply). It was reachable only from
    *  a banner in the 3D view and from the second panel. */
   onPreviewEmptyLots?: (() => void) | undefined;
+  /** Restored panel tab / choice after Financials (SF-11). */
+  session?: HomesPanelSession | null | undefined;
+  onSessionChange?: ((session: HomesPanelSession) => void) | undefined;
 }
 
 /** Feet for a label: at most two decimals (34.1666… → 34.17, 40 → 40). */
@@ -152,6 +163,8 @@ export default function HomeStudio({
   pricePerHeatedSf = null,
   priceByHeatedSf = null,
   onPreviewEmptyLots,
+  session = null,
+  onSessionChange,
 }: Props) {
   // Explicit empty list means “no SF stock for this session” (MF/CS) — do not
   // fall back to the full catalogue and offer Apply on apartment land.
@@ -165,10 +178,11 @@ export default function HomeStudio({
   // fit", which lists source-verified plans only; none is verified yet, so that tab was empty on every parcel
   // (2400 W Heiman St: "0 verified placements for this lot"). While no plan is verified the tab is not shown.
   const verifiedExist = hasVerifiedPlans();
-  const [mode, setMode] = useState<StudioMode>(() => initialDesignId
+  const defaultMode = (): StudioMode => initialDesignId
     ? suppliedDesigns.some(d => d.id === initialDesignId && d.exteriorAsset) ? 'catalog'
       : projectDesignIds.includes(initialDesignId) ? 'mine' : 'library'
-    : verifiedExist ? 'verified' : 'catalog');
+    : verifiedExist ? 'verified' : 'catalog';
+  const [mode, setMode] = useState<StudioMode>(() => session?.mode ?? defaultMode());
   // One panel, one list (owner, 12-10: "The single family UI/UX needs to be clean and clear"): it opens on the homes that
   // fit the lot. The library, the project's plans and the stock listings sat beside that list as four more tabs; they are
   // behind one "Browse all plans" link.
@@ -185,15 +199,19 @@ export default function HomeStudio({
     return home ? authoredHomeKey(home.design) : null;
   };
   const [choiceId, setChoiceId] = useState<string | null>(() => {
+    if (session?.choiceId) return session.choiceId;
     if (initialDesignId) return keyForId(initialDesignId);
     return keyForHouse(houses.find((e) => e.id === (initialHouseId ?? selected)) ?? houses[0]);
   }),
     [level, setLevel] = useState(0),
-    [view, setView] = useState<'Exterior' | 'Plans' | 'Elevations' | 'Interiors'>('Exterior');
+    [view, setView] = useState<'Exterior' | 'Plans' | 'Elevations' | 'Interiors'>(() => session?.view ?? 'Exterior');
   const [side, setSide] = useState<Face>('front'),
     // Diagram is the plan-derived default; Photoreal is an opt-in character view.
     [elevationMode, setElevationMode] = useState<'photo' | 'diagram'>('diagram'),
-    [houseId, setHouseId] = useState(() => houseForSelection(initialHouseId ?? selected, houses, elements)?.id ?? houses[0]?.id ?? '');
+    [houseId, setHouseId] = useState(() => session?.houseId
+      || houseForSelection(initialHouseId ?? selected, houses, elements)?.id
+      || houses[0]?.id
+      || '');
   const [exteriorSide, setExteriorSide] = useState<'front' | 'rear'>('front');
   const [exteriorMode, setExteriorMode] = useState<'model' | 'inspiration'>('model');
   const [missingModel, setMissingModel] = useState<string | null>(null);
@@ -201,6 +219,11 @@ export default function HomeStudio({
   const root = useRef<HTMLElement>(null);
   const priorHouse = useRef(houseId);
   const selectionAtOpen = useRef(selectionHouseId);
+  // Keep the panel's tab, choice and lot in the workspace so Financials and back do not reset them (SF-11).
+  useEffect(() => {
+    if (!onSessionChange || !houseId) return;
+    onSessionChange({ mode, choiceId, houseId, view });
+  }, [mode, choiceId, houseId, view, onSessionChange]);
   // the lots a design fits, found when asked ("Find compatible lots")
   const [compatible, setCompatible] = useState<{ designId: string; lots: Array<{ id: string; name: string }> } | null>(null);
   const [checkingLots, setCheckingLots] = useState(false);
@@ -575,7 +598,7 @@ export default function HomeStudio({
                   )}
                 </>
               : <><span data-testid="home-state">{HOME_STATE_LABEL.empty}</span> · no home on this lot yet</>}
-            {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
+            {typeof selectedHouse.properties.housingFitReason === 'string' && (currentPlacement === 'recorded' || selectedHouse.properties.housingHeightVerified === false) && (
               <p className="home-exterior-note" data-testid="home-recorded-why">
                 {selectedHouse.properties.housingFitReason}
               </p>

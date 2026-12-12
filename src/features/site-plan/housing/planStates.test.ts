@@ -111,6 +111,7 @@ describe('four plain states for a lot\'s home, used everywhere (owner, 12-10: "T
     expect(homeStateOf(recheck)).toBe('chosen');
     expect(homeStateText(recheck)).toBe('Chosen · needs a recheck');
     expect(homeStateText({ ...home, housingAssignmentSource: 'starter' })).toBe('Suggested');
+    expect(homeStateText({ ...home, housingAssignmentSource: 'starter', housingHeightVerified: false })).toBe('Suggested · height not verified');
     expect(homeStateText({})).toBe('Empty');
   });
 

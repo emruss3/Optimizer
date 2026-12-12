@@ -69,7 +69,11 @@ export function homeStateOf(properties: Record<string, unknown> | null | undefin
 /** What else is true of the home, said after its state: it is the recorded plan's, or it waits on a recheck. */
 export function homeStateNote(properties: Record<string, unknown> | null | undefined): string | null {
   const placement = placementStateFromHouse(properties);
-  return placement === 'needs-recheck' ? 'needs a recheck' : placement === 'recorded' ? 'on the recorded plan' : null;
+  if (placement === 'needs-recheck') return 'needs a recheck';
+  if (placement === 'recorded') return 'on the recorded plan';
+  // SF-11: suggested without a recorded height limit — show on the lot, not only in the fit reason
+  if (placement === 'suggested' && properties?.housingHeightVerified === false) return 'height not verified';
+  return null;
 }
 
 /** "Chosen", "Chosen · on the recorded plan": the state as every screen prints it. */
