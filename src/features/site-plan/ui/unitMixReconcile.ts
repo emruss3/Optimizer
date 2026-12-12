@@ -7,6 +7,7 @@
  * this one result: the mix as the buildings carry it, and the difference
  * named, so a reader sees 129 typed homes and 2 the plan counts without a type.
  */
+import type { FinancialsResult } from '../api/planFinancials';
 import type { Element } from '../../../engine/types';
 
 export interface MixRow {
@@ -92,4 +93,17 @@ export function programColumns(planMix: Record<string, number>, platesMix: Recor
   const note = `In the plan: the plan's ${n(planTotal)} homes by type${priced}. Plates draw: the ${n(platesTotal)} homes the floor plates draw by type`
     + `${gap > 0 ? `, ${n(gap)} fewer; the count stays at ${n(planTotal)}` : gap < 0 ? `, ${n(-gap)} more than the plan` : ', the same count in another mix'}.`;
   return { planMix, platesMix: platesMix!, planTotal, platesTotal, note };
+}
+
+type PricedRows = NonNullable<NonNullable<FinancialsResult['unit_program']>['by_type']>;
+
+/** A drawn type can be absent from the pricing rows. Only a complete price establishes a zero. */
+export function programRows(rows: PricedRows, columns: ProgramColumns | null, financed: number | null): PricedRows {
+  if (!columns) return rows;
+  const types = new Set([...Object.keys(columns.planMix), ...Object.keys(columns.platesMix ?? {})]);
+  for (const row of rows) types.delete(row.unit_type);
+  const complete = financed != null && new Set(rows.map(r => r.unit_type)).size === rows.length
+    && rows.every(r => r.unit_type?.trim() && r.units != null && Number.isSafeInteger(r.units) && r.units >= 0)
+    && rows.reduce((sum, r) => sum + (r.units ?? 0), 0) === financed;
+  return [...rows, ...Array.from(types, unit_type => ({ unit_type, ...(complete ? { units: 0 } : {}) }))];
 }

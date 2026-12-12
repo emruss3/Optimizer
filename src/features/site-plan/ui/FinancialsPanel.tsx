@@ -11,7 +11,8 @@ import { ProgressRing } from './ProgressRing';
 import { returnsLandBasis } from '../finance/supportedLand';
 import { foldBudgetCredits } from '../finance/budgetCredits';
 import { mfBindingClause, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
-import { programColumns } from './unitMixReconcile';
+import { programColumns, programRows } from './unitMixReconcile';
+import { completeApartmentMix } from '../api/apartmentReconciliation';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${strong ? 'font-semibold text-gray-900 border-t border-gray-200 mt-0.5 pt-1' : 'text-gray-700'}`} data-testid={testid}>
@@ -97,8 +98,9 @@ export const FinancialsPanel: React.FC<{
   // what limits the financed count and what it costs, when the engine says (owner, 12-10)
   const limits = parseMfCountLimits(f.unit_program?.limits);
   const mixTypes = [...new Set([...Object.keys(drawnMix ?? {}), ...Object.keys(financedMix ?? {})])].sort((a, b) => MIX_ORDER.indexOf(a) - MIX_ORDER.indexOf(b));
-  const mixDiffer = !!drawnMix && !!financedMix && mixTypes.some(t => (drawnMix[t] ?? 0) !== (financedMix[t] ?? 0));
-  const columns = drawnMix ? programColumns(drawnMix, platesMix, financed) : null;
+  const columns = completeApartmentMix(drawnMix, drawnUnits) ? programColumns(drawnMix, platesMix, financed) : null;
+  const mixDiffer = !!columns && completeApartmentMix(financedMix, financed)
+    && mixTypes.some(t => (columns.planMix[t] ?? 0) !== (financedMix[t] ?? 0));
   const mixWords = (m: Record<string, number>) => mixTypes.filter(t => (m[t] ?? 0) > 0).map(t => `${m[t]} ${t}`).join(' · ');
   const landBasis = returnsLandBasis(f.uses?.land);
   // a credit (the garage DELUX's rate carries) is folded into the line it credits, so no budget line shows a negative
@@ -120,7 +122,7 @@ export const FinancialsPanel: React.FC<{
       </div>
       {financed != null && (
         <div className="text-[11px] text-gray-700" data-testid="financials-units" data-differ={unitsDiffer ? 'true' : 'false'}>
-          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limitLine ? '' : limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : mixDiffer ? ' (the same count as the plan)' : ' (the same as the plan)'}
+          Units financed: <b>{financed}</b>{unitsDiffer ? <> · in the plan: <b>{drawnUnits}</b>. The financials size the unit mix to the market{limitLine ? '' : limits ? ` (bound by ${mfBindingClause(limits)})` : f.unit_program?.binding ? ` (bound by ${f.unit_program.binding})` : ''}; the drawing keeps the generator's count until the program feeds back into it.</> : drawnUnits != null ? ' (the same count as the plan)' : ''}
           {limitLine ? <span data-testid="financials-count-limit" data-binding="page"> · {limitLine}</span>
             : limits && <span data-testid="financials-count-limit" data-binding={limits.binding}> · {mfCountLimitNote(limits)}</span>}
           {mixDiffer && drawnMix && financedMix && <span data-testid="financials-mix-differ"> · the mix differs: in the plan {mixWords(drawnMix)}; financed {mixWords(financedMix)}, sized to the market's rents and shares.</span>}
@@ -189,11 +191,11 @@ export const FinancialsPanel: React.FC<{
         <Card title={`Unit program${f.unit_program.n_comps ? ` · rents from ${f.unit_program.n_comps} comps` : ''}`} testid="financials-program">
           <table className="w-full text-right tabular-nums">
             <thead className="text-gray-500"><tr><th className="text-left font-normal">Type</th><th className="font-normal">Units</th>{columns && <th className="font-normal">In the plan</th>}{columns?.platesMix && <th className="font-normal">Plates draw</th>}<th className="font-normal">Share</th><th className="font-normal">Net SF</th><th className="font-normal">Rent / month</th><th className="font-normal">Share cap</th></tr></thead>
-            <tbody>{f.unit_program.by_type.map(t => (
+            <tbody>{programRows(f.unit_program.by_type, columns, financed).map(t => (
               <tr key={t.unit_type} className="border-t border-gray-100"><td className="text-left">{t.unit_type}</td><td>{t.units ?? '—'}</td>{columns && <td className={(columns.planMix[t.unit_type] ?? 0) !== (t.units ?? 0) ? 'text-amber-700' : ''}>{columns.planMix[t.unit_type] ?? 0}</td>}{columns?.platesMix && <td className={(columns.platesMix[t.unit_type] ?? 0) !== (columns.planMix[t.unit_type] ?? 0) ? 'text-amber-700' : ''}>{columns.platesMix[t.unit_type] ?? 0}</td>}<td>{pct(t.share, 0)}</td><td>{t.net_sf ?? '—'}</td><td>{usd(t.rent_month)}</td><td>{pct(t.share_cap, 0)}</td></tr>
             ))}</tbody>
             {columns && (
-              <tfoot data-testid="financials-program-total"><tr className="border-t border-gray-300 font-semibold"><td className="text-left">Total</td><td>{f.unit_program.by_type.reduce((t, x) => t + (x.units ?? 0), 0)}</td><td>{columns.planTotal}</td>{columns.platesTotal != null && <td>{columns.platesTotal}</td>}<td colSpan={4} /></tr></tfoot>
+              <tfoot data-testid="financials-program-total"><tr className="border-t border-gray-300 font-semibold"><td className="text-left">Total</td><td>{financed ?? '—'}</td><td>{columns.planTotal}</td>{columns.platesTotal != null && <td>{columns.platesTotal}</td>}<td colSpan={4} /></tr></tfoot>
             )}
           </table>
           {columns?.note && <p className="mt-1 text-left text-[11px] text-gray-600" data-testid="financials-program-columns">{columns.note}</p>}
