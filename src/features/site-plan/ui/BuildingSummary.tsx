@@ -20,7 +20,7 @@ export interface BuildingSummaryProps {
   elements: Element[];
   buildings: Element[];
   metrics: SiteMetrics;
-  averageMixSqFt: number;
+  averageMixSqFt: number | null;
   scene?: DrawingScene | null;
   floorSchedule?: FloorScheduleCheck | null;
 }
