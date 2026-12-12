@@ -6,9 +6,9 @@
  * answer the user asks for here, and the result is labelled as one.
  */
 import { useState } from 'react';
-import { driveNotes } from './driveLength';
 import type { HoleOverlap, SfV1AutoBest, SfV1DeepProgress, SfV1Options, SfV1Summary, SfV1Test } from '../api/sfV1Plan';
 import { densityText, siteAcres } from '../api/siteAcres';
+import { driveNotes } from './driveLength';
 import { FILL_BANDS, withoutFlood, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
 
 /** What the by-right generator does not evaluate, named beside its passing checks (the scope's P0.2). */
