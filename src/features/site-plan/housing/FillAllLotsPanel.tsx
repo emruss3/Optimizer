@@ -115,7 +115,7 @@ export default function FillAllLotsPanel({
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="home-options" data-testid="fill-all-lots">
       <summary>Fill all lots</summary>
-      <p>Set a target mix, then place lots in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that clears the lot — including compact cottages kept out of the Homes browse list when those are the homes that fit. Screened for setbacks, driveway, parking and height. Preference never leaves a fillable lot empty.</p>
+      <p>Set a target mix, then place lots in one undoable change. <strong>All empty lots</strong> only fills pads with no home. <strong>All lots</strong> and <strong>Current selection</strong> replace homes already on those lots (lots the mix cannot take keep their home, or take the closest outside-mix home that clears). Outside-mix includes compact cottages kept out of the Homes browse list when those are the homes that fit. Screened for setbacks, driveway, parking and height. Preference never leaves a fillable lot empty.</p>
       <label>Scope{' '}
         <select
           value={scope}

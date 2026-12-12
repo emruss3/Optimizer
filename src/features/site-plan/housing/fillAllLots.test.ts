@@ -11,9 +11,8 @@ import { residentialHomes } from './placement';
 import { commitConceptsWhereTheyFit } from './carry';
 import { parentLotOf } from './eligibility';
 import { fillCatalogue, offeredDesignsForFill, FILL_FALLBACK_DESIGN_IDS } from './FillAllLotsPanel';
-import { STARTER_DESIGN_ORDER, placeStarterHomesWithReport } from './starterHomes';
 import { HOME_DESIGNS } from './originalDesigns';
-import { isProvisionalPad } from './starterHomes';
+import { isProvisionalPad, STARTER_DESIGN_ORDER, placeStarterHomesWithReport } from './starterHomes';
 
 const frame = createGroundFrame(-9679825, 4334090);
 function polygon(x1: number, y1: number, x2: number, y2: number): Element['geometry'] {
