@@ -88,6 +88,19 @@ export interface GradingReport {
 /** The earth moved on the graded surface: the one takeoff the Grading view and the proforma both use (render3d/terrain). */
 export { gradedEarthwork };
 
+/** Price the measured cut, imported fill and whole truckloads of surplus at the pro forma's rates. */
+export function earthworkCost({ cutCy, fillCy }: Pick<Earthwork, 'cutCy' | 'fillCy'>, rates: GradingInput['rates']): number | null {
+  if (!rates) return null;
+  if (rates.borrowCy == null && rates.haulLoad == null) return Math.round(Math.max(cutCy, fillCy) * rates.excavationCy);
+  const excavation = cutCy * rates.excavationCy;
+  const borrow = Math.max(0, fillCy - cutCy) * (rates.borrowCy ?? 0);
+  const loads = rates.haulCyPerLoad != null && rates.haulCyPerLoad > 0
+    ? Math.ceil(Math.max(0, cutCy - fillCy) / rates.haulCyPerLoad) : 0;
+  const haul = loads * (rates.haulLoad ?? 0);
+  // The pro forma rounds each budget line to whole dollars before adding them.
+  return Math.round(excavation) + Math.round(borrow) + Math.round(haul);
+}
+
 const SQFT_PER_ACRE = 43560;
 type SitePolygon = { id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] };
 
@@ -473,12 +486,10 @@ export function gradingReport(input: GradingInput): GradingReport {
     return { id, source: ws[0]!.source === 'step' ? 'step' as const : 'engine' as const, height_ft: height, length_ft: round1(ws.reduce((t, w) => t + w.length_ft, 0)), face_sf: face, cost: wallRate != null ? Math.round(face * wallRate) : null, engineering: height > 4,
       at: [(mid[0] + prev[0]) / 2, (mid[1] + prev[1]) / 2] as [number, number], topFt: round1(toFt(Math.max(...ws.map(w => w.topM)))), bottomFt: round1(toFt(Math.min(...ws.map(w => w.bottomM)))) };
   }).sort((a, b) => b.face_sf - a.face_sf);
-  const moved = Math.max(earthwork.cutCy, earthwork.fillCy);
-  // as the pro forma prices it: the cut as excavation, the net import as borrow, surplus cut exported by the truckload
-  // (owner, 12-08: "You can export excess material if you need to. You just have to pay per load.")
-  const importCy = Math.max(0, earthwork.fillCy - earthwork.cutCy), exportCy = Math.max(0, earthwork.cutCy - earthwork.fillCy);
-  const exportCost = rates?.haulLoad != null && (rates.haulCyPerLoad ?? 0) > 0 ? Math.ceil(exportCy / rates.haulCyPerLoad!) * rates.haulLoad : 0;
-  const costs = { earthwork: rates ? Math.round(rates.borrowCy != null || rates.haulLoad != null ? earthwork.cutCy * rates.excavationCy + importCy * (rates.borrowCy ?? 0) + exportCost : moved * rates.excavationCy) : null, walls: wallRate != null ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
+  const costs = {
+    earthwork: earthworkCost(earthwork, rates),
+    walls: wallRate != null ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null,
+  };
 
   const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
   const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);

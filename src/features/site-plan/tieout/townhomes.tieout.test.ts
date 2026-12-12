@@ -7,7 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { gradingRates } from '../api/gradingRates';
-import { gradingReport } from '../render3d/gradingReport';
+import { earthworkCost, gradingReport } from '../render3d/gradingReport';
 import { imperviousArea, replayTownhomes667574 } from './replay';
 import { knownGap, tie } from './rows';
 
@@ -16,6 +16,34 @@ const UTILITIES = [
   ['sewer main, ft', 'sewerMainLf', 'sewer_main_lf'], ['sewer laterals, ft', 'sewerLateralLf', 'sewer_lateral_lf'], ['manholes', 'manholes', 'manholes'],
   ['electric conduit, ft', 'conduitLf', 'conduit_lf'], ['storm pipe, ft', 'stormPipeLf', 'storm_pipe_lf'], ['storm inlets', 'inlets', 'inlets'], ['light poles', 'lights', 'light_poles'],
 ] as const;
+
+describe('earthwork budget lines', () => {
+  tie('2622 W Heiman St, 44 townhomes on revision 3dd032d3', () => {
+    const budget = [
+      { line: 'Earthwork excavation (cut, placed as fill on site)', qty: 1190, rate: 32.25, amount: 38378 },
+      { line: 'Import fill (borrow)', qty: 98, rate: 14.70, amount: 1441 },
+    ];
+    return {
+      'Grading tab': earthworkCost({ cutCy: 1190, fillCy: 1288 }, gradingRates(budget)),
+      'pricing lines': budget.reduce((sum, item) => sum + item.amount, 0),
+    };
+  });
+
+  it('rounds small fractions down on each line even if their sum would round up', () => {
+    expect(earthworkCost({ cutCy: 3, fillCy: 4 }, { excavationCy: 10.10, borrowCy: 14.40 })).toBe(30 + 14);
+  });
+
+  it('charges whole export loads and rounds the haul line independently of excavation', () => {
+    const rates = { excavationCy: 32.25, haulLoad: 500.35, haulCyPerLoad: 10 };
+    expect(earthworkCost({ cutCy: 11, fillCy: 0 }, rates)).toBe(355 + 1001);
+  });
+
+  it('keeps the moved-volume fallback with only an excavation rate and leaves missing prices blank', () => {
+    const quantities = { cutCy: 3, fillCy: 5 };
+    expect(earthworkCost(quantities, { excavationCy: 10.10 })).toBe(51);
+    expect(earthworkCost(quantities, undefined)).toBeNull();
+  });
+});
 
 describe('tie-out: townhomes, 2622 W Heiman St (667574)', () => {
   let plan: Awaited<ReturnType<typeof replayTownhomes667574>>;
