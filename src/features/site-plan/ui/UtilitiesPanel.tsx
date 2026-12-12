@@ -119,6 +119,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
       <h3 className="font-semibold">Utilities · {sheet?.address}{sheet?.revision && ` · Revision ${sheet.revision}`}</h3>
       <p data-testid="utilities-drive-note">{sheet?.driveNote ?? 'No continuous driveway could be traced from the house to the street. Service lengths are unknown.'}</p>
       <p>Confirm the driveway and utility connections before relying on site costs. No measured service quantities were sent for pricing.</p>
+      <PlanFailingChecks checks={planChecks?.failed ?? []} testid="utilities-plan-fails" />
     </section>
   );
   const q = plan.quantities;
