@@ -201,10 +201,17 @@ describe.each(STYLES)('an apartment building in the %s style', style => {
     if (newFacade) expect(roofEquipment).toBeGreaterThan(0);
   });
 
+  it('uses close-up glass only on the detailed facades that request it', () => {
+    const clear = a.glass.filter(pane => pane.clear);
+    expect(clear.length).toBeGreaterThan(0);
+    expect(a.glass.filter(pane => pane.photoGlass)).toEqual(newFacade ? [] : clear);
+  });
+
   it('widens its bays and draws its openings plainly when asked, to keep a very large model light', () => {
     const wide = buildArchitecture('bldg-1', 'Apartments', rect(60, 20), 'apartments', h, [], 3, style);
     expect(wide.glass.length).toBeLessThan(a.glass.length / 2);
     expect(wide.slabs.length).toBeLessThan(a.slabs.length / 4);
+    expect(wide.glass.some(pane => pane.photoGlass)).toBe(false);
   });
 
   it('keeps a court open', () => {

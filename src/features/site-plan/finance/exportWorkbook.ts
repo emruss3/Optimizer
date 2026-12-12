@@ -4,7 +4,7 @@
  * The writer (exceljs and the sheet builders) is fetched here, on the first export.
  */
 import type { FinancialsResult, HousePricingBasis } from '../api/planFinancials';
-import type { CaseName, FinanceBasis } from './inputs';
+import { rentalInputIssue, type CaseName, type FinanceBasis } from './inputs';
 import { selectedRentalScenario } from './publishScenario';
 import { landBasisLabel, returnsLandClause, type LandTerms } from './supportedLand';
 import { fetchBudgetTemplate, allocate, lineId, type BudgetTemplate } from './BudgetDetail';
@@ -53,6 +53,8 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
   const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
   const { overrides, current } = a;
   const { basis, cases, model } = a.selected ?? selectedRentalScenario(a.planBasis, current, overrides);
+  const issue = rentalInputIssue(cases);
+  if (issue) throw new RangeError(issue);
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
   const budgetDetail = await fetchBudgetTemplate()

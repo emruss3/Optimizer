@@ -5,7 +5,7 @@
  */
 import { extent } from '../render3d/extent';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { GradingReport } from '../render3d/gradingReport';
+import type { DriveProfile, GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
 import { checkLine, sectionVerdict, type PlanChecks } from '../api/planChecks';
 import { DRIVE_LIMIT_PCT, driveOverLimit } from '../render3d/driveLimit';
@@ -205,8 +205,25 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
   );
 }
 
-/** A driveway's profile: existing and finished ground from the street to the house, with its length and elevations. */
-function DriveProfileChart({ stations }: { stations: GradingReport['drives'][number]['stations'] }) {
+/** Match both ends of the measured axis to the service path, which runs from house to street.
+ *  Reverse only the displayed stations. Never label an unverified axis as a complete approach. */
+function displayDrive(d: DriveProfile, route: GradingSheet['driveRoute']) {
+  if (d.basis === 'mapped-frontage') return { ...d, start: 'street', end: 'apron' };
+  if (d.basis === 'parcel-line') return { ...d, start: 'parcel line', end: 'court' };
+  if (route && route.path.length >= 2 && d.from && d.to) {
+    const { path, start } = route;
+    const home = path[0]!, street = path[path.length - 1]!;
+    const same = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05;
+    if (same(d.from, street) && same(d.to, home)) return { ...d, start, end: 'house' };
+    if (same(d.from, home) && same(d.to, street)) {
+      const stations = d.stations.slice().reverse().map(s => ({ ...s, ft: Math.round((d.lengthFt - s.ft) * 10) / 10 }));
+      return { ...d, from: d.to, to: d.from, start, end: 'house', riseFt: -d.riseFt, stations };
+    }
+  }
+  return { ...d, start: 'start', end: 'end' };
+}
+
+function DriveProfileChart({ stations, start, end }: ReturnType<typeof displayDrive>) {
   if (stations.length < 2) return null;
   const W = 360, H = 120, L = 40, R = 8, T = 8, B = 22, len = stations[stations.length - 1]!.ft || 1;
   const zs = stations.flatMap(s => [s.existingFt, s.finishedFt]);
@@ -219,8 +236,8 @@ function DriveProfileChart({ stations }: { stations: GradingReport['drives'][num
       <line x1={L} y1={T} x2={L} y2={H - B} stroke="#cbd5e1" />
       <text x={L - 4} y={y(hi) + 4} textAnchor="end" fontSize="10" fill="#64748b">{hi}</text>
       <text x={L - 4} y={y(lo)} textAnchor="end" fontSize="10" fill="#64748b">{lo}</text>
-      <text x={L} y={H - 6} fontSize="10" fill="#64748b">street</text>
-      <text x={W - R} y={H - 6} textAnchor="end" fontSize="10" fill="#64748b">garage · {Math.round(len)} ft</text>
+      <text x={L} y={H - 6} fontSize="10" fill="#64748b">{start}</text>
+      <text x={W - R} y={H - 6} textAnchor="end" fontSize="10" fill="#64748b">{end} · {Math.round(len)} ft</text>
       <polyline points={pts('existingFt')} fill="none" stroke="#94a3b8" strokeDasharray="4 3" strokeWidth={1.3} />
       <polyline points={pts('finishedFt')} fill="none" stroke="#1d4ed8" strokeWidth={1.8} />
     </svg>
@@ -245,6 +262,7 @@ const td = 'py-1.5 pr-3 tabular-nums';
 
 export interface GradingSheet {
   driveNote?: string | null;
+  driveRoute?: { path: Array<[number, number]>; start: 'frontage' | 'street' } | undefined;
   address?: string | null;
   zoning?: string | null;
   /** the plan revision the 2D plan, the 3D model and the pro forma all read */
@@ -270,12 +288,13 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
   // one row per lot: its pad and its driveway
-  const drivesByLot = new Map<number, GradingReport['drives'][number]>();
-  for (const d of r.drives) { const n = lotOf(d.id); if (n != null) drivesByLot.set(n, d); }
+  const drives = r.drives.map(d => displayDrive(d, sheet?.driveRoute));
+  const drivesByLot = new Map<number, DriveProfile>();
+  for (const d of drives) { const n = lotOf(d.id); if (n != null) drivesByLot.set(n, d); }
   const lots = r.pads.map(p => ({ pad: p, lot: lotOf(p.id), drive: (() => { const n = lotOf(p.id); return n != null ? drivesByLot.get(n) : undefined; })() }))
     .sort((a, b) => (a.lot ?? 1e9) - (b.lot ?? 1e9));
-  const unmatchedDrives = r.drives.filter(d => { const n = lotOf(d.id); return n == null || !r.pads.some(p => lotOf(p.id) === n); });
-  const shownDrive = r.drives.find(d => d.id === drive) ?? r.drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
+  const unmatchedDrives = drives.filter(d => { const n = lotOf(d.id); return n == null || !r.pads.some(p => lotOf(p.id) === n); });
+  const shownDrive = drives.find(d => d.id === drive) ?? drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
   const siteAcresText = sheet?.acres ?? (r.site ? `${r.site.acres} ac` : '');
   const tiles: Array<[string, string, string | undefined]> = [
     ['Cut', `${num(ew.cutCy)} CY`, undefined],
@@ -407,7 +426,7 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
             {shownDrive && (
               <div>
                 <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Driveway profile{lotOf(shownDrive.id) != null ? ` · lot ${lotOf(shownDrive.id)}` : ''}</div>
-                <DriveProfileChart stations={shownDrive.stations} />
+                <DriveProfileChart {...shownDrive} />
                 <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% ({DRIVE_LIMIT_PCT}% limit).
                   {shownDrive.basis === 'mapped-frontage' && shownDrive.worstFromFt != null ? ` Steepest sampled centerline interval ${shownDrive.worstFromFt}–${shownDrive.worstToFt} ft from the street. Not a verified vehicle or pedestrian route.` : ' Interior axis only. The complete turn-by-turn approach is not traced.'}</div>
               </div>

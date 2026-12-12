@@ -90,6 +90,10 @@ describe('the utilities plan', () => {
     expect(p.sewer.laterals).toHaveLength(1);
     expect(p.sewer.laterals[0]!.existing).toBe(true);
     expect(p.sewer.laterals[0]!.gravity).toBeNull();
+    expect(p.checks.find(c => c.id === 'sewer.gravity')).toMatchObject({
+      value: '0 of 1 · 1 unknown', pass: false, notEvaluated: true,
+    });
+    expect(p.checks.find(c => c.id === 'sewer.sags')).toMatchObject({ pass: false, notEvaluated: true });
     expect(p.water.services[0]!.lengthFt).toBeCloseTo(10 / FT, 0);
     expect(p.quantities.sewerMainLf).toBe(0);
     expect(p.checks.find(c => c.id === 'water.hydrants')).toMatchObject({ notEvaluated: true, pass: false });
@@ -97,6 +101,24 @@ describe('the utilities plan', () => {
     // the public street it ties into is on the sheet: with no new street there was nothing else to draw (2622 W Heiman)
     expect(p.existingMains).toEqual([[[-20, -50], [-20, 50]]]);
     expect(plan.existingMains).toEqual([]);
+  });
+
+  it('keeps unknown public service coverage visible next to a measured new main', () => {
+    const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500,
+      homes: [house('new', 5, 10, 4.5), house('public', 25, 200, 1)], existingStreets: [[[0, 195], [100, 195]]] });
+    expect(p.checks.find(c => c.id === 'sewer.gravity')).toMatchObject({ value: '1 of 2 · 1 unknown', pass: false, notEvaluated: true });
+    expect(p.checks.find(c => c.id === 'water.hydrants')).toMatchObject({ value: expect.stringContaining('ft · 1 unknown'), pass: false, notEvaluated: true });
+  });
+
+  it('keeps an unknown floor separate from gravity passes and known failures', () => {
+    const homes = [house('above', 40, 15, 4.5), house('unknown', 80, 15, null)];
+    const check = (rows: UtilityHome[]) => utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: rows })
+      .checks.find(c => c.id === 'sewer.gravity')!;
+    expect(check(homes)).toMatchObject({ value: '1 of 2 · 1 unknown', pass: false, notEvaluated: true });
+    const mixed = check([...homes, house('below', 120, 15, -6)]);
+    expect(mixed).toMatchObject({ value: '1 of 3 · 1 unknown', pass: false });
+    expect(mixed.notEvaluated).toBeFalsy();
+    expect(mixed.detail).toContain('below');
   });
 
   it('gives buildings on the public street one private line per utility from a single tap, not a long service each', () => {
@@ -115,7 +137,7 @@ describe('the utilities plan', () => {
     expect(Math.abs(p.quantities.waterMainLf - p.quantities.sewerMainLf) / p.quantities.sewerMainLf).toBeLessThan(0.05);
     // the public street it taps is still drawn, and the check says what was laid
     expect(p.existingMains).toHaveLength(1);
-    expect(p.checks.find(c => c.id === 'site.private')!.pass).toBe(true);
+    expect(p.checks.find(c => c.id === 'site.private')).toMatchObject({ pass: false, notEvaluated: true });
     expect(p.sewer.manholes.length).toBeGreaterThanOrEqual(4);
   });
 

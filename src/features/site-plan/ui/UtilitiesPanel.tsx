@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
-import { utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type UtilitiesPlan } from '../render3d/utilitiesPlan';
+import { gravitySummary, serviceCoverage, utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type UtilitiesPlan } from '../render3d/utilitiesPlan';
 import { PlanFailingChecks, northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
 import { sectionVerdict, type PlanChecks } from '../api/planChecks';
 
@@ -62,7 +62,12 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
       ctx.setLineDash(dash); ctx.strokeStyle = colour; ctx.lineWidth = 1.6;
       for (const s of ls) {
         const [x0, y0] = toPx(s.path[0]!), [x1, y1] = toPx(s.path[s.path.length - 1]!), n = Math.hypot(x1 - x0, y1 - y0) || 1, ox = (-(y1 - y0) / n) * off, oy = ((x1 - x0) / n) * off;
-        ctx.beginPath(); ctx.moveTo(x0 + ox, y0 + oy); ctx.lineTo(x1 + ox, y1 + oy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x0 + ox, y0 + oy);
+        for (const point of s.path.slice(1)) {
+          const [x, y] = toPx(point);
+          ctx.lineTo(x + ox, y + oy);
+        }
+        ctx.stroke();
         ctx.setLineDash([]); ctx.beginPath(); ctx.arc(x1 + ox, y1 + oy, 2.2, 0, Math.PI * 2); ctx.fillStyle = colour; ctx.fill(); ctx.setLineDash(dash);
       }
       ctx.setLineDash([]);
@@ -93,7 +98,7 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.water }} />water · <span style={{ color: '#b91c1c' }}>▲</span> hydrant</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit · <span style={{ color: '#ca8a04' }}>●</span> street light</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dotted align-middle" style={{ borderColor: COLOURS.storm }} />storm · <span style={{ color: COLOURS.storm }}>■</span> inlet</span>
-        <span>thin lines: services to each home, ● the tap at the main · grey band: existing public street, its mains dashed (on record, not taken off) · amber outline: needs a grinder pump</span>
+        <span>thin lines: services to each home, ● modeled tie-in · grey band: street or frontage, assumed public mains dashed · amber outline: insufficient fall for gravity drainage</span>
       </figcaption>
     </figure>
   );
@@ -118,13 +123,21 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
     <section data-testid="utilities-panel" className="space-y-3 p-4 text-sm text-slate-800">
       <h3 className="font-semibold">Utilities · {sheet?.address}{sheet?.revision && ` · Revision ${sheet.revision}`}</h3>
       <p data-testid="utilities-drive-note">{sheet?.driveNote ?? 'No continuous driveway could be traced from the house to the street. Service lengths are unknown.'}</p>
-      <p>Confirm the driveway and utility connections before relying on site costs. No measured service quantities were sent for pricing.</p>
+      <p>One building needs confirmed water, sewer and electric routes. No measured service quantities were sent for pricing.</p>
+      {sitework && sitework.perLot > 0 && sitework.lots > 0 && (
+        <p data-testid="utilities-ties">The pro forma carries a sitework allowance of {money(sitework.perLot)} per lot for streets, grading and utilities together.</p>
+      )}
       <PlanFailingChecks checks={planChecks?.failed ?? []} testid="utilities-plan-fails" />
     </section>
   );
   const q = plan.quantities;
   const costs = utilityCosts(q, rates);
-  const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
+  const missingRates = costs.lines.some(l => l.key && l.qty > 0 && l.rate == null);
+  const subtotal = costs.lines.some(l => l.qty > 0 && l.rate != null) ? costs.total : null;
+  const coverage = serviceCoverage(plan);
+  const gravity = gravitySummary(plan.sewer.laterals, coverage.buildings);
+  const gaps = Object.entries(coverage.missing).filter(([, count]) => count > 0)
+    .map(([service, count]) => `${service} for ${count} building${count === 1 ? '' : 's'}`);
   // "all pass" is said of the utilities checks alone, and never on a plan no street reaches (5525 Mt View Rd read
   // "Checks · all pass" with 44 stalls and no drive to the street: site audit, 12-10)
   const verdict = sectionVerdict(plan.checks, 'utilities', planChecks);
@@ -132,9 +145,11 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
     ['Sewer main', `${num(q.sewerMainLf)} LF`, `${q.manholes} manholes`],
     ['Water main', `${num(q.waterMainLf)} LF`, `${q.hydrants} hydrants`],
     ['Electric conduit', `${num(q.conduitLf)} LF`, 'street primary'],
-    ['Services', `${plan.sewer.laterals.length} homes`, `${num(q.sewerLateralLf + q.waterServiceLf)} LF water and sewer`],
-    ['Gravity sewer', `${gravity} of ${plan.sewer.laterals.length}`, gravity < plan.sewer.laterals.length ? 'the rest need a pump' : 'every home drains'],
-    ['Utilities cost', rates ? money(costs.total) : '—', rates ? 'at the cost set prices' : 'prices unavailable'],
+    ['Water and sewer', coverage.buildings ? `${coverage.served} of ${coverage.buildings} building${coverage.buildings === 1 ? '' : 's'}` : 'No buildings',
+      coverage.assumedPrivate ? `${coverage.assumedPrivate} on modeled private mains · public tap assumed` : `${num(q.sewerLateralLf + q.waterServiceLf)} LF of services`],
+    ['Gravity sewer', gravity.value, gravity.failed.length ? `${gravity.failed.length} below the minimum slope`
+      : gravity.notEvaluated ? 'Not evaluated' : 'meets the modeled minimum slope'],
+    ['Utilities cost', money(subtotal), subtotal == null ? 'prices unavailable' : missingRates ? 'partial cost · rates missing' : 'at the cost set prices'],
   ];
   const lats = plan.sewer.laterals.slice().sort((a, b) => (lotOf(a.home) ?? 1e9) - (lotOf(b.home) ?? 1e9));
   return (
@@ -151,6 +166,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
         </div>
       </header>
       {sheet?.driveNote && <p data-testid="utilities-drive-note">{sheet.driveNote}</p>}
+      {gaps.length > 0 && <p data-testid="utilities-service-gaps">Missing routes for {gaps.join(', ')}. Their lengths and costs are unknown.</p>}
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="utilities-totals">
         {tiles.map(([k, v, sub]) => (
           <div key={k} className="rounded-md border border-slate-200 bg-white px-3 py-2">
@@ -160,16 +176,16 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
           </div>
         ))}
       </section>
-      {priced && priced.waterMainLf != null && Math.abs(priced.waterMainLf - q.waterMainLf) <= 1 && priced.sewerMainLf != null && Math.abs(priced.sewerMainLf - q.sewerMainLf) <= 1 ? (
+      {priced && priced.waterMainLf != null && priced.waterMainLf > 0 && q.waterMainLf > 0 && Math.abs(priced.waterMainLf - q.waterMainLf) <= 1
+        && priced.sewerMainLf != null && priced.sewerMainLf > 0 && q.sewerMainLf > 0 && Math.abs(priced.sewerMainLf - q.sewerMainLf) <= 1 ? (
         <p className="flex flex-wrap gap-x-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="utilities-ties">
           <span className="font-semibold">One plan{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
-          <span>✓ 2D, 3D and Grading view</span>
-          <span>✓ Pro forma prices these quantities: water main {num(priced.waterMainLf)} LF, sewer main {num(priced.sewerMainLf)} LF, the services, hydrants, manholes and conduit</span>
+          <span>✓ Pro forma matches the main lengths within 1 LF. Water main {num(priced.waterMainLf)} LF, sewer main {num(priced.sewerMainLf)} LF.</span>
         </p>
       ) : (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="utilities-ties">
           Same plan and graded surface as the 2D, 3D and Grading view{sheet?.revision ? ` (revision ${sheet.revision})` : ''}.
-          {' '}{allInHardCost ? <>On an apartment plan the pro forma prices one all-in hard cost, <b>{money(allInHardCost.perGsf)} per GSF</b> on {num(allInHardCost.gsf)} GSF, sitework included: these quantities are a check on that allowance, not added to it.</> : sitework ? <>The pro forma prices sitework as <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>The pro forma prices sitework from these quantities when it runs.</>}
+          {' '}{allInHardCost ? <>On an apartment plan the pro forma prices one all-in hard cost, <b>{money(allInHardCost.perGsf)} per GSF</b> on {num(allInHardCost.gsf)} GSF, sitework included: these quantities are a check on that allowance, not added to it.</> : sitework ? <>The pro forma prices sitework as <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>Check these quantities against the pro forma.</>}
         </p>
       )}
       <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
@@ -197,7 +213,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
                 <tr key={l.item} className="border-t border-slate-100"><td className="py-1.5 pr-3">{l.item}</td><td className={td}>{num(l.qty)} {l.unit}</td>
                   <td className={td}>{l.rate == null ? (l.key ? '—' : 'utility provider') : `$${l.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}</td><td className={td}>{money(l.amount)}</td></tr>
               ))}
-              <tr className="border-t-2 border-slate-300 font-semibold"><td className="py-1.5 pr-3">Total</td><td /><td /><td className={td}>{rates ? money(costs.total) : '—'}</td></tr>
+              <tr className="border-t-2 border-slate-300 font-semibold"><td className="py-1.5 pr-3">{missingRates ? 'Priced items only' : 'Total'}</td><td /><td /><td className={td}>{money(subtotal)}</td></tr>
             </tbody></table>
             <p className="mt-1 text-[11px] text-slate-500">Unit prices: public works bid averages in the cost set. Electric is conduit only: conductors, transformers and the utility's charges are not included.</p>
           </Section>
@@ -228,7 +244,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
                   <td className={td}>{lotOf(l.home) ?? '—'}</td><td className="py-1.5 pr-3">{l.label}</td><td className={td}>{l.lengthFt} ft</td>
                   <td className={td}>{l.houseDrainFt == null ? '—' : `${l.houseDrainFt} ft`}</td><td className={td}>{Number.isFinite(l.mainInvertFt) ? `${l.mainInvertFt} ft` : '—'}</td>
                   <td className={`${td} ${l.gravity === false ? 'font-semibold text-red-700' : ''}`}>{l.marginFt == null ? '—' : `${l.marginFt > 0 ? '+' : ''}${l.marginFt} ft`}</td>
-                  <td className={td}>{l.existing ? 'public main' : l.gravity == null ? '—' : l.gravity ? 'gravity' : 'grinder pump'}</td>
+                  <td className={td}>{l.privateMain ? 'modeled private main' : l.existing ? 'assumed public main' : l.gravity == null ? '—' : l.gravity ? 'gravity' : 'insufficient fall'}</td>
                 </tr>
               ))}
             </tbody></table>

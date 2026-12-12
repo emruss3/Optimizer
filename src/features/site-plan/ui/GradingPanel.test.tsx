@@ -39,6 +39,33 @@ describe('the Grading tab', () => {
     render(<GradingPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
     expect(screen.getByTestId('grading-error').textContent).toMatch(/terrain data is unavailable/);
   });
+
+  it.each([false, true])('shows a downhill approach from the street for either station order (reverse %s)', reverse => {
+    const home: [number, number] = [4.75, 0], street: [number, number] = [4.75, 40];
+    const stations = [
+      { ft: 0, existingFt: 500, finishedFt: reverse ? 500 : 506.6 },
+      { ft: reverse ? 31.2 : 100, existingFt: 501, finishedFt: 502 },
+      { ft: 131.2, existingFt: 506.6, finishedFt: reverse ? 506.6 : 500 },
+    ];
+    const axis = { ...report.drives[0]!, basis: 'axis-study' as const, lengthFt: 131.2, stations,
+      from: reverse ? home : street, to: reverse ? street : home, riseFt: reverse ? 6.6 : -6.6 };
+    const saved = JSON.stringify(axis);
+    const state = { status: 'done' as const, report: { ...report, drives: [axis] } };
+    const { rerender } = render(<GradingPanel state={state} sheet={{ driveRoute: { path: [home, street], start: 'street' } }} />);
+    const chart = screen.getByTestId('grading-drive-profile');
+    expect(chart.textContent).toMatch(/street.*house · 131 ft/);
+    expect(chart.textContent).not.toContain('garage');
+    expect(screen.getByTestId('grading-drives').textContent).toContain('131.2 ft · -6.6 ft');
+    const points = chart.querySelectorAll('polyline')[1]!.getAttribute('points')!.split(' ').map(p => p.split(',').map(Number));
+    expect(points[0]![1]).toBeLessThan(points[2]![1]!);
+    expect(points[1]![0]).toBeCloseTo(40 + (100 / 131.2) * 312, 1);
+    expect(JSON.stringify(axis)).toBe(saved);
+    rerender(<GradingPanel state={state} sheet={{ driveRoute: { path: [home, street], start: 'frontage' } }} />);
+    expect(chart.textContent).toMatch(/frontage.*house · 131 ft/);
+    expect(chart.textContent).not.toMatch(/street|garage/);
+    rerender(<GradingPanel state={state} sheet={{ driveRoute: { path: [[4.75, 20], street], start: 'street' } }} />);
+    expect(chart.textContent).not.toMatch(/frontage|street|garage|house/);
+  });
 });
 
 // site audit 12-10: GP-3 (4.65 ac disturbed on a 2.88 ac site), GP-6 (no earthwork cost without walls), GRD-10 (two

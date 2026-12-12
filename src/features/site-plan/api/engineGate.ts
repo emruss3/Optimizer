@@ -3,7 +3,7 @@
 // (owner: "isn't ths an issue if we can't have 10 people using the site at once?"). The database now lets a set number of
 // heavy plan runs go at once (fn_engine_call, training.ai_config engine_gate). With every slot taken it answers at once
 // with {engine_gate:'busy', retry_after_s} and computes nothing; the call here waits that long and asks again, and the
-// working bar says the plan is queued. A database without fn_engine_call (an older one, the local mock) is called directly.
+// working bar says the plan is queued. Only a confirmed missing wrapper on an older database allows a direct call.
 import { supabase } from '../../../lib/supabase';
 
 export interface EngineBusy { engine_gate: 'busy'; retry_after_s?: number }
@@ -65,8 +65,11 @@ export function resetEngineGate(): void { gateMissing = false; setWaiting(0); }
 
 const noGate = (r: { error: unknown; status?: number }): boolean => {
   const e = r.error as { code?: unknown; message?: unknown } | null;
-  if (!e) return false;
-  return r.status === 404 || String(e.code ?? '') === 'PGRST202' || /fn_engine_call/.test(String(e.message ?? ''));
+  // The wrapper can name itself in timeouts and SQL errors. A proxy or the
+  // wrapped function can also return 404. None warrants repeating the work
+  // directly, much less sending every later plan on this page past the queue.
+  return (r.status === 404 || r.status === undefined) && e?.code === 'PGRST202' &&
+    /^Could not find the function public\.fn_engine_call(?:\(|$)/i.test(String(e.message ?? ''));
 };
 
 /** One of the gated plan engines (fn_generate_mf_site_plan_v2_app, fn_mf_level_site_app, fn_generate_th_site_plan_v3_app,
