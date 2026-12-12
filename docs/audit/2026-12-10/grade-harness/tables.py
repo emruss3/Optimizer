@@ -1,6 +1,6 @@
 import json,glob,collections
-NAMES={'mf553602':'1023 21st Ave N (multifamily, wrap garage)','mf660125':'5525 Mt View Rd (multifamily)','p659461':'468 Ponder Pl (multifamily)','p659512':'451 Ponder Pl (multifamily)','th667574':'2622 W Heiman St (townhomes, 32 homes)','sf550510':'2400 W Heiman St (subdivision, 43 homes)','sf682644':'4701 Bowfield Dr (subdivision, 35 lots)','sf680001':'0 Union Hill Rd (3 lots)'}
-order=['sf682644','sf550510','sf680001','th667574','mf553602','p659461','p659512','mf660125']
+NAMES={'mf553602':'1023 21st Ave N (multifamily, wrap garage)','mf660125':'5525 Mt View Rd (multifamily)','p659461':'468 Ponder Pl (multifamily)','p659512':'451 Ponder Pl (multifamily)','th667574':'2622 W Heiman St (townhomes, 32 homes)','sf550510':'2400 W Heiman St (subdivision, 43 homes)','sf682644':'4701 Bowfield Dr (subdivision, 35 lots)','sf680001':'0 Union Hill Rd (3 lots)','mf487850':'1011 21st Ave N (multifamily, two bars)'}
+order=['sf682644','sf550510','sf680001','th667574','mf553602','p659461','p659512','mf660125','mf487850']
 def qs(a,p):
     a=sorted(a); return a[min(len(a)-1,max(0,round(p*(len(a)-1))))] if a else None
 import sys,os
