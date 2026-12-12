@@ -7,8 +7,8 @@ import { CASH_NOISE } from './devModel';
  *  - cumulative starts at the starts pace once the site is ready; finishes after the build; closings no faster than the
  *    sales pace and no sooner than finish + lag;
  *  - each home's vertical cost (escalated from close to its start) spread over its build months;
- *  - one revolving loan: loan-to-cost of each month's spend, released home by home at closing (loan-to-cost of that
- *    home's cost and its share of land and site work), interest paid monthly, the fee on the peak balance;
+ *  - one revolving loan: advances on spend through its term, released home by home at closing (loan-to-cost of that
+ *    home's cost and its share of land and site work), interest paid monthly, origination fee on the cap or peak balance;
  *  - recycling: equity is called only when cash runs out, and cash is held back while any later month would need new
  *    equity, so all equity goes in before any comes out;
  *  - the monthly GP / LP waterfall.
@@ -132,9 +132,22 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       name(`in_${key}`, `'08 Facility'!$B$${r}`);
     });
     text(tab, 'C4', `${facility.basis} · ${facility.reference || 'Underwriting assumption'}`);
+    for (const [cell, min] of [['B7', 1], ['B8', 0]] as const) {
+      tab.getCell(cell).dataValidation = {
+        type: 'whole', operator: 'greaterThanOrEqual', formulae: [min], allowBlank: false,
+        showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid term', error: `Enter a whole number of months, at least ${min}.`,
+      };
+    }
+    // A pasted fractional month bypasses validation and would otherwise match no balance on the monthly schedule.
+    const validTerm = 'AND(ISNUMBER(in_maturity),in_maturity>=1,INT(in_maturity)=in_maturity,ISNUMBER(in_extend),in_extend>=0,INT(in_extend)=in_extend)';
+    text(tab, 'A11', 'Last month for loan draws');
+    put(tab, 'B11', f(`IF(IFERROR(${validTerm},FALSE),in_maturity+in_extend,NA())`), NUM);
+    name('calc_due_month', "'08 Facility'!$B$11");
     text(tab, 'A12', 'Debt at facility maturity');
-    put(tab, 'B12', f(`SUMIF(${P(R.m)},in_maturity+in_extend,${P(R.balance)})`));
+    put(tab, 'B12', f(`IF(ISNUMBER(calc_due_month),SUMIF(${P(R.m)},calc_due_month,${P(R.balance)}),NA())`));
     text(tab, 'A13', 'A positive amount at maturity requires new terms. The model assumes debt continues to payoff.');
+    text(tab, 'A14', 'Draws stop at the end of the term, including any extension entered above.');
+    text(tab, 'A15', 'Sales and cash on hand cover later costs. Equity funds any shortfall.');
   }
   const batch = i.values.phases ?? [];
   if (phased) {
@@ -233,7 +246,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       put(s03, `${c}${R.relCum}`, f(`IF(${n}<=0,0,${advance}*(INDEX(${cscRow},${idx})+(${n}-INDEX(${csRow},${idx}))*INDEX(${cpsRow},${idx}+1)+${n}*calc_per_lot))`));
     }
     put(s03, `${c}${R.draw}`, f(facility
-      ? `MAX(0,MIN(${c}${R.spend}*${advance},in_debt_cap-${prev(R.balance)}))` : `${c}${R.spend}*${advance}`));
+      ? `IF(${M}<=calc_due_month,MAX(0,MIN(${c}${R.spend}*${advance},in_debt_cap-${prev(R.balance)})),0)` : `${c}${R.spend}*${advance}`));
     put(s03, `${c}${R.interest}`, f(`(${prev(R.balance)}+${c}${R.draw}/2)*calc_rate/12`));
     put(s03, `${c}${R.repay}`, f(`IF(AND(${c}${R.closings}>0,${c}${R.cc}=calc_N),${prev(R.balance)}+${c}${R.draw},MIN(${prev(R.balance)}+${c}${R.draw},${c}${R.relCum}-${prev(R.relCum)}))`));
     const remainingDebt = `${prev(R.balance)}+${c}${R.draw}-${c}${R.repay}`;
@@ -340,7 +353,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   const uses: Array<[string, string, string]> = [
     ['Land', 'in_land', 'Underwritten purchase basis (07)'], ['Closing costs', 'calc_closing', 'Land × recordation (07)'], ['Site work', 'in_sitework', `${siteworkBasis(i.specs)} (07)`],
     ['Permits, capacity and taps', 'in_city_fees', 'Metro fee schedule (07)'], ['Soft costs on site work and fees', 'calc_site_soft', 'Soft % (07)'],
-    ['Home construction with soft costs', 'ret_vertical', 'Home SF × $/SF + GC fee, escalated to each start (03)'], ['Interest', 'ret_interest', 'Revolving loan (03)'], ['Loan fee', 'ret_fee', 'Fee on the peak balance (03)'],
+    ['Home construction with soft costs', 'ret_vertical', 'Home SF × $/SF + GC fee, escalated to each start (03)'], ['Interest', 'ret_interest', 'Revolving loan (03)'],
+    ['Loan fee', 'ret_fee', facility ? 'Fee on the cap plus any extension fee (03)' : 'Fee on the peak balance (03)'],
   ];
   uses.forEach(([l, fx, note], k) => { const rw = 4 + k; text(s05, `A${rw}`, l); put(s05, `B${rw}`, f(fx)); put(s05, `C${rw}`, f(`B${rw}/MAX(1,calc_N)`)); put(s05, `D${rw}`, f(`B${rw}/ret_total_cost`), PCT); text(s05, `E${rw}`, note, { note: true }); });
   const ut = 4 + uses.length;
@@ -415,6 +429,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['Annual cash flow on 04 sums to the 03 total', `ABS(calc_cf_annual_sum-SUM(${P(R.cf)}))<1`],
     ['Budget lines add up to total cost', `ABS('05 Budget & Basis'!B${ut}-ret_total_cost)<1`],
   ];
+  if (facility) internal.push(['No draws after facility maturity', `AND(ISNUMBER(calc_due_month),SUMIF(${P(R.m)},">"&calc_due_month,${P(R.draw)})=0)`]);
   internal.forEach(([l, fx, na = 'FALSE'], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IFERROR(IF(${na},"N/A",IF(${fx},"TIE","CHECK")),"CHECK")`), '@'); });
   const fr = tEnd + 2 + internal.length + 1;
   text(s12, `A${fr}`, 'Failures (must be 0)', { bold: true }); put(s12, `E${fr}`, f(`COUNTIF(E4:E${fr - 1},"CHECK")`), '0');
