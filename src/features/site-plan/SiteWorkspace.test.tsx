@@ -1030,6 +1030,7 @@ describe('SiteWorkspace: UI-1 sheet chrome toggle', () => {
     await waitFor(() => expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-sheet-chrome', 'on'));
     expect(screen.getByTestId('sheet-chrome-toggle')).toHaveAttribute('aria-pressed', 'true');
   });
+
 });
 
 describe('SiteWorkspace: saved candidates keep their stored context', () => {

@@ -27,6 +27,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car, Home as HomeIcon } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import PlannerStatusRail, { type PlannerStatusItem } from './ui/PlannerStatusRail';
+import { withSheetChromeForCapture } from './ui/sheetChromeCapture';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
 import type { SelectedParcel } from '../../types/parcel';
 import { createFallbackParcel, isValidParcel } from '../../types/parcel';
@@ -422,22 +423,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Exit artifact (P1-5): print-ready scheme report with a plan snapshot.
   const [exportOpen, setExportOpen] = useState(false);
   const [exportPng, setExportPng] = useState<string | null>(null);
-  // UI-1: on-screen sheet chrome stays off by default; the report PNG turns it
-  // on for one paint so the captured plan carries title block + legend.
-  // Double rAF: first lets React commit showSheetChrome; second waits for the
-  // canvas paint effect so the capture includes the title block (lead #592).
+  // UI-1: report PNG turns sheet chrome on for one paint, then restores it.
   const openExport = useCallback(() => {
-    setShowSheetChrome(true);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
-        try {
-          setExportPng(canvas ? canvas.toDataURL('image/png') : null);
-        } catch {
-          setExportPng(null);
-        }
-        setExportOpen(true);
-      });
+    withSheetChromeForCapture(setShowSheetChrome, () => {
+      const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
+      try {
+        setExportPng(canvas ? canvas.toDataURL('image/png') : null);
+      } catch {
+        setExportPng(null);
+      }
+      setExportOpen(true);
     });
   }, []);
   // An ERROR-severity violation is never something to hunt for in a tab —
@@ -6578,7 +6573,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           items.push({
             id: 'home-assignment-error',
             summary: homeAssignmentError.slice(0, 80) + (homeAssignmentError.length > 80 ? '…' : ''),
-            tone: 'amber',
+            // role=alert: red so it leads the rail and auto-opens (lead #592).
+            tone: 'red',
             body: (
               <div role="alert" data-testid="home-assignment-error" className="flex justify-between gap-3 text-sm">
                 <span>{homeAssignmentError}</span>

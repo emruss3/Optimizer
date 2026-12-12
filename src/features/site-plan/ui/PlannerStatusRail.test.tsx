@@ -47,6 +47,27 @@ describe('PlannerStatusRail (UI-1)', () => {
     ]).map(i => i.id)).toEqual(['r', 'a', 'e']);
   });
 
+  it('treats home-assignment-error (role=alert) as red so it leads over amber notices', () => {
+    render(
+      <PlannerStatusRail
+        items={[
+          { id: 'feasibility', summary: 'Height needs review', tone: 'amber', body: <p>Feasibility</p> },
+          {
+            id: 'home-assignment-error',
+            summary: 'No house lot is on this sheet yet',
+            tone: 'red',
+            body: <div role="alert" data-testid="home-assignment-error">No house lot is on this sheet yet<button type="button">Dismiss</button></div>,
+          },
+        ]}
+      />,
+    );
+    const rail = screen.getByTestId('planner-status-rail');
+    expect(rail).toHaveAttribute('data-tone', 'red');
+    expect(rail).toHaveAttribute('open');
+    expect(screen.getByTestId('planner-status-summary')).toHaveTextContent('No house lot is on this sheet yet');
+    expect(screen.getByTestId('home-assignment-error')).toBeInTheDocument();
+  });
+
   it('renders nothing when there are no notices', () => {
     const { container } = render(<PlannerStatusRail items={[]} />);
     expect(container).toBeEmptyDOMElement();
