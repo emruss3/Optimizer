@@ -1,4 +1,5 @@
 import type { Element, SiteMetrics } from '../../../engine/types';
+import { parkingSupplyTruth } from '../api/parkingFacility';
 import type { FloorScheduleCheck } from '../render3d/floorSchedule';
 import type { DrawingScene } from '../scene/types';
 import { parkingCounts, parkingDrawnTotal } from './parkingCounts';
@@ -68,8 +69,10 @@ export function BuildingSummary({ elements, buildings, metrics, scene, floorSche
     return perHome == null ? null : perHome * m.count;
   })) : null;
   const counts = parkingCounts(metrics);
+  // On a mixed plan, the garage can have a count while a surface bay is still unknown, or vice versa.
+  const hasTotal = metrics.stallsProvided != null || parkingSupplyTruth(elements, metrics).provided != null;
   const parking = [
-    ['Provided', parkingDrawnTotal(counts)],
+    ['Provided', hasTotal ? parkingDrawnTotal(counts) : null],
     ['Required by code', counts.required],
     ['Market target', metrics.parkingMarketTarget ?? null],
   ] as const;

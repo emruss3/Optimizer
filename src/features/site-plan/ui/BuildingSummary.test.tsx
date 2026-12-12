@@ -80,6 +80,21 @@ describe('Building summary in Schedule', () => {
     expect(summary.textContent).not.toMatch(/NaN|Infinity|∞|Building estimates/);
   });
 
+  it('withholds the project parking ratios if only the garage is counted and retains the market target basis', () => {
+    const building = elements.find(e => e.properties.use === 'residential')!;
+    const garage = { ...building, id: 'garage', type: 'parking' as const, properties: { structured: true, stalls: 59 } };
+    const surface = { ...garage, id: 'surface', properties: {} };
+    const partial = {
+      totalUnits: 310, totalBuiltSF: 306033, stallsStructured: 59, stallsReported: 154,
+      parkingMarketTarget: 108, engineParking: { ratioHomes: 72, ratio: null, unitProgramStalls: null },
+    } as NonNullable<typeof metrics>;
+    render(<TabulationPanel elements={[building, garage, surface]} metrics={partial} plannerCtx={null} />);
+    const summary = screen.getByTestId('building-summary');
+    const row = within(summary).getByRole('table', { name: 'Parking ratios' }).querySelector('tbody tr')!;
+    expect([...row.children].map(c => c.textContent)).toEqual(['Provided', '—', '—', '—']);
+    expect(summary.textContent).toContain('The target was set for 72 homes. These ratios use the current 310 homes.');
+  });
+
   it('keeps the program area separate from the unit mix and never invents missing net or parking', () => {
     render(<TabulationPanel elements={elements} metrics={{ totalBuiltSF: 306033, totalUnits: 310 } as NonNullable<typeof metrics>} plannerCtx={null} />);
     const summary = screen.getByTestId('building-summary');
