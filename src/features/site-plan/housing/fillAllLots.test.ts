@@ -11,8 +11,9 @@ import { residentialHomes } from './placement';
 import { commitConceptsWhereTheyFit } from './carry';
 import { parentLotOf } from './eligibility';
 import { offeredDesignsForFill } from './FillAllLotsPanel';
-import { STARTER_DESIGN_ORDER } from './starterHomes';
+import { STARTER_DESIGN_ORDER, placeStarterHomesWithReport } from './starterHomes';
 import { HOME_DESIGNS } from './originalDesigns';
+import { isProvisionalPad } from './starterHomes';
 
 const frame = createGroundFrame(-9679825, 4334090);
 function polygon(x1: number, y1: number, x2: number, y2: number): Element['geometry'] {
@@ -154,5 +155,31 @@ describe('SF-8 fill all lots', () => {
     // Lot labels stay Heiman's own names.
     expect(planned.report[0]!.lot).toMatch(/Lot/);
     expect(parentLotOf(along[0]!, base)?.name).toBeTruthy();
+  });
+
+  it('after starters on Heiman, empty-only fill places 0 with offered homes; All-lots replace places a mix', () => {
+    const boundary = feature4326To3857(fixture.parcelGeometry as GeoJSON.Polygon) as Element['geometry'];
+    const base = sfV1ToElements(fixture.plan as unknown as SfV1Response).elements;
+    const started = placeStarterHomesWithReport(base, boundary, { stories: fixture.heightStories ?? 3 }, 100);
+    const empty = residentialHomes(started.elements)
+      .filter(h => !h.properties.townhome && (isProvisionalPad(h) || !h.properties.housingDesignId));
+    expect(empty.length).toBe(5);
+    const mixIds = STARTER_DESIGN_ORDER.slice(0, 3);
+    const targets = mixIds.map((id, i) => ({ designId: id, percent: i < 2 ? 40 : 20 }));
+    const emptyOnly = planFillAllLots(started.elements, SELECTABLE_HOME_DESIGNS, {
+      targets, noAdjacentRepeat: true, siteBoundary: boundary, maxStories: fixture.heightStories ?? 3,
+    });
+    expect(emptyOnly.requests).toHaveLength(0);
+    expect(fillAllLotsSummary(emptyOnly)).toMatch(/placed 0 of 5/);
+    const allLots = planFillAllLots(started.elements, SELECTABLE_HOME_DESIGNS, {
+      targets, noAdjacentRepeat: true, replaceExisting: true,
+      siteBoundary: boundary, maxStories: fixture.heightStories ?? 3,
+    });
+    expect(allLots.requests.length).toBeGreaterThan(20);
+    // Lots that already had a home and could not take the mix keep their home (no request = unchanged).
+    const keptHomes = residentialHomes(started.elements).filter(h =>
+      !h.properties.townhome && h.properties.housingDesignId && !allLots.requests.some(r => r.houseId === h.id));
+    expect(keptHomes.length).toBeGreaterThan(0);
+    expect(fillAllLotsSummary(allLots)).toMatch(/placed/);
   });
 });

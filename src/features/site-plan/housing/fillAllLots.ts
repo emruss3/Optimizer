@@ -209,7 +209,7 @@ export function planFillAllLots(
   return { requests, report, counts };
 }
 
-/** Human summary: "placed N of M; K lots: nothing in the mix fits". */
+/** Human summary: "placed N of M; K lots: <dominant skip reason>". */
 export function fillAllLotsSummary(result: FillAllLotsResult): string {
   const placed = result.report.filter(r => r.kind !== 'skipped').length;
   const total = result.report.length;
@@ -218,7 +218,15 @@ export function fillAllLotsSummary(result: FillAllLotsResult): string {
   const parts = [`placed ${placed} of ${total}`];
   if (outside) parts.push(`${outside} outside the mix`);
   if (skipped.length) {
-    parts.push(`${skipped.length} lot${skipped.length === 1 ? '' : 's'}: nothing in the mix fits`);
+    // Prefer the most common concrete reason over a generic "nothing in the mix fits".
+    const byReason = new Map<string, number>();
+    for (const row of skipped) {
+      const key = row.reason?.trim() || 'nothing in the mix fits';
+      byReason.set(key, (byReason.get(key) ?? 0) + 1);
+    }
+    const top = [...byReason.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]!;
+    const label = top[0].replace(/\s*\(and no outside-mix home cleared either\)\s*$/i, '').trim();
+    parts.push(`${skipped.length} lot${skipped.length === 1 ? '' : 's'}: ${label}`);
   }
   return parts.join('; ');
 }

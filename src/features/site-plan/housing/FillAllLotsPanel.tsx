@@ -40,7 +40,7 @@ export default function FillAllLotsPanel({
   // Heiman's empty lots are front-load; rear-garage West Heiman studies clear none of them.
   const offered = useMemo(() => offeredDesignsForFill(designs), [designs]);
   const [open, setOpen] = useState(false);
-  const [scope, setScope] = useState<'all' | 'selection'>('all');
+  const [scope, setScope] = useState<'empty' | 'all' | 'selection'>('empty');
   const [noAdjacent, setNoAdjacent] = useState(true);
   const [targets, setTargets] = useState<MixTarget[]>([]);
   const [status, setStatus] = useState('');
@@ -55,13 +55,23 @@ export default function FillAllLotsPanel({
     })));
   }, [offered, targets.length]);
 
-  const emptyCount = useMemo(() => {
-    const houses = residentialHomes(elements).filter(h => !h.properties.townhome);
-    const scoped = scope === 'selection' && selectedHouseIds.length
-      ? houses.filter(h => selectedHouseIds.includes(h.id))
-      : houses;
-    return scoped.filter(h => isProvisionalPad(h) || !h.properties.housingDesignId).length;
-  }, [elements, scope, selectedHouseIds]);
+  const houses = useMemo(
+    () => residentialHomes(elements).filter(h => !h.properties.townhome),
+    [elements],
+  );
+  const emptyCount = useMemo(
+    () => houses.filter(h => isProvisionalPad(h) || !h.properties.housingDesignId).length,
+    [houses],
+  );
+  const scopeCount = useMemo(() => {
+    if (scope === 'selection') {
+      if (!selectedHouseIds.length) return 0;
+      const picked = new Set(selectedHouseIds);
+      return houses.filter(h => picked.has(h.id)).length;
+    }
+    if (scope === 'all') return houses.length;
+    return emptyCount;
+  }, [scope, houses, selectedHouseIds, emptyCount]);
 
   const setPercent = (designId: string, percent: number) => {
     setTargets(old => {
@@ -75,10 +85,18 @@ export default function FillAllLotsPanel({
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="home-options" data-testid="fill-all-lots">
       <summary>Fill all lots</summary>
-      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that fits. v1: first three starter front-load designs; selection scope is the current lot.</p>
+      <p>Set a target mix, then place lots in one undoable change. A lot the mix cannot take still gets the closest offered outside-mix home (by heated area) that fits. v1: first three starter front-load designs; selection scope is the current lot. Unoffered catalogue homes are not used.</p>
       <label>Scope{' '}
-        <select value={scope} onChange={e => setScope(e.target.value === 'selection' ? 'selection' : 'all')} data-testid="fill-all-scope">
-          <option value="all">All empty lots ({emptyCount})</option>
+        <select
+          value={scope}
+          onChange={e => {
+            const v = e.target.value;
+            setScope(v === 'selection' ? 'selection' : v === 'all' ? 'all' : 'empty');
+          }}
+          data-testid="fill-all-scope"
+        >
+          <option value="empty">All empty lots ({emptyCount})</option>
+          <option value="all">All lots ({houses.length})</option>
           <option value="selection" disabled={!selectedHouseIds.length}>Current selection</option>
         </select>
       </label>
@@ -115,7 +133,7 @@ export default function FillAllLotsPanel({
         type="button"
         className="home-primary"
         data-testid="fill-all-apply"
-        disabled={busy || emptyCount === 0 || !targets.some(t => t.percent > 0)}
+        disabled={busy || scopeCount === 0 || !targets.some(t => t.percent > 0)}
         onClick={() => {
           setBusy(true);
           setStatus('Screening lots…');
@@ -125,6 +143,7 @@ export default function FillAllLotsPanel({
               const planned = planFillAllLots(elements, designs, {
                 targets,
                 noAdjacentRepeat: noAdjacent,
+                replaceExisting: scope === 'all' || scope === 'selection',
                 ...(scope === 'selection' && selectedHouseIds.length ? { houseIds: selectedHouseIds } : {}),
                 ...(siteBoundary != null ? { siteBoundary } : {}),
                 ...(maxHeightFt != null ? { maxHeightFt } : {}),
@@ -143,7 +162,13 @@ export default function FillAllLotsPanel({
           });
         }}
       >
-        {busy ? 'Filling…' : `Fill ${emptyCount} empty lot${emptyCount === 1 ? '' : 's'}`}
+        {busy
+          ? 'Filling…'
+          : scope === 'all'
+            ? `Fill all ${scopeCount} lot${scopeCount === 1 ? '' : 's'}`
+            : scope === 'selection'
+              ? `Fill selection (${scopeCount})`
+              : `Fill ${scopeCount} empty lot${scopeCount === 1 ? '' : 's'}`}
       </button>
       {status && <p role="status" data-testid="fill-all-status">{status}</p>}
     </details>
