@@ -4,10 +4,11 @@
  * planner already holds (violations, the engine's flags, the open items, the parking counts, the context state,
  * terrain). A check that never ran is "Not verified"; it is never shown as met. Concept checks, not an approval.
  */
-import type { ParkingCounts } from '../ui/parkingCounts';
+import { townhomeParkingWords, type ParkingCounts } from '../ui/parkingCounts';
 import type { ContextApplicationState } from '../ui/ContextLineage';
 import { checksCount, failingLine, type PlanChecks } from './planChecks';
 import { screenFailuresLine } from './surfaceParkingRecord';
+import type { TownhomeParking } from './townhomeParking';
 
 export type ComplianceStatus = 'met' | 'review' | 'unresolved' | 'not-verified';
 export const COMPLIANCE_LABEL: Record<ComplianceStatus, string> = {
@@ -24,6 +25,9 @@ export interface ComplianceFinding {
   status: ComplianceStatus;
 }
 
+const countedBelowCode = (parking: TownhomeParking) =>
+  parking.provided != null && parking.required != null && parking.provided < parking.required;
+
 export function complianceFindings(input: {
   contextState: ContextApplicationState;
   /** The plan's one list of checks (api/planChecks), the same the KPI bar and the Checks tab read: the "Plan checks"
@@ -39,6 +43,7 @@ export function complianceFindings(input: {
   /** the plan's open items (upper bound, routes not traced, drive not reaching the street) */
   openItems: string[];
   parking: ParkingCounts | null;
+  townhomeParking?: TownhomeParking | null;
   routeUnresolved: boolean;
   drivewayGrade?: { maxPct: number; limitPct: number } | null;
   /** surveyed contours are loaded for the parcel */
@@ -96,11 +101,17 @@ export function complianceFindings(input: {
     const targetWords = target != null && counted != null
       ? `; ${target.toLocaleString()}-stall market target, ${counted >= target ? 'met' : `${(target - counted).toLocaleString()} short`}` : '';
     const required = p && p.required != null ? `${p.required.toLocaleString()} required${p.requiredBasis ? ` by code (${p.requiredBasis})` : ''}${targetWords}` : null;
+    const town = input.townhomeParking ? townhomeParkingWords(input.townhomeParking) : null;
     const untraced = input.openItems.some(s => /routes to the .* stalls not checked/.test(s));
     out.push({
       key: 'parking',
       label: 'Parking & access',
-      finding: input.routeUnresolved ? 'The drive does not reach the street'
+      finding: town ? [
+        input.routeUnresolved ? 'The drive does not reach the street' : null,
+        highGrade ? `Driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : null,
+        town.total, town.detail, town.code,
+      ].filter(Boolean).join(' · ')
+        : input.routeUnresolved ? 'The drive does not reach the street'
         : !p || (counted == null && p.required == null) ? 'No parking counted for this plan'
         // the surface screen against a requirement it falls short of
         : surface != null && p.required != null && surface < p.required ? `${surface} modeled fit and access of ${p.required} required${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
@@ -117,6 +128,7 @@ export function complianceFindings(input: {
         : p.required != null ? `${counted ?? '—'} drawn against ${required}`
         : `${counted} counted; requirement not evaluated`,
       status: input.routeUnresolved || highGrade ? 'unresolved'
+        : input.townhomeParking ? (input.townhomeParking.complete && countedBelowCode(input.townhomeParking) ? 'unresolved' : 'not-verified')
         : !p || (counted == null && p.required == null) ? 'not-verified'
         : surface === null ? 'not-verified'
         : untraced && surface === undefined ? 'review'

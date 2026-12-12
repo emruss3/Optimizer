@@ -1,10 +1,15 @@
 import React from 'react';
 import type { FeasibilityViolation, SiteMetrics } from '../../../engine/types';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
-import { stallsOverRequired } from './parkingCounts';
+import { stallsOverRequired, townhomeParkingWords } from './parkingCounts';
+import type { TownhomeParking } from '../api/townhomeParking';
+import type { ForSaleValues } from '../finance/forSaleModel';
+import { modeledSaleBasis } from '../finance/forSalePresentation';
 
 type ResultsPanelProps = {
   metrics: SiteMetrics | null;
+  townhomeParking?: TownhomeParking | null;
+  townhomeValues?: ForSaleValues | null;
   /** The Financials tab's detailed answer for this plan, or null when it has none. */
   detailed: DetailedHeadline | null;
   onOpenFinancials?: () => void;
@@ -20,12 +25,20 @@ const reported = (v: number | null | undefined, show: (v: number) => string): st
 
 const ResultsPanel: React.FC<ResultsPanelProps> = ({
   metrics,
+  townhomeParking,
+  townhomeValues,
   detailed,
   onOpenFinancials,
   isGenerating,
   violations,
   schemeLabel,
 }) => {
+  const town = townhomeParking ? townhomeParkingWords(townhomeParking) : null;
+  // Financials uses the active case's heated area, including the weighted mix when phases are priced.
+  const perHome = townhomeValues && townhomeParking && !townhomeParking.homeCountConflict && townhomeValues.homes === townhomeParking.homes
+    ? modeledSaleBasis(townhomeValues).sf : null;
+  const heated = perHome != null && Number.isFinite(perHome) && perHome > 0 && townhomeValues
+    ? Math.round(perHome * townhomeValues.homes) : null;
   return (
     <div className="w-full bg-white border border-gray-200 rounded-lg p-4">
       <h3 className="text-lg font-semibold text-gray-900 mb-4">Results</h3>
@@ -54,18 +67,19 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
             <span className="text-gray-600">Coverage</span>
             <span className="font-medium" data-testid="results-coverage">{reported(metrics.siteCoveragePct, v => `${v.toFixed(1)}%`)}</span>
           </div>
-          {stallsOverRequired(metrics) != null && (
-            <div className="flex justify-between">
-              <span className="text-gray-600" title="Stalls drawn / stalls required by code">Stalls</span>
-              <span className="font-medium" data-testid="results-stalls">
-                {stallsOverRequired(metrics)}
+          {(town || stallsOverRequired(metrics) != null) && (
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-600" title={town ? 'Stalls counted on the plan' : 'Stalls drawn / stalls required by code'}>Stalls</span>
+              <span className="font-medium text-right" data-testid="results-stalls">
+                {town ? town.countText : stallsOverRequired(metrics)}
               </span>
             </div>
           )}
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-2">
             <span className="text-gray-600">Parking Ratio</span>
-            <span className="font-medium">{metrics.parkingRatio.toFixed(2)}</span>
+            <span className="font-medium text-right" data-testid="results-parking-ratio">{town ? town.ratio : metrics.parkingRatio.toFixed(2)}</span>
           </div>
+          {town && <p className="text-xs text-gray-600" data-testid="results-parking-basis">{town.detail} · {town.code}</p>}
           {metrics.parkingAngleDeg !== undefined && (
             <div className="flex justify-between">
               <span className="text-gray-600">Parking Angle</span>
@@ -79,9 +93,20 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
             </div>
           )}
           <div className="flex justify-between">
-            <span className="text-gray-600">Built SF</span>
+            <span className="text-gray-600">{town ? 'Gross zoning envelope (SF)' : 'Built SF'}</span>
             <span className="font-medium" data-testid="results-built-sf">{reported(metrics.totalBuiltSF, v => v.toLocaleString())}</span>
           </div>
+          {town && <>
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-600">Priced heated area (SF)</span>
+              <span className="font-medium" data-testid="results-heated-sf">{heated == null ? 'Not available' : heated.toLocaleString()}</span>
+            </div>
+            <p className="text-xs text-gray-600" data-testid="results-built-basis">
+              {heated != null && perHome != null && townhomeValues
+                ? `Financials uses ${townhomeValues.homes.toLocaleString()} homes averaging ${perHome.toLocaleString(undefined, { maximumFractionDigits: 2 })} heated sq ft.`
+                : 'Financials has no confirmed heated area for this plan.'}
+            </p>
+          </>}
           {metrics.totalUnits != null && metrics.totalUnits > 0 && (
             <div className="flex justify-between">
               <span className="text-gray-600">Units</span>
