@@ -70,7 +70,8 @@ import { buildBuildingFootprint } from '../../engine/buildingGeometry';
 import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
-import KpiStrip from './ui/KpiStrip';
+import KpiStrip, { stallsStat } from './ui/KpiStrip';
+import { PlanStatus } from './ui/PlanStatus';
 import { parkingCounts, parkingFact, parkingStallsUntraced, stallsAgainstMarketTarget } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
@@ -5240,14 +5241,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [scene, metrics?.siteCoveragePct]);
   // the plan's floor area over the ceiling that applies to how it parks (535 Main St)
   const capturePct = captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy)?.pct ?? null;
+  const statusInHeader = displayElements.length > 0 || generationBlocked;
   const basisSummary = useMemo(() => planBasisSummaryParts({
     basis: displayBasis,
-    conditional: metrics?.conditional && !seedViewOn ? metrics.conditional : null,
-    contextLabel: contextStateLabel(contextState),
+    conditional: !statusInHeader && metrics?.conditional && !seedViewOn ? metrics.conditional : null,
+    contextLabel: statusInHeader ? '' : contextStateLabel(contextState),
     capture: maxBuildout && !draftMode && maxBuildout.max_gsf > 0 ? captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy, noParkingByCode, metrics?.sizedBy) : null,
     surfaceMaxGsf: maxBuildout && !draftMode ? maxBuildout.max_gsf : null,
     noParkingRequired: noParkingByCode,
-  }), [displayBasis, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
+  }).filter(Boolean), [displayBasis, statusInHeader, contextState, maxBuildout, draftMode, metrics, seedViewOn, noParkingByCode]);
   const basisTone: BasisTone =
     contextState === 'applied' || contextState === 'standards-direct' ? 'ok'
     : contextState === 'blocked' ? 'bad'
@@ -6397,12 +6399,56 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       },
     };
   })();
+  // Carry forward the cautions from the KPI verdict, including ones outside the engine's graded checks.
+  const offParcel = sfV1OnSheet ? sfV1HoleOverlap?.lotsOnHoles ?? 0 : 0;
+  const unplanned = sfV1OnSheet ? sfV1Summary?.remainder?.acres ?? 0 : 0;
+  const stalls = accessAwareMetrics && !thV3OnSheet && !sfV1OnSheet && !legacyLots ? stallsStat(accessAwareMetrics) : null;
+  const inspectorAvailable = !(homesOpen && homesAvailable);
+  function openPlanFlags() {
+    setProjectTab('planner');
+    setDockTab('flags');
+    setDockOpen(true);
+    if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review'));
+  }
+  const planStatus = statusInHeader && (
+    <PlanStatus subdivision={sfV1OnSheet} findings={complianceList} checks={planCheckList} feasibility={feasibility}
+      blocked={generationBlocked || !!solveRejected || offParcel > 0 || accessAwareMetrics?.zoningCompliant === false
+        || (!!stalls?.parkingShort && !stalls.parkingUnverified && !stalls.parkingNotEvaluated)}
+      warnings={[
+        ...planOpenItems,
+        ...violations.filter(v => v.severity !== 'error').map(v => v.message),
+        ...(planLineage?.flags ?? []).filter(isActionableFlag).map(describeContextFlag),
+        ...(solveRejected?.reasons ?? []),
+        ...(metrics?.conditional ? [metrics.conditional] : []),
+        ...(accessAwareMetrics?.zoningCompliant === false && !planCheckList.failed.length ? ['The plan does not meet the zoning checks.'] : []),
+        ...(stalls?.parkingUnverified || stalls?.parkingNotEvaluated ? [stalls.title ?? 'Parking needs verification.'] : []),
+        ...(stalls?.parkingShort && !stalls.parkingUnverified ? [`Parking shortfall · ${stalls.stallsProvided} of ${stalls.stallsRequired} stalls`] : []),
+        ...(offParcel ? [`Cannot be built as drawn · ${offParcel} lot${offParcel === 1 ? '' : 's'} partly outside the parcel`] : []),
+        ...(unplanned >= 1 ? [`${Math.round(unplanned * 10) / 10} ac not planned`] : []),
+        ...(legacyLots ? ['Provisional lot layout. The by-right generator was unavailable and no code tests ran.'] : []),
+        ...(heightConflict ? [`District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`] : []),
+      ]}
+      onChecks={() => setProjectTab('compliance')}
+      {...(inspectorAvailable ? { onFlags: openPlanFlags } : {})}
+      {...(pedestrianGap && !seedViewOn ? { onPedestrian: () => { setProjectTab('planner'); setViewMode('grading'); } } : {})}>
+      {(pricingCaveat || heightConflict) && designReady && (
+        <dl className="space-y-2">
+          <div><dt className="font-semibold">Known</dt><dd>{parcel.address} · {parcel.zoning ?? 'district not loaded'} as displayed.
+            {mappedAcres != null && ` Mapped ${mappedAcres.toFixed(2)} ac.`}
+            {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
+          <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
+            {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
+            {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
+        </dl>
+      )}
+    </PlanStatus>
+  );
   return (
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
     <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
-      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose ? requestLeave : undefined} onClose={onClose ? requestLeave : undefined}
-        onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
+      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} {...(onClose ? { onBack: requestLeave, onClose: requestLeave } : {})}
+        onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} planStatus={planStatus} />
       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
       <ProjectContextRow
         rezone={rezoneChosen ? { district: rezoneChosen.district, maxHomes: rezoneChosen.max_homes, summary: rezoneSummary(rezoneChosen), status: !rezoneDrawDistrict ? 'lotsOnly' : plannerCtx?.rezone?.district === rezoneDrawDistrict ? 'drawn' : 'pending' } : null}
@@ -6439,21 +6485,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Retry option</button>}
         </div>
       )}
-      {(pricingCaveat || heightConflict) && designReady &&
-        <details data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
-          <summary className="cursor-pointer font-semibold">{pricingCaveat ?? 'Height needs review'} <span className="font-normal">· Known, modeled and needs verification</span></summary>
-          <dl className="mt-2 grid gap-2 md:grid-cols-3">
-            <div><dt className="font-semibold">Known</dt><dd>{parcel.address} · {parcel.zoning ?? 'district not loaded'} as displayed.
-              {mappedAcres != null && ` Mapped ${mappedAcres.toFixed(2)} ac.`}
-              {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
-            <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
-              {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
-              {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
-            <div><dt className="font-semibold">Needs verification</dt><dd>{feasibility.reasons.join(' ')}
-              {heightConflict && ` District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`}
-              <button type="button" className="ml-1 font-semibold underline" onClick={() => setProjectTab('compliance')}>Open checks</button></dd></div>
-          </dl>
-        </details>}
       {/* above every tab, not only the planner: while the engine works, the numbers on Overview, Financials and the rest can
           still change (owner, 12-09: "If you click on another tab, the engine bar should stay if it's still running") */}
       <EngineWorkingBar work={engineWorkNow} />
@@ -6795,24 +6826,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <Redo2 className="w-4 h-4" />
           </button>
         </div>
-        {apartmentMassing && (
-        <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm flex-shrink-0">
-            <button
-              type="button"
-              data-testid="buildings-parking-stub"
-              data-stub="true"
-              aria-label="Buildings and Parking stub — not a garage or parking result"
-              title="Stub: multifamily Buildings & Parking program (not a garage/parking result; not the detached-home Buildable plans portal)"
-              className="px-3 py-1.5 border-l border-gray-200 bg-white text-gray-500"
-              onClick={() => {
-                setDockTab('schemes');
-                setDockOpen(true);
-              }}
-            >
-              Buildings &amp; Parking · stub
-            </button>
-        </div>
-        )}
         <span className="text-xs text-gray-600">Editing: the drawing tools are on the left of the canvas; Add Building is above it.</span>
         </div>
       )}
@@ -6985,11 +6998,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         </div>
       )}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}
-      {pedestrianGap && !seedViewOn && (
-        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-950" data-testid="pedestrian-plan-status">
-          <span>{pedestrianNote}</span><button className="font-semibold underline" type="button" onClick={() => setViewMode('grading')}>Review pedestrian grade</button>
-        </div>
-      )}
       {!seedViewOn && !activeHome && !!scene?.pools?.length ? (
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-b border-gray-100 bg-white px-4 py-1 text-xs text-gray-600" data-testid="pool-status">
           {scene.pools?.length ? scene.pools.map((pool, index) => (
@@ -7498,10 +7506,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model', landBasis: returnsLandBasis(detailed.land) } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)`, landBasis: returnsLandBasis(financialsCurrent.data.uses?.land) } : null}
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
-          pricingStatus={designReady ? pricingCaveat ?? (selectedModel ? 'Detailed' : null) : null}
+          statusInHeader={statusInHeader}
+          pricingStatus={designReady && !pricingCaveat && selectedModel ? 'Detailed' : null}
           demonstratedFit={homeCount && !seedViewOn && !optionOpening ? { homes: homeCount.homes, gap: plateNote } : null}
           planFlags={planLineage?.flags ?? []}
-          onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
+          onOpenChecks={openPlanFlags}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
           empty={kpiEmpty}
           subdivision={
@@ -7522,7 +7531,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         </div>
         {/* the right inspector (handoff mockup 02): Financial impact above Program, the plan's own entry points,
             the open check, then every panel the old bottom dock held (Schedule, Schemes, Checks, Results, Profile, Financials) */}
-        {!(homesOpen && homesAvailable) && (
+        {inspectorAvailable && (
           <aside className="w-full xl:w-72 min-w-0 flex-shrink-0 xl:min-h-0 xl:overflow-y-auto overflow-x-hidden break-words flex flex-col gap-3" data-testid="planner-inspector">
             {financialsSheet && (impactCollapsed ? (
               <button type="button" onClick={() => setImpactCollapsed(false)} data-testid="financial-impact-expand" title="Show the financial impact of this plan"

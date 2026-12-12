@@ -55,6 +55,21 @@ const SUMMARY: SfV1Summary = {
 };
 
 describe('SfV1Panel (the by-right subdivision and its own grade)', () => {
+  it('uses named limits and preserves the street-grade source and its uncertainty', () => {
+    const { container } = render(<SfV1Panel summary={{ ...SUMMARY,
+      fails: ['block.length'],
+      tests: [
+        { id: 'block.length', pass: false, limit: 1600, value: 2020 },
+        { id: 'street.grade_max', pass: true, limit: 10, value: 13.4,
+          standard: 'local public street (fn_sf_v1_params street_grade_max_pct; planning practice, Metro Subdivision Regulations figure to confirm)' },
+      ],
+    }} override={{}} onOverride={() => undefined} />);
+    expect(container.textContent).toContain('Block length · 2,020 ft (limit 1,600 ft)');
+    expect(container.textContent).toContain('maximum public street grade');
+    expect(container.textContent).toContain('Regulations figure to confirm');
+    expect(container.textContent).not.toMatch(/fn_|street_grade_max_pct|block\.length/);
+  });
+
   it('shows the headline, the tests with fails in red, the notes verbatim and the earthwork', () => {
     render(<SfV1Panel summary={SUMMARY} override={{}} onOverride={() => undefined} />);
     expect(screen.getByTestId('sfv1-lots').textContent).toBe('24 lots');
@@ -73,10 +88,10 @@ describe('SfV1Panel (the by-right subdivision and its own grade)', () => {
     // tests: every id on the list, the failed ones marked, each with its own figures and rule
     expect(screen.getByTestId('sfv1-tests').children).toHaveLength(4);
     expect(screen.getByTestId('sfv1-test-access.second_connection').getAttribute('data-pass')).toBe('false');
-    expect(screen.getByTestId('sfv1-test-access.second_connection').textContent).toContain('value 1 · needed 2');
+    expect(screen.getByTestId('sfv1-test-access.second_connection').textContent).toContain('1 (needs 2)');
     expect(screen.getByTestId('sfv1-test-flood.freeboard').textContent).toContain('pad fill ft: min 0.5, median 2.1, max 6.4');
     expect(screen.getByTestId('sfv1-test-open.unassigned').textContent).toContain('acres 0.23 — every open piece is a lot, an amenity or natural land');
-    expect(screen.getByTestId('sfv1-fails').textContent).toBe('Fails: access.second_connection, open.unassigned');
+    expect(screen.getByTestId('sfv1-fails').textContent).toBe('Fails: Street connections, Open land with no use');
     expect(screen.getByTestId('sfv1-notes').textContent).toContain('two lots gave way to the pond');
     // earthwork: the ground, the street grade (over the limit, in red), the flood figures, the fill legend
     const ew = screen.getByTestId('sfv1-earthwork').textContent ?? '';
@@ -324,7 +339,7 @@ describe('SfV1Panel — third batch (2026-11-04)', () => {
     // the band is an easement, the length a drive's, and a test the drive section switches off says so
     expect(screen.getByTestId('sfv1-panel').textContent).toContain('17.4% easement');
     expect(screen.getByTestId('sfv1-panel').textContent).toContain('Private drive');
-    expect(testDetails({ id: 'block.length', pass: true, limit: 1e9, value: 857 })).toBe('no limit here · value 857');
+    expect(testDetails({ id: 'block.length', pass: true, limit: 1e9, value: 857 })).toBe('857 ft (no limit here)');
     // 0 Hickory Bend Dr (672526): skipped for floodplain, all 5.24 ac held
     rerender(
       <SfV1Panel
