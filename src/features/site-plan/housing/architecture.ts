@@ -815,6 +815,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   return model;
 }
 
+const directionalFinishes = new Set<Surface>([
+  'siding', 'batten', 'brick', 'metal', 'ashlar', 'shingle', 'shake-cladding',
+  'residential-lap', 'residential-batten', 'residential-brick', 'residential-seam', 'residential-ashlar', 'residential-shingle',
+]);
+
 /** An authored house is located by its fixed origin and a second point on its positive x axis. */
 export function placedArchitecture(
   h: HomeDesign,
@@ -871,7 +876,18 @@ export function placedArchitecture(
       if (slab.approach.facing) slab.approach.facing = placeVector(slab.approach.facing);
     }
   }
-  for (const face of [...model.glass, ...model.flats]) face.polygon = placeRing(face.polygon);
+  for (const pane of model.glass) pane.polygon = placeRing(pane.polygon);
+  for (const face of model.flats) {
+    const p = placeRing(face.polygon);
+    face.polygon = p;
+    if (!reflected || !face.surface || !directionalFinishes.has(face.surface) || (p.length !== 3 && p.length !== 4)) continue;
+    // siteScene.plane projects along the first edge. Start the reversed ring
+    // on that same edge, keeping the courses upright and the quad diagonal intact.
+    // A closed dormer triangle needs a fresh closing point for the deck lift.
+    face.polygon = p.length === 4 && p[0]!.every((v, i) => v === p[3]![i])
+      ? [p[2]!, p[3]!, p[1]!, [...p[2]!]]
+      : [...p.slice(-2), ...p.slice(0, -2)];
+  }
   model.shrubs = model.shrubs.map(([x, y, radius]) => [...placePoint([x, y]), radius]);
   return model;
 }
