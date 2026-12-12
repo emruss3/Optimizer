@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { chooseEntryFace, clearAlongNormal, designEntryWalking, DRIVEWAY_MOUTH_MAX_M, ENTRY_WALK_MAX_POPS, type EntrySite } from './entryWalk';
-import { fitAnchoredWalk, finishedWalkRings, sectionWalk, type XY } from './walkGrading';
+import { pointInPolygon } from '../scene/frame';
+import { chooseEntryFace, clearAlongNormal, designEntryWalking, DRIVEWAY_MOUTH_MAX_M, ENTRY_DRIVE_CROSS_MAX_M, ENTRY_WALK_MAX_POPS, type EntrySite } from './entryWalk';
+import { distance, fitAnchoredWalk, finishedWalkRings, sectionWalk, type XY } from './walkGrading';
 
 it('keeps the landing and turn level and follows grade between fixed elevation ties', () => {
   const allowance = [0,0,8,16,16,24,32];
@@ -167,6 +168,38 @@ it('mapped frontage sidewalk still gaps along a long parking edge without an apr
   const flat = () => 0;
   const plan = designEntryWalking(site, new Map([['door', 0]]), flat, flat, () => null);
   expect(plan.frontageGaps).toBeGreaterThan(0);
+});
+
+it('door walks may cross a drive aisle but not ride it past ENTRY_DRIVE_CROSS_MAX_M (GRD-8)', () => {
+  // Door south of a wide E–W drive; frontage north of the drive. A short cross connects;
+  // a route that rides the aisle lengthwise would exceed the cross cap and is rejected.
+  expect(ENTRY_DRIVE_CROSS_MAX_M).toBeGreaterThanOrEqual(DRIVEWAY_MOUTH_MAX_M);
+  const site: EntrySite = {
+    parcel: [[0, 0], [60, 0], [60, 40], [0, 40], [0, 0]],
+    frontage: [[1, 39], [59, 39]],
+    entries: [{ id: 'door', door: { at: [30, 6], normal: [0, 1], z: 0 } }],
+    buildings: [{ polygon: [[[25, 1], [35, 1], [35, 6], [25, 6], [25, 1]]] }],
+    hazards: [],
+    vehicles: [{ polygon: [[[2, 14], [58, 14], [58, 22], [2, 22], [2, 14]]], kind: 'drive' }],
+  };
+  const flat = () => 0;
+  const plan = designEntryWalking(site, new Map([['door', 0]]), flat, flat, () => 0);
+  expect(plan.entries[0]?.state).toBe('connected');
+  const walk = plan.entries[0]!.walk!;
+  const drive = site.vehicles[0]!;
+  const pts = walk.stations.map(s => s.at);
+  let run = 0, maxRun = 0, on = false;
+  for (let i = 0; i < pts.length; i++) {
+    const soft = pointInPolygon(...pts[i]!, drive.polygon);
+    if (soft) {
+      if (on && i > 0) run += distance(pts[i - 1]!, pts[i]!);
+      else run = 0;
+      on = true;
+      maxRun = Math.max(maxRun, run);
+    } else { on = false; run = 0; }
+  }
+  expect(maxRun).toBeGreaterThan(0);
+  expect(maxRun).toBeLessThanOrEqual(ENTRY_DRIVE_CROSS_MAX_M);
 });
 
 it('chooseEntryFace prefers a farther face with a clear corridor over a nearer face into parking', () => {

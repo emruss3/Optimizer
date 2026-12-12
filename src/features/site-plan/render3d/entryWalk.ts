@@ -92,6 +92,11 @@ export function chooseEntryFace(
  * without a modeled apron: a driveway mouth, not a drive aisle or parking edge (~40 ft). */
 export const DRIVEWAY_MOUTH_MAX_M = 12;
 
+/** Max contiguous soft-drive centreline for a door walk: cross the aisle, do not ride it.
+ * Wider than DRIVEWAY_MOUTH_MAX_M to cover a MF court aisle cross (~21 m on live 823c9300
+ * Bldg 2); still rejects the old ~46 m lengthwise aisle ride. */
+export const ENTRY_DRIVE_CROSS_MAX_M = 24;
+
 /** Vehicle kinds a door walk may cross (drive aisle / driveway), matching the frontage
  * strip's mouth policy. Parking stalls stay hard barriers — a protected corridor does not
  * run through a stall. Live 451 Ponder plan 823c9300: treating the single drive as a hard
@@ -267,12 +272,32 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   // Parking (and buildings/hazards) stay hard. When softDrives is on, drives are
   // soft so a corridor can cross the aisle (live 823c9300). Grade crossings to the
   // modeled apron/plane so the ribbon does not float at survey through pavement.
+  // Soft free is for a short cross only — A* and acceptWalk reject riding the aisle
+  // past ENTRY_DRIVE_CROSS_MAX_M (cross, don't ride).
+  const softVehicles=softDrives?vehicles.filter(v=>isCrossableDrive(v.kind)):[];
   const hardVehicles=softDrives?vehicles.filter(v=>!isCrossableDrive(v.kind)):vehicles;
   const barriers=[...buildings,...hazards,...hardVehicles], limit=[parcel];
   const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
+  const softBoxes=softVehicles.map(o=>boxOf(o.polygon));
   const containsFast=(p:XY,list:readonly Paving[],boxes:readonly Box[])=>
     list.some((o,i)=>inBox(p,boxes[i]!,0.05)&&pointInPolygon(...p,o.polygon));
   const pointFree=(p:XY)=>pointInPolygon(...p,limit)&&!containsFast(p,barriers,barrierBoxes);
+  const onSoftDrive=(p:XY)=>containsFast(p,softVehicles,softBoxes);
+  const driveRunOk=(walk:FinishedWalk)=>{
+    if(!softVehicles.length)return true;
+    const pts=walk.stations.map(s=>s.at);
+    let run=0,maxRun=0,on=false;
+    for(let i=0;i<pts.length;i++){
+      if(onSoftDrive(pts[i]!)){
+        if(on&&i>0)run+=distance(pts[i-1]!,pts[i]!);
+        else run=0;
+        on=true;
+        maxRun=Math.max(maxRun,run);
+      }else{on=false;run=0;}
+    }
+    return maxRun<=ENTRY_DRIVE_CROSS_MAX_M;
+  };
+  const acceptWalk=(w:FinishedWalk)=>clearMesh(w,limit,barriers)&&driveRunOk(w);
   const routeGround=(x:number,y:number)=>crossing(x,y)??ground(x,y);
   const clearance=half+.12;
   const wideFree=(p:XY)=>pointFree(p)&&Array.from({length:8},(_,i)=>i*Math.PI/4).every(a=>
@@ -319,7 +344,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       if(fallbackOver())break;
       if(!spanClear(start,t.at))continue;
       const w=designRoute(`protected-${id}-timeout`,[door.at,start,t.at],z,t.z,routeGround,t.receiving);
-      if(w&&clearMesh(w,limit,barriers))return w;
+      if(w&&acceptWalk(w))return w;
     }
     // Perimeter fallback: walk out along the door normal then sideways to the nearest frontage station.
     const nearest=ordered[0];
@@ -329,7 +354,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       if(fallbackOver())break;
       if(!spanClear(start,mid)||!spanClear(mid,nearest.at))continue;
       const w=designRoute(`protected-${id}-perimeter`,[door.at,start,mid,nearest.at],z,nearest.z,routeGround,nearest.receiving);
-      if(w&&clearMesh(w,limit,barriers))return w;
+      if(w&&acceptWalk(w))return w;
     }
     return null;
   };
@@ -388,9 +413,12 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     const reserveMs=Math.max(0, doorsLeft-1)*350;
     const doorDeadline=Math.min(deadline, Math.max(now()+200, deadline-reserveMs));
     const doorOver=()=>now()>doorDeadline||over();
-    const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
+    const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1);
+    const softRunAt=new Float64Array(graph.length).fill(0), q=new Queue();
     for(let i=0;i<graph.length;i++)if(freeAt(i)&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
-      scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
+      const seedRun=onSoftDrive(start)&&onSoftDrive(graph[i]!)?distance(start,graph[i]!):0;
+      if(seedRun>ENTRY_DRIVE_CROSS_MAX_M)continue;
+      scores[i]=distance(start,graph[i]!);softRunAt[i]=seedRun;q.push(i,scores[i]!);
     }
     let found:FinishedWalk|null=null;
     let reachedFrontage = false;
@@ -438,7 +466,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
         for(const p of [shortcut,path.filter((b,j)=>j===0||j===path.length-1||Math.abs(
           (b[0]-path[j-1]![0])*(path[j+1]![1]-b[1])-(b[1]-path[j-1]![1])*(path[j+1]![0]-b[0]))>.015)]){
           const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,routeGround,t.receiving);
-          if(w&&clearMesh(w,limit,barriers)){found=w;break;}
+          if(w&&acceptWalk(w)){found=w;break;}
         }
         if(found)break;
       }
@@ -451,9 +479,15 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
         if(!freeAt(j)||!gridSpan(i,j))continue;
         const p=graph[j]!;
         const run=distance(here,p), rise=Math.max(0,Math.abs(ground(...here)-ground(...p))-run*SITE_WALK_GRADE);
-        const score=cost+run+rise*7;
+        // Contiguous soft-drive run: cross the aisle, do not expand along it.
+        let nextSoft=0;
+        if(onSoftDrive(p)){
+          nextSoft=onSoftDrive(here)?softRunAt[i]!+run:0;
+          if(nextSoft>ENTRY_DRIVE_CROSS_MAX_M)continue;
+        }
+        const score=cost+run+rise*7+nextSoft*2;
         if(score>=scores[j]!)continue;
-        scores[j]=score;from[j]=i;q.push(j,score);
+        scores[j]=score;from[j]=i;softRunAt[j]=nextSoft;q.push(j,score);
       }
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
