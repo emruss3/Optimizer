@@ -418,7 +418,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | SPD-10 | 3.5 MB first bundle; far trees a third of triangles | P2 | M | not started — verified (ledger); bundle split free (Codex handoff); far-trees part touches `siteScene.ts`: ask the main Claude session | 35 |
 | NUM-1 | Drawn, fitted and priced home counts differ | P0 | M | live-seen (#555; 349 at build `1b4cd85`, recorded #566) — verified (ledger Done) | 9 |
 | NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done); rechecked 2026-12-12 at `193440cd`, no change | 12 |
-| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | in progress (`codex/num8-manual-edits`). Parking deletion, add building and floor change verified locally in workspace tests. Live check pending | 36 |
+| NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger); free (Codex handoff) | 36 |
 | NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); surface-plan record merged (#565, ledger row NUM-9s still says Built); garage pricing closed by #547 — verified (git + ledger) | 20 |
 | NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) app merged (sends `impervious_sf`); engine fee on live, switched off (`proforma_impervious_fee_off_2026-12-11`, #553) — verified (ledger); engine: Claude engine thread | 14 |
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); 487850 tie-outs added in #565 and #589; Batch 14 extension open — verified (git); free (Codex handoff) | 5 |
