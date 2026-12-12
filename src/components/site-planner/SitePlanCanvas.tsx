@@ -2281,7 +2281,8 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
 
     // Screen-space chrome (after the world transform is popped)
     renderScaleBar(ctx, viewport.zoom, canvas.width / dpr, canvas.height / dpr);
-    if (showSheetChrome && analysis) renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
+    // UI-1: title block + legend only when showSheetChrome (toggle / export), not every frame.
+    if (showSheetChrome) renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
     renderNorthArrow(ctx, canvas.width / dpr);
     if (showSheetChrome) renderTitleBlock(ctx, viewport.zoom, canvas.width / dpr);
     if (draftMode) {

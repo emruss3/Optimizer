@@ -422,14 +422,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Exit artifact (P1-5): print-ready scheme report with a plan snapshot.
   const [exportOpen, setExportOpen] = useState(false);
   const [exportPng, setExportPng] = useState<string | null>(null);
+  // UI-1: on-screen sheet chrome stays off by default; the report PNG turns it
+  // on for one paint so the captured plan carries title block + legend.
   const openExport = useCallback(() => {
-    const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
-    try {
-      setExportPng(canvas ? canvas.toDataURL('image/png') : null);
-    } catch {
-      setExportPng(null);
-    }
-    setExportOpen(true);
+    setShowSheetChrome(true);
+    requestAnimationFrame(() => {
+      const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
+      try {
+        setExportPng(canvas ? canvas.toDataURL('image/png') : null);
+      } catch {
+        setExportPng(null);
+      }
+      setExportOpen(true);
+    });
   }, []);
   // An ERROR-severity violation is never something to hunt for in a tab —
   // surface the Flags dock the moment one lands.
@@ -7445,10 +7450,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 topo={showTopo ? topoCanvas : null}
                 grading={showGrading ? gradingLayer : null}
                 walking={currentPedestrian}
-                analysis={editMode || showGrading || showTopo}
+                analysis={editMode || showGrading || showTopo || showSheetChrome}
                 cameraView={locatedCamera?.revision === scene?.identity.planRevision ? locatedCamera : null}
                 {...(editMode || showGrading || showTopo ? { annotations: canvasAnnotations } : {})}
-                sheet={editMode || showGrading || showTopo ? sheetTitle : null}
+                sheet={editMode || showGrading || showTopo || showSheetChrome ? sheetTitle : null}
                 scene={scene}
                 initialSelectedIds={sceneSelectedIds}
                 focusRequest={homeLotFocus}

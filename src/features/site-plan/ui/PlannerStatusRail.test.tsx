@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import PlannerStatusRail from './PlannerStatusRail';
+import PlannerStatusRail, { sortPlannerStatusItems } from './PlannerStatusRail';
 
 describe('PlannerStatusRail (UI-1)', () => {
   it('collapses many notices into one status line and keeps every body when opened', () => {
@@ -23,6 +23,28 @@ describe('PlannerStatusRail (UI-1)', () => {
     expect(screen.getByTestId('body-access')).toBeInTheDocument();
     expect(screen.getByTestId('body-feas')).toBeInTheDocument();
     expect(screen.getByTestId('body-layout')).toBeInTheDocument();
+  });
+
+  it('sorts red/alert first, tints the rail red, and opens so Retry stays visible', () => {
+    render(
+      <PlannerStatusRail
+        items={[
+          { id: 'feasibility', summary: 'Height needs review', tone: 'amber', body: <p>Feasibility</p> },
+          { id: 'server-plan-error', summary: 'Server plan failed', tone: 'red', body: <p data-testid="body-error">The massing service did not respond<button type="button">Retry</button></p> },
+        ]}
+      />,
+    );
+    const rail = screen.getByTestId('planner-status-rail');
+    expect(rail).toHaveAttribute('data-tone', 'red');
+    expect(rail).toHaveAttribute('data-alert', 'true');
+    expect(rail).toHaveAttribute('open');
+    expect(screen.getByTestId('planner-status-summary')).toHaveTextContent('Server plan failed');
+    expect(screen.getByTestId('body-error')).toBeInTheDocument();
+    expect(sortPlannerStatusItems([
+      { id: 'a', summary: 'amber', tone: 'amber', body: null },
+      { id: 'r', summary: 'red', tone: 'red', body: null },
+      { id: 'e', summary: 'ok', tone: 'emerald', body: null },
+    ]).map(i => i.id)).toEqual(['r', 'a', 'e']);
   });
 
   it('renders nothing when there are no notices', () => {
