@@ -35,7 +35,7 @@ it('omits absent types and weights sizes by the number of homes across buildings
   expect(apartmentLegendRows([])).toEqual([]);
 });
 
-function floorText(parcelId: number, elements: Element[], homes: number) {
+function floorText(parcelId: string | number, elements: Element[], homes: number) {
   const scene = buildDrawingScene({ parcelId, schemeId: 'test', elements })!;
   const fit = apartmentFitTakeoff(scene, homes)!;
   const view = render(<ApartmentFitLedger fit={fit} schedule={floorScheduleCheck(scene)} />);
