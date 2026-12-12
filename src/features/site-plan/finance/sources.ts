@@ -46,12 +46,13 @@ export type SourcesState = { status: 'idle' | 'loading' } | { status: 'done'; da
 /**
  * The detailed pro forma's database inputs. The planner's header keeps the one
  * pricing call (CAP-3). These rows load when a screen that shows that model is
- * open: Financials, Overview, Documents, or the Financials dock. The impact
- * card on the plan stays on the header pricing until then (CAP-4 step 4).
+ * open, including the heated area in townhome Results. The impact card on
+ * the plan stays on the header pricing until then (CAP-4 step 4).
  */
-export function proformaSourcesWanted(where: { projectTab: string; dockOpen: boolean; dockTab: string }): boolean {
+export function proformaSourcesWanted(where: { projectTab: string; dockOpen: boolean; dockTab: string; townhome?: boolean }): boolean {
   return where.projectTab === 'financials' || where.projectTab === 'overview' || where.projectTab === 'documents'
-    || (where.dockOpen && where.dockTab === 'financials');
+    || (where.dockOpen && where.dockTab === 'financials')
+    || (where.projectTab === 'planner' && where.dockOpen && where.dockTab === 'results' && where.townhome === true);
 }
 
 export async function fetchProformaSources(ogcFid: number): Promise<ProformaSources> {

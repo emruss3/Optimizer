@@ -105,6 +105,20 @@ describe('the Utilities view', () => {
     expect(screen.getByTestId('utilities-error').textContent).toMatch(/terrain data is unavailable/);
   });
 
+  it('counts the unassessed storm outlet in the 451 Ponder utility summary', () => {
+    const checks = [
+      ...plan.checks.map(c => c.id === 'storm.outfall'
+        ? { ...c, pass: false, notEvaluated: true, value: 'No streets' }
+        : { ...c, pass: true }),
+      { id: 'mains.alignment', label: 'Mains in alleys', pass: true, value: '58 served', limit: 'Follow the alley' },
+      { id: 'mains.surface', label: 'Finished surface', pass: true, value: 'Measured', limit: 'Use the plan' },
+    ];
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...plan, checks }, rates: null }} />);
+    const section = screen.getByTestId('utilities-checks-section');
+    expect(section).toHaveTextContent('5 passed · 1 not evaluated');
+    expect(section).not.toHaveTextContent(/all .*checks pass/i);
+  });
+
   // LIVE-5: a check with nothing measured is "Not evaluated", never Pass
   it('labels a not-evaluated utilities check, and the section header does not say all pass on zeros', () => {
     const empty = utilitiesPlan({ profiles: [street], streets: [[[0, -5], [100, -5], [100, 5], [0, 5]]], zeroFt: 500, homes: [] });

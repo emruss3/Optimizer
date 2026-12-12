@@ -55,7 +55,11 @@ describe('LIVE-5 townhome parking', () => {
     const values = forSaleCase(specs, { home_sf: 2064 }).values;
     const panel = (v: typeof values) => <ResultsPanel metrics={metrics} townhomeParking={parking} townhomeValues={v}
       isGenerating={false} detailed={null} violations={[]} />;
-    const view = render(panel(values));
+    const view = render(<ResultsPanel metrics={metrics} townhomeParking={parking} townhomeAreaPending
+      isGenerating={false} detailed={null} violations={[]} />);
+    expect(screen.getByTestId('results-heated-sf')).toHaveTextContent('Loading');
+    expect(screen.getByTestId('results-built-sf')).toHaveTextContent('76,800');
+    view.rerender(panel(values));
     expect(screen.getByTestId('results-built-sf')).toHaveTextContent('76,800');
     expect(screen.getByTestId('results-heated-sf')).toHaveTextContent('66,048');
     expect(screen.getByTestId('results-built-basis')).toHaveTextContent('32 homes averaging 2,064 heated sq ft');

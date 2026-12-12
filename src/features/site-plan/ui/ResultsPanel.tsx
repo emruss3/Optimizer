@@ -10,6 +10,7 @@ type ResultsPanelProps = {
   metrics: SiteMetrics | null;
   townhomeParking?: TownhomeParking | null;
   townhomeValues?: ForSaleValues | null;
+  townhomeAreaPending?: boolean;
   /** The Financials tab's detailed answer for this plan, or null when it has none. */
   detailed: DetailedHeadline | null;
   onOpenFinancials?: () => void;
@@ -27,6 +28,7 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
   metrics,
   townhomeParking,
   townhomeValues,
+  townhomeAreaPending,
   detailed,
   onOpenFinancials,
   isGenerating,
@@ -99,12 +101,12 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
           {town && <>
             <div className="flex justify-between gap-2">
               <span className="text-gray-600">Priced heated area (SF)</span>
-              <span className="font-medium" data-testid="results-heated-sf">{heated == null ? 'Not available' : heated.toLocaleString()}</span>
+              <span className="font-medium" data-testid="results-heated-sf">{heated?.toLocaleString() ?? (townhomeAreaPending ? 'Loading…' : 'Not available')}</span>
             </div>
             <p className="text-xs text-gray-600" data-testid="results-built-basis">
               {heated != null && perHome != null && townhomeValues
                 ? `Financials uses ${townhomeValues.homes.toLocaleString()} homes averaging ${perHome.toLocaleString(undefined, { maximumFractionDigits: 2 })} heated sq ft.`
-                : 'Financials has no confirmed heated area for this plan.'}
+                : townhomeAreaPending ? 'Loading the heated area from Financials.' : 'Financials has no confirmed heated area for this plan.'}
             </p>
           </>}
           {metrics.totalUnits != null && metrics.totalUnits > 0 && (
