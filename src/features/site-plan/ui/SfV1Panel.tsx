@@ -6,6 +6,7 @@
  * answer the user asks for here, and the result is labelled as one.
  */
 import { useState } from 'react';
+import { engineCheck } from '../api/planChecks';
 import type { HoleOverlap, SfV1AutoBest, SfV1DeepProgress, SfV1Options, SfV1Summary, SfV1Test } from '../api/sfV1Plan';
 import { densityText, siteAcres } from '../api/siteAcres';
 import { FILL_BANDS, withoutFlood, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
@@ -19,8 +20,15 @@ import type { HouseLotEligibility } from '../housing/eligibility';
 import type { HomeRow, DesignTotal, HomesTotals } from '../housing/schedule';
 import { homeStateSummary } from '../housing/planStates';
 
-function testLabel(id: string): string {
-  return id.replace(/\./g, ' · ').replace(/_/g, ' ');
+/** Keep the source and its qualifiers in the inspector without printing database field names. */
+function inspectorText(text: string): string {
+  return text
+    .replace(/\bfn_sf_v1_params(?:\(\))? street_grade_max_pct\b/gi, 'maximum public street grade')
+    .replace(/\bfn_sf_v1_params(?:\(\))? private_drive_grade_max_pct\b/gi, 'maximum private drive grade')
+    .replace(/\bfn_sf_v1_params(?:\(\))?/gi, 'subdivision standards')
+    .replace(/\bfn_([a-z0-9_]+)/gi, (_, name: string) => name.replace(/_/g, ' '))
+    .replace(/\blot_held_sf\b/g, 'held area in square feet')
+    .replace(/\blot_buildable_sf\b/g, 'buildable area in square feet');
 }
 
 /** The open pieces grouped by kind with their count and acres — nineteen
@@ -51,11 +59,17 @@ function fmtCy(v: unknown): string {
 
 const TEST_META = new Set(['id', 'pass', 'ok', 'test', 'name', 'note', 'rule', 'figure']);
 
-/** Every figure a test carries, in its own words: `value 26.8 · limit 10 · ft over limit 440`,
+/** Keep every figure, using the check list’s units for the result and limit, e.g. `26.8% (limit 10%)`,
  *  `acres 0.23`, `area sf 6,848 · needed sf 6,013`, `pad fill ft: min 3.5, median 9.8, max 16`. */
 export function testDetails(t: SfV1Test): string {
   const parts: string[] = [];
+  const compared = typeof t.value === 'number' && (typeof t.limit === 'number' || typeof t.needed === 'number');
+  if (compared) {
+    const check = engineCheck(t, t.pass === false);
+    parts.push(`${check.result} (${check.standard})`);
+  }
   for (const [k, v] of Object.entries(t)) {
+    if (compared && (k === 'value' || k === 'limit' || (k === 'needed' && typeof t.limit !== 'number'))) continue;
     if (TEST_META.has(k) || v == null) continue;
     const key = k.replace(/_/g, ' ');
     // the drive section switches a test off with a 1e9 limit (block.length on a shared private drive)
@@ -70,7 +84,7 @@ export function testDetails(t: SfV1Test): string {
       parts.push(`${key} ${fmtVal(v)}`);
     }
   }
-  return parts.join(' · ');
+  return inspectorText(parts.join(' · '));
 }
 
 /** yield.vs_arithmetic is a ratio, not a verdict: "7 lots; a 62% net-to-gross estimate would say 16 (ratio 0.44)". */
@@ -114,9 +128,9 @@ function TestRow({ t }: { t: SfV1Test }) {
         {failed ? '✗' : flagged ? '!' : t.pass ? '✓' : '·'}
       </span>
       <span className="leading-snug">
-        <span className="font-medium">{testLabel(t.id)}</span>
+        <span className="font-medium">{engineCheck(t, failed).label}</span>
         {details && <span className="text-slate-500"> · {details}</span>}
-        {note ? <span className="text-slate-500"> — {note}</span> : null}
+        {note ? <span className="text-slate-500"> — {inspectorText(note)}</span> : null}
         {figure && <span className="text-amber-800"> — a figure over its limit: a flag, not a failed check</span>}
         {allowance && (
           <span className="text-amber-800">
@@ -291,12 +305,12 @@ export function SfV1Panel({
         // the generator raised instead of answering: an engine defect, not a
         // finding about the land, and never a reason to draw something else
         <p data-testid="sfv1-error" className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 leading-snug text-red-800">
-          The by-right generator failed on this parcel{summary.reason ? `: ${summary.reason}` : ''}. This is an engine error, not a finding about the land. No plan is drawn; nothing was substituted for it.
+          The by-right generator failed on this parcel{summary.reason ? `: ${inspectorText(summary.reason)}` : ''}. This is an engine error, not a finding about the land. No plan is drawn; nothing was substituted for it.
         </p>
       ) : summary.status === 'skipped' ? (
         <>
           <p data-testid="sfv1-skipped" className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 leading-snug text-amber-800">
-            Skipped — {summary.reason ?? 'no reason given'}
+            Skipped — {inspectorText(summary.reason ?? 'no reason given')}
           </p>
           {edgeSentence && (
             // the typed edges, so an open edge is never read as street frontage (0 Ivey Point Rd)
@@ -314,7 +328,7 @@ export function SfV1Panel({
         </>
       ) : (
         <>
-          <p data-testid="sfv1-summary" className="mt-1 leading-snug text-slate-600">{summary.basisLine}</p>
+          <p data-testid="sfv1-summary" className="mt-1 leading-snug text-slate-600">{inspectorText(summary.basisLine)}</p>
           {autoBest && (
             // 1019 Hitt Ln: "0 lots by right" while the grid drew 19 — the
             // sheet now leads with the plan, and says it is the competition's.
@@ -358,7 +372,7 @@ export function SfV1Panel({
           )}
           {steep && (
             <p data-testid="sfv1-steep" className="mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 leading-snug text-amber-900">
-              ⚠ {steep}
+              ⚠ {inspectorText(steep)}
             </p>
           )}
           {steepFromDem && terrain && (
@@ -554,12 +568,12 @@ export function SfV1Panel({
       )}
       {summary.fails.length > 0 && (
         <p data-testid="sfv1-fails" className="mt-1 text-[11px] font-medium text-red-700">
-          Fails: {summary.fails.join(', ')}
+          Fails: {summary.fails.map(id => engineCheck({ id }, true).label).join(', ')}
         </p>
       )}
       {otherNotes.length > 0 && (
         <ul data-testid="sfv1-notes" className="mt-2 space-y-0.5 text-[11px] text-amber-800">
-          {otherNotes.map((n, i) => <li key={i}>⚠ {n}</li>)}
+          {otherNotes.map((n, i) => <li key={i}>⚠ {inspectorText(n)}</li>)}
         </ul>
       )}
 

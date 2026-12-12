@@ -167,6 +167,8 @@ const KpiStrip: React.FC<{
   /** the rental design is being priced: its yield on cost is on the way */
   pricing?: boolean;
   pricingStatus?: string | null;
+  /** In the workspace, the project header owns the verdict and the link to checks. */
+  statusInHeader?: boolean;
   /** The plan's home count, the same number as Units. `gap` names a plate shortfall and is not a second count. */
   demonstratedFit?: { homes: number; gap: string | null } | null;
   /**
@@ -189,7 +191,7 @@ const KpiStrip: React.FC<{
    * 12-10: "1 of 14 checks fail" here beside "No failing check reported" on Code Compliance).
    */
   checks?: PlanChecks | null;
-}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit, checks = null }) => {
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, statusInHeader, demonstratedFit, checks = null }) => {
   // the failing checks by name ("2 of 16 checks fail: Street access, Block length"); their numbers are in the title
   const failing = checks && checks.failed.length > 0 ? checks.failed : null;
   const failText = failing ? `${checksCount(checks!)}: ${failing.slice(0, 2).map(c => c.label).join(', ')}${failing.length > 2 ? ` +${failing.length - 2}` : ''}` : null;
@@ -257,7 +259,7 @@ const KpiStrip: React.FC<{
         {subdivision.netDensityDuAc != null && subdivision.lots > 0 && <Stat label="du / ac net" value={`${subdivision.netDensityDuAc}`} />}
         {(metrics.openSpacePct ?? 0) > 0 && <Stat label="Open" value={`${metrics.openSpacePct.toFixed(0)}%`} />}
         {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
-        <div
+        {!statusInHeader && <div
           data-testid="kpi-subdivision-verdict"
           title={title}
           {...door}
@@ -265,7 +267,7 @@ const KpiStrip: React.FC<{
         >
           {chip.ok ? <CheckCircle className="w-3.5 h-3.5" /> : passesUnplanned ? <AlertTriangle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
           {chip.text}
-        </div>
+        </div>}
       </div>
     );
   }
@@ -359,7 +361,7 @@ const KpiStrip: React.FC<{
       {/* Compliance and optimization are SEPARATE verdicts: a code-compliant
           plan at 78% of the theoretical envelope is not "done" — the capture
           chip says so instead of letting the green chip imply optimality. */}
-      <div
+      {!statusInHeader && <div
         data-testid="kpi-status"
         {...(onOpenChecks ? { ...door, title: 'Open the checks behind this status', className: 'cursor-pointer rounded-full focus-ring min-w-0' } : {})}
       >
@@ -439,7 +441,7 @@ const KpiStrip: React.FC<{
                 : 'Checks passed'}</span>
       </div>
       )}
-      </div>
+      </div>}
       {utilizationPct != null && utilizationPct < 85 && (
         <div
           title="The constructive solver has not reproduced the theoretical envelope — additional optimization search is warranted."

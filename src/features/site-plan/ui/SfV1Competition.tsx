@@ -8,6 +8,7 @@
  * DREW; a grid or neighborhood request that fell back says so.
  */
 import { useState } from 'react';
+import { engineCheck } from '../api/planChecks';
 import type { SfV1Competition, SfV1CompetitionRow } from '../api/sfV1Plan';
 import { codeFails, qualityFlags, competitionRowOnSheet } from '../api/sfV1Plan';
 
@@ -102,7 +103,7 @@ export function SfV1CompetitionBlock({
             <p data-testid="sfv1-competition-verdict" data-buildable={data.bestBuildable == null ? 'unknown' : String(data.bestBuildable)}
               className={'mt-1 rounded px-1.5 py-1 text-[11px] font-medium leading-snug ' + (data.bestBuildable ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800')}>
               Engine verdict: {data.verdict}
-              {data.bestCodeFails.length > 0 ? ` (${data.bestCodeFails.join(', ')})` : ''}
+              {data.bestCodeFails.length > 0 ? ` (${data.bestCodeFails.map(id => engineCheck({ id }, true).label).join(', ')})` : ''}
             </p>
           )}
           {data.homesAllowedByDensity != null && (
@@ -141,10 +142,10 @@ export function SfV1CompetitionBlock({
                         {codeFails(row.fails).length === 0 ? (
                           <span className="text-emerald-700">no code fails</span>
                         ) : (
-                          <span className="text-red-700" title="code tests: dead end, access, block, grade, flood, pond, driveways">fails {codeFails(row.fails).join(', ')}</span>
+                          <span className="text-red-700" title="code tests: dead end, access, block, grade, flood, pond, driveways">fails {codeFails(row.fails).map(id => engineCheck({ id }, true).label).join(', ')}</span>
                         )}
                         {qualityFlags(row.fails).length > 0 && (
-                          <span className="text-amber-700" title="quality flags: shown, not ranked on"> · flags {qualityFlags(row.fails).join(', ')}</span>
+                          <span className="text-amber-700" title="quality flags: shown, not ranked on"> · flags {qualityFlags(row.fails).map(id => engineCheck({ id }, true).label).join(', ')}</span>
                         )}
                       </div>
                     )}
@@ -160,7 +161,7 @@ export function SfV1CompetitionBlock({
                       ) : row.product === 'attached' ? (
                         // the townhome candidate's plan carries metrics only; its drawing is its own engine's
                         <span data-testid={`sfv1-cand-engine-${row.requested}`} className="text-[9.5px] text-slate-500">
-                          drawn by the townhome engine{row.fullPlanCall ? ` (${row.fullPlanCall})` : ''}, not on this sheet
+                          Townhome count only. This sheet has no townhome drawing.
                         </span>
                       ) : row.status === 'done' && (row.lots > 0 || row.requested === 'loop') && onView ? (
                         <button type="button" data-testid={`sfv1-cand-view-${row.requested}`} disabled={busy} onClick={() => onView(row.requested)}

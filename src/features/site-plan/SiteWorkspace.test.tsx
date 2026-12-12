@@ -189,7 +189,6 @@ vi.mock('./render3d/BuildingStackView', () => ({
   default: () => { if (stackError.current) throw stackError.current; return <div data-testid="test-stack-open" />; },
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
-vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
 const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => Promise<SavedSitePlan | null>>(async () => null) };
 vi.mock('./ui/ParametersPanel', () => ({
   default: (props: { onGenerate: (n: number) => void; onSavePlan: (name: string) => void; onLoadPlan: (plan: SavedSitePlan) => void }) => (
@@ -358,6 +357,22 @@ beforeEach(() => {
 // ── proofs ──────────────────────────────────────────────────────────────────
 
 describe('SiteWorkspace: the project tabs (proforma workspace reorganization, 2026-12-01)', () => {
+  it('consolidates planner findings behind one header status and keeps internal labels off the sheet', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const chip = await screen.findByTestId('plan-status');
+    expect(screen.getByTestId('project-header').contains(chip)).toBe(true);
+    expect(screen.getAllByTestId('plan-status')).toHaveLength(1);
+    expect(screen.queryByTestId('kpi-status')).toBeNull();
+    expect(screen.queryByTestId('kpi-subdivision-verdict')).toBeNull();
+    expect(screen.getByTestId('site-workspace').textContent).not.toMatch(/stub|fin_v4|fn_/i);
+    expect(screen.queryByTestId('plan-feasibility')).toBeNull();
+    fireEvent.click(chip);
+    expect(screen.getByTestId('plan-feasibility').textContent).toContain('Open checks');
+    fireEvent.keyDown(chip, { key: 'Escape' });
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('opens on Overview with the planner mounted beneath it, and keeps the same planner across tabs', async () => {
     window.history.replaceState({}, '', '/');
     compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));

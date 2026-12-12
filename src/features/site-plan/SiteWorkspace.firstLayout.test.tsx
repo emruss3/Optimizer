@@ -185,7 +185,8 @@ vi.mock('./render3d/BuildingStackView', () => ({
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
 // the KPI bar itself needs no canvas, but its figures are not under test here: it shows only the failing checks it was handed
-vi.mock('./ui/KpiStrip', () => ({
+vi.mock('./ui/KpiStrip', async importOriginal => ({
+  ...await importOriginal<typeof import('./ui/KpiStrip')>(),
   default: (props: { checks?: { failed: Array<{ id: string }> } | null }) =>
     props.checks ? <div data-testid="test-kpi-failing">{props.checks.failed.map(c => c.id).join(',')}</div> : null,
 }));

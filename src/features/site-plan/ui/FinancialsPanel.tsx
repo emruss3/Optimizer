@@ -110,14 +110,13 @@ export const FinancialsPanel: React.FC<{
     <div className="p-3 space-y-2" data-testid="financials" data-state="done">
       {controls}
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-[12px]" data-testid="financials-headline">
-        <span className="font-semibold text-gray-900">{f.model ?? 'Proforma'}</span>
+        <span className="font-semibold text-gray-900" title={[f.model, f.version].filter(Boolean).join(' · ')}>Pro forma</span>
         <span>Yield on cost <b data-testid="financials-yoc">{pct(yoc, 2)}</b></span>
         <span>Total cost <b>{usd(f.uses?.total_uses, true)}</b>{f.uses?.per_unit ? <span className="text-gray-500"> ({usd(f.uses.per_unit, true)} / unit)</span> : null}</span>
         {f.revenue?.stabilized_noi != null && <span>Stabilized NOI <b>{usd(f.revenue.stabilized_noi, true)}</b></span>}
         <span>Profit <b className={(f.returns?.profit ?? 0) < 0 ? 'text-red-700' : ''}>{usd(f.returns?.profit, true)}</b> ({pct(f.returns?.margin_on_cost)})</span>
         <span>{f.revenue?.hold_years ?? options.hold_years ?? 5}-year IRR <b className={(f.returns?.irr_annual ?? 0) < 0 ? 'text-red-700' : ''}>{pct(f.returns?.irr_annual)}</b></span>
         {landBasis && <span className="font-semibold text-gray-900" data-testid="financials-land-basis">Returns {landBasis}</span>}
-        <span className="text-gray-500">{f.version}</span>
       </div>
       {financed != null && (
         <div className="text-[11px] text-gray-700" data-testid="financials-units" data-differ={unitsDiffer ? 'true' : 'false'}>

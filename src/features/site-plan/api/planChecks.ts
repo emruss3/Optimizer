@@ -73,6 +73,8 @@ const plural = (count: number, word: string) => `${count.toLocaleString()} ${wor
 
 /** The engines' tests by name, with the unit their value and limit are in. `min`: the limit is a floor. */
 const ENGINE_TESTS: Record<string, { label: string; unit?: string; min?: boolean }> = {
+  'eff.homes_per_acre': { label: 'Homes per acre' },
+  'home.green_front_fire_reach': { label: 'Fire access to homes facing a green' },
   'block.length': { label: 'Block length', unit: 'ft' },
   'street.dead_end_max': { label: 'Dead-end street length', unit: 'ft' },
   'street.grade_max': { label: 'Street grade on existing ground', unit: '%' },
@@ -101,7 +103,7 @@ const nameOf = (id: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
+export function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
   const t = test as EngineTest & Record<string, unknown>;
   const meta = ENGINE_TESTS[t.id];
   const unit = meta?.unit;
