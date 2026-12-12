@@ -43,6 +43,15 @@ describe('site work is listed once on the Development Budget and in the workbook
     expect(screen.getByTestId('fin5-budget-detail').textContent).not.toContain('site work lines are left out');
   });
 
+  it('also ignores a case-specific site line from an older all-in plan when the site is priced separately', async () => {
+    tab(verticalFin, { budgetLinesByCase: { 'Base case': { 'hard:Site work:Earthwork': { amount: 900000, share: 0.06 } } } });
+    fireEvent.click(screen.getByTestId('fin5-tab-development-budget'));
+    await screen.findByTestId('fin5-budget-detail');
+    expect(screen.queryByTestId('fin5-bd-site')).toBeNull();
+    expect(screen.queryByTestId('fin5-reset-hard_cost_psf')).toBeNull();
+    expect(Math.abs(usd('fin5-bd-building') + usd('fin5-bd-gc') - HARD)).toBeLessThanOrEqual(1);
+  });
+
   it('a vertical rate with site work on its own line drops them; edits hold and no dollar moves', async () => {
     // one edit on a building trade, and one made to a site work line before those lines were dropped
     const overrides: Overrides = { budgetLines: { 'hard:Building:Plumbing': 9_000_000, 'hard:Site work:Earthwork': 900_000 } };

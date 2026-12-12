@@ -9,6 +9,7 @@ import type { FinancialsResult } from '../api/planFinancials';
 import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
 import type { LandTerms } from './supportedLand';
+import { activeBudgetLines, budgetRates, type BudgetEdits } from './budgetEdits';
 import { residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
 
 export type SourceKind = 'Database' | 'Plan' | 'Market data' | 'Engine' | 'Rent comps';
@@ -234,9 +235,9 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
 }
 
 /** The values a case runs on: the sourced value, the case's registry shift, then the user's overrides */
-export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms = {}): ModelValues {
+export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms & BudgetEdits = {}): ModelValues {
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
-  const values = { ...base, ...basis.cases[c], ...(overrides[c] ?? {}) };
+  const values = budgetRates({ ...base, ...basis.cases[c], ...overrides[c] }, basis.program.gsf, activeBudgetLines(overrides, c, basis.costLedger));
   values.land = overrides[c]?.land ?? overrides.purchasePrice ?? overrides['Base case']?.land ?? overrides.askingPrice ?? residualLand(basis.program, values).land;
   return values;
 }
@@ -253,7 +254,7 @@ export interface ProgramEdits {
 }
 
 export function editedBasis(basis: FinanceBasis, edits: ProgramEdits | undefined): FinanceBasis {
-  if (!edits || (!edits.gsf && !Object.keys(edits.units ?? {}).length && !Object.keys(edits.netSf ?? {}).length)) return basis;
+  if (!edits || (edits.gsf == null && !Object.keys(edits.units ?? {}).length && !Object.keys(edits.netSf ?? {}).length)) return basis;
   const p = basis.program;
   const units = { ...p.units, ...(edits.units ?? {}) } as Record<UnitType, number>;
   const netSf = { ...p.netSf, ...(edits.netSf ?? {}) } as Record<UnitType, number>;
