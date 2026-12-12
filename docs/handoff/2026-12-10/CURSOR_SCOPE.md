@@ -404,7 +404,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger); free (Codex handoff) | 33 |
 | MF-10 | Legend, plan basis and wording | P2 | S each | not started; wording files (`planBasisText`, `overviewLimits`, `countLimits`) changed by #565, #571, #589: rebase on #589 — verified (ledger + git); free (Codex handoff) | 33 |
 | CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
-| CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger); free (Codex handoff) | 1 |
+| CAP-3 | Price once per plan | P1 | S | live-seen (#503). Bowfield rechecked 2026-12-12 on `a55fb87`, one financials and one land-value request, both 200, no cancellation — verified (ledger CAP-3) | 1 |
 | CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5), not Done; step 6 engine function on live, switched off (`parcel_open_bundle_off_2026-12-11`, #553); app half not started (free, behind the switch) — verified (RELEASES.md); engine: Claude engine thread | 3, 4, 38 |
 | CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 37 |
 | CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 38 (engine first) |
