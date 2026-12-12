@@ -4,7 +4,7 @@ import { drawWindowRoom, type WindowRoom } from '../ui/architecture/windowRooms'
 import type { Surface } from '../ui/renderModel';
 import { type HomeDesign, type Point, type Rect, type Face, type Finish } from './originalDesigns';
 import { drawOakviewRoof } from './oakviewRoof';
-import { drawLanesPhotoFacade, photoFacadeY } from './lanesPhotoFacades';
+import { drawLanesPhotoFacade, entryPlinthDepthM, photoFacadeY } from './lanesPhotoFacades';
 import { designBounds, floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
 
 export const canonicalFront: Wall = { a: [0, 0], t: [1, 0], n: [0, -1], len: 1 };
@@ -214,6 +214,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   const streetFinish = home.frontFinishStudy;
   const streetFascia = streetFinish === 'recessed-balcony' ? FRAME : streetFinish === 'quiet-trim' ? tone(trim, 0.76) : trim;
   const ring = ([x, y, w, d]: Rect) => f.ring(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
+  const plinthFt = entryPlinthDepthM(home) / FT;
   let roomViews = 0;
   const dressed = new Set<string>();
   for (let floor = 0; floor < home.levels.length; floor++) {
@@ -234,9 +235,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       // producing a false dark belt in the path-traced exterior.
       const inset = floor > 0 && (wing || !home.rearLoadPrecedent) ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
       const slab = (left: number, front: number, width: number, depth: number) => {
-        if (width <= 2 * inset || depth <= 2 * inset) return;
+        // The street finish already fills this strip down to grade. End the slab
+        // at its back face so concrete and cladding never share the exterior.
+        const rim = floor === 0 && front === 0 ? plinthFt : 0;
+        if (width <= 2 * inset || depth <= 2 * inset + rim) return;
         kit.prism(
-          ring([left + inset, front + inset, width - 2 * inset, depth - 2 * inset]),
+          ring([left + inset, front + inset + rim, width - 2 * inset, depth - 2 * inset - rim]),
           floor === 0 ? 0 : z - 0.11,
           floor === 0 ? z : 0.11,
           floor === 0 ? mat(150, 139, 124, 'concrete') : wing ? wallMat(wing.finish) : trim,

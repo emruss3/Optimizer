@@ -13,6 +13,12 @@ export function photoFacadeY(home: HomeDesign, floor: number): number {
   return home.volumes.find(v => v.first === floor)!.rect[1];
 }
 
+/** Depth behind the street face occupied by the full-width finish below the entry floor. */
+export function entryPlinthDepthM(home: HomeDesign): number {
+  const type = home.lanesPhotoFacade;
+  return type && type !== 'A' && type !== 'G' ? 0.15 : 0;
+}
+
 /** Source-photo street detail. Layout, roof limits, fit inputs and unpictured elevations stay provisional. */
 export function drawLanesPhotoFacade(kit: Kit, f: Frame, home: HomeDesign): void {
   if (home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G') {
@@ -96,7 +102,7 @@ export function drawLanesPhotoFacade(kit: Kit, f: Frame, home: HomeDesign): void
   ];
   const entryWall = face(0, width, 0, landing, second, base, [...groundWins, door]);
   // Close the visible face of the main-floor plinth at grade.
-  kit.box(entryWall, 0, width, -0.15, 0, 0, landing, base);
+  kit.box(entryWall, 0, width, -entryPlinthDepthM(home), 0, 0, landing, base);
 
   if (typeF) {
     const y = photoFacadeY(home, 1) * FT;
