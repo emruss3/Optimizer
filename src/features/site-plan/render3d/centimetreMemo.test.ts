@@ -54,4 +54,19 @@ describe('CentimetreMemo', () => {
     expect(memo.size).toBe(worked.size);
     for (const [cm, x] of worked) expect(memo.get(x, 1, () => NaN), `${cm}`).toBe(plain(x, 1));
   });
+  it('keeps the centimetre at the origin and those at the ends of its range, and keeps them as it grows', () => {
+    // (a free slot is 0, as the table is made: every key kept is moved off 0, the origin's among them)
+    const memo = new CentimetreMemo(1000, 16);
+    let calls = 0;
+    const f = (x: number, y: number) => { calls++; return x + 2 * y; };
+    const ends = [[0, 0], [0.004, -0.004], [-335544.32, -335544.32], [335544.31, 335544.31], [-335544.32, 335544.31], [335544.31, -335544.32], [0, -335544.32]];
+    for (const [x, y] of ends) memo.get(x!, y!, f);
+    expect(calls).toBe(6);
+    // more points than the first table holds: it grows, and every point is kept (the first is the origin, kept already)
+    for (let i = 0; i < 40; i++) memo.get(i * 0.5, -i * 0.25, f);
+    expect(calls).toBe(45);
+    // (the second point lies in the origin's centimetre: it has the origin's reading)
+    for (const [x, y] of ends) expect(memo.get(x!, y!, () => NaN)).toBe(x === 0.004 ? 0 : x! + 2 * y!);
+    expect(calls).toBe(45);
+  });
 });

@@ -1509,9 +1509,10 @@ export function gradeDesigned(
     cut = Math.max(cut, e - h); fill = Math.max(fill, h - e);
   }
   // exact at each point (a lattice would blend the curb into the gutter), remembered once asked. (The table starts at
-  // about four slots a square metre of the graded window, up to a million: the 3D ground of a street subdivision puts
-  // some 400,000 points in it, and growing places every point again.)
-  const memo = new CentimetreMemo(undefined, 1 << Math.max(18, Math.min(20, Math.ceil(Math.log2(Math.max(1, (gx1 - gx0) * (gy1 - gy0) * 4))))));
+  // about eight slots a square metre of the graded window, up to a million: the 3D ground of a street subdivision puts
+  // some 400,000 points in it, and growing places every point again. At four, 4701 Bowfield Dr's grew fourfold while its
+  // ground was drawn.)
+  const memo = new CentimetreMemo(undefined, 1 << Math.max(18, Math.min(20, Math.ceil(Math.log2(Math.max(1, (gx1 - gx0) * (gy1 - gy0) * 8))))));
   // no grading off the property (owner, 12-08: "If you have to grade off the property, that means the site doesn't
   // balance"): beyond the line the ground is the survey, except the street section where it runs out to the public road; a
   // tie-in cut off at the line is a step there, and the step becomes a wall
@@ -1567,13 +1568,15 @@ export function gradeDesigned(
  * centimetres (the Map it replaces hashed a key too large for a small integer, a heap number per read).
  */
 export class CentimetreMemo {
-  // slot h: the point's key at t[2h] (its two whole centimetres, x * 2^26 + y, NaN for a free slot) and its reading at
-  // t[2h + 1]: one array, the key beside its reading, so a read finds both in one line of memory. (Three arrays, then
-  // two, cost a miss each a read: 1 in 8 of the 3D ground's time at 4701 Bowfield Dr went to finding slots.)
+  // slot h: the point's key at t[2h] (its two whole centimetres, x * 2^26 + y, plus KEY_BIAS: 0 for a free slot) and its
+  // reading at t[2h + 1]: one array, the key beside its reading, so a read finds both in one line of memory. (Three
+  // arrays, then two, cost a miss each a read: 1 in 8 of the 3D ground's time at 4701 Bowfield Dr went to finding slots.)
+  // (A free slot is 0, as a new array is: the table is not filled before use. Filled with NaN, it was written through
+  // once when made and again each time it grew, 32 MB at 4701 Bowfield Dr while its ground was drawn.)
   private t: Float64Array;
   private mask: number; size = 0;
   constructor(private readonly limit = 3_000_000, capacity = 1 << 18) {
-    this.t = new Float64Array(capacity * 2).fill(NaN);
+    this.t = new Float64Array(capacity * 2);
     this.mask = capacity - 1;
   }
   /** The value remembered for the point's centimetre, else `f(x, y)`, remembered while there is room. */
@@ -1581,9 +1584,9 @@ export class CentimetreMemo {
     const a = Math.round(x * 100), b = Math.round(y * 100);
     // (a point beyond 335 km of whole centimetres, or not a number, is worked out each time)
     if (!(a >= -KEY_MAX && a < KEY_MAX && b >= -KEY_MAX && b < KEY_MAX)) return f(x, y);
-    const key = a * KEY_SPAN + b, t = this.t;
+    const key = a * KEY_SPAN + b + KEY_BIAS, t = this.t;
     let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
-    for (let k = t[2 * h]!; k === k; k = t[2 * h]!) {
+    for (let k = t[2 * h]!; k !== 0; k = t[2 * h]!) {
       if (k === key) return t[2 * h + 1]!;
       h = (h + 1) & this.mask;
     }
@@ -1607,16 +1610,16 @@ export class CentimetreMemo {
   private find(a: number, b: number, key: number): number {
     const t = this.t;
     let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
-    for (let k = t[2 * h]!; k === k && k !== key; k = t[2 * h]!) h = (h + 1) & this.mask;
+    for (let k = t[2 * h]!; k !== 0 && k !== key; k = t[2 * h]!) h = (h + 1) & this.mask;
     return h;
   }
   private grow(): void {
     const old = this.t, n = (this.mask + 1) * 4;
-    this.t = new Float64Array(n * 2).fill(NaN); this.mask = n - 1;
+    this.t = new Float64Array(n * 2); this.mask = n - 1;
     for (let i = 0; i < old.length; i += 2) {
       const key = old[i]!;
-      if (key !== key) continue;
-      const a = Math.round(key / KEY_SPAN), h = this.find(a, key - a * KEY_SPAN, key);
+      if (key === 0) continue;
+      const a = Math.round((key - KEY_BIAS) / KEY_SPAN), h = this.find(a, key - KEY_BIAS - a * KEY_SPAN, key);
       this.t[2 * h] = key; this.t[2 * h + 1] = old[i + 1]!;
     }
   }
@@ -1624,6 +1627,8 @@ export class CentimetreMemo {
 /** CentimetreMemo's keys: x and y each a whole number of centimetres in [-KEY_MAX, KEY_MAX), x * KEY_SPAN + y, exact in a
  *  double (under 2^52) */
 const KEY_MAX = 1 << 25, KEY_SPAN = 1 << 26;
+/** added to every key kept, so a kept key is at least 1 (and under 2^53, exact) and 0 marks a free slot */
+const KEY_BIAS = KEY_MAX * KEY_SPAN + KEY_MAX + 1;
 
 /** Whether a point lies inside a ring. */
 export function within(x: number, y: number, ring: Array<[number, number]>): boolean {
