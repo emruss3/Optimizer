@@ -105,7 +105,14 @@ export interface ScenePoolStatus {
 }
 
 /** Exit stairs and elevator for one apartment building, from the engine's building code (IBC 1006.3.3/1006.3.4). */
-export interface BuildingCode { exitStairs: number; elevator: boolean; elevatorCars: number | null }
+export interface BuildingCode {
+  exitStairs: number; elevator: boolean; elevatorCars: number | null;
+  /** 'engine': the engine's program, which describes the building the plan draws; 'rulebook': worked out from the interior
+   *  rulebook for the plan's stories and homes, because the engine's did not (scene/buildingCodeGuard) */
+  source?: 'engine' | 'rulebook';
+  /** why the engine's program was not taken, in plain words (a plan finding on the Checks list and the Building stack) */
+  finding?: string;
+}
 
 export interface SceneBuilding extends SceneFeature {
   role: 'building';

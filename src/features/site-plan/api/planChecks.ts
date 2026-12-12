@@ -61,6 +61,10 @@ export interface PlanChecksInput {
   site?: { terrain: boolean; ended?: boolean; measured: { cutCy: number; fillCy: number;
     /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
     served: number | null; buildings: number } | null } | null;
+  /** each apartment building's vertical circulation as its floor plates draw it (render3d/verticalCirculation), and,
+   *  where the engine's code program did not describe the building, why the plates drew the rulebook's instead */
+  circulation?: ReadonlyArray<{ building: string; stories: number; stairs: number; elevatorBanks: number;
+    needsStair: boolean; needsElevator: boolean; ok: boolean; codeFinding: string | null }> | null;
 }
 
 const n = (v: number) => (Number.isInteger(v) ? v : Math.round(v * 100) / 100).toLocaleString();
@@ -189,6 +193,21 @@ function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
   ];
 }
 
+/** Each apartment building: an exit stair to every floor above the first, an elevator at the rulebook's height (owner,
+ *  12-11: "You have to have vertical circulation"); and the engine's code program where it did not describe the building. */
+function circulationChecks(list: NonNullable<PlanChecksInput['circulation']>): PlanCheck[] {
+  return list.flatMap(c => {
+    const drawn = [c.stairs ? plural(c.stairs, 'exit stair') : 'no stair', c.elevatorBanks ? plural(c.elevatorBanks, 'elevator bank') : 'no elevator'].join(' and ');
+    const row: PlanCheck = {
+      id: `building.circulation.${c.building}`, group: 'engine', label: `Stairs and elevator, building ${c.building}`,
+      status: c.ok ? 'pass' : 'fail', result: `${c.stories} ${c.stories === 1 ? 'story' : 'stories'}: the floor plates draw ${drawn}`,
+      standard: [c.needsStair ? 'an exit stair to every floor above the first' : null, c.needsElevator ? 'an elevator at this height' : null].filter(Boolean).join('; ') || 'one story: the exits are doors at grade',
+    };
+    return c.codeFinding ? [row, { id: `building.code_program.${c.building}`, group: 'engine' as const, label: `Engine code program, building ${c.building}`,
+      status: 'none' as const, result: c.codeFinding, standard: 'the engine counts the stories the plan draws' }] : [row];
+  });
+}
+
 export function planChecks(input: PlanChecksInput): PlanChecks {
   const rows: PlanCheck[] = [];
   if (input.engine) {
@@ -207,6 +226,7 @@ export function planChecks(input: PlanChecksInput): PlanChecks {
   if (street) rows.push(street);
   if (parking) rows.push(parking);
   if (input.site) rows.push(...siteChecks(input.site));
+  if (input.circulation) rows.push(...circulationChecks(input.circulation));
 
   const noAccess = street?.status === 'fail' ? street
     : parking?.status === 'fail' && input.parking!.served === 0 ? parking
