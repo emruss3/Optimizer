@@ -20,6 +20,7 @@ import { webGL2Available } from './render3d/quality';
 import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
+import { rentalInputIssue } from './finance/inputs';
 import { activeSaleEvidence } from './finance/SaleComps';
 import { modeledSaleBasis, salePublicationBlock } from './finance/forSalePresentation';
 import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
@@ -5169,7 +5170,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
-  const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result) : null;
+  const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result)
+    : selectedModel?.kind === 'rental' ? rentalInputIssue(selectedModel.selected.cases) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
   // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
   // until the plan is priced.
@@ -5209,6 +5211,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       ? (financials.data.available ? { status: 'done', result: financials.data } : { status: 'unavailable', reason: financials.data.reason })
     : pricingWanted && financials.status === 'done' ? { status: 'loading' }
     : { status: 'idle' };
+  // Do not substitute the annual engine estimate when the selected scenario cannot be published.
+  const visibleImpact: ImpactState = saleBlockReason ? { status: 'unavailable', reason: saleBlockReason } : impactState;
+  const visibleFinancials = saleBlockReason
+    ? { status: 'done' as const, data: { available: false as const, reason: saleBlockReason } }
+    : financialsCurrent;
   // The saved baseline: the last version saved for this parcel, priced again under today's options so the two
   // figures share one set of assumptions. Its own request; a response for an older baseline or options is dropped.
   useEffect(() => { setImpactBaseline(readBaseline(parcelIdStr)); }, [parcelIdStr]);
@@ -6501,7 +6508,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
           <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
             {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
-            {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
+            {!saleBlockReason && selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
         </dl>
       )}
     </PlanStatus>
@@ -7575,12 +7582,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           checks={displayElements.length > 0 ? planCheckList : null}
           openItems={planOpenItems}
           investment={null}
-          money={serverMoney}
-          proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model', landBasis: returnsLandBasis(detailed.land) } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)`, landBasis: returnsLandBasis(financialsCurrent.data.uses?.land) } : null}
+          money={saleBlockReason ? null : serverMoney}
+          proforma={saleBlockReason ? null : detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model', landBasis: returnsLandBasis(detailed.land) } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)`, landBasis: returnsLandBasis(financialsCurrent.data.uses?.land) } : null}
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
           statusInHeader={statusInHeader}
-          pricingStatus={designReady && !pricingCaveat && selectedModel ? 'Detailed' : null}
+          pricingStatus={designReady && !pricingCaveat && !saleBlockReason && selectedModel ? 'Detailed' : null}
           demonstratedFit={homeCount && !seedViewOn && !optionOpening ? { homes: homeCount.homes, gap: plateNote } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={openPlanFlags}
@@ -7615,7 +7622,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <FinancialImpact
                 detailed={detailed}
                 detailedPending={detailedPending}
-                state={impactState}
+                state={visibleImpact}
                 baseline={baselineState}
                 baselineMeta={impactBaseline}
                 drawnUnits={financialsSheet.units ?? null}
@@ -7758,7 +7765,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={financialsFloorNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={visibleFinancials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={financialsFloorNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7776,7 +7783,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planState={projectThinking ? { state: 'generating' } : kpiEmpty}
               facts={overviewFacts}
               findings={complianceList}
-              impact={impactState}
+              impact={visibleImpact}
               detailed={detailed}
               detailedPending={detailedPending}
               land={landState}

@@ -11,7 +11,7 @@ import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
 import type { LandTerms } from './supportedLand';
 import { activeBudgetLines, budgetRates, type BudgetEdits } from './budgetEdits';
-import { residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
+import { fundingIssue, residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
 
 export type SourceKind = 'Database' | 'Plan' | 'Market data' | 'Engine' | 'Rent comps';
 export interface Source {
@@ -52,6 +52,15 @@ export interface FinanceBasis {
 }
 export const CASES = ['Base case', 'Downside', 'Upside'] as const;
 export type CaseName = (typeof CASES)[number];
+
+/** The comparison table and workbook carry all three cases, including the ones not selected. */
+export function rentalInputIssue(cases: Record<CaseName, ModelValues>): string | null {
+  for (const name of CASES) {
+    const issue = fundingIssue(cases[name])?.message;
+    if (issue) return `${name} · ${issue}`;
+  }
+  return null;
+}
 
 function median(xs: number[]): number | null {
   const a = xs.filter(Number.isFinite).sort((x, y) => x - y);
@@ -247,7 +256,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
 export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms & BudgetEdits = {}): ModelValues {
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
   const values = budgetRates({ ...base, ...basis.cases[c], ...overrides[c] }, basis.program.gsf, activeBudgetLines(overrides, c, basis.costLedger));
-  values.land = overrides[c]?.land ?? overrides.purchasePrice ?? overrides['Base case']?.land ?? overrides.askingPrice ?? residualLand(basis.program, values).land;
+  values.land = overrides[c]?.land ?? overrides.purchasePrice ?? overrides['Base case']?.land ?? overrides.askingPrice ?? residualLand(basis.program, { ...values, land: 0 }).land;
   return values;
 }
 

@@ -15,7 +15,7 @@
  *    and equity peaks once.
  * Rates are fractions; money is dollars.
  */
-import { CASH_NOISE, irrAnnual, waterfall, type ModelValues, type Position } from './devModel';
+import { CASH_NOISE, fundingIssue, irrAnnual, loanToCostIssue, waterfall, type ModelValues, type Position } from './devModel';
 
 import { solveLand } from './supportedLand';
 
@@ -129,13 +129,33 @@ export function schedule(v: Pick<ForSaleValues, 'homes' | 'site_months' | 'build
   return { start, finish, close, H, B };
 }
 
+const integer = (n: number, min: number) => Number.isInteger(n) && n >= min;
+const amount = (n: number, min = 0) => Number.isFinite(n) && n >= min;
+
+export function saleFundingIssue(v: ForSaleValues) {
+  const issue = fundingIssue(v);
+  const f = v.facility;
+  if (issue || !f) return issue;
+  const invalid = (message: string) => ({ key: 'facility' as const, message });
+  if (loanToCostIssue(f.advance)) return invalid('Enter a facility advance from 0% to 100%');
+  if (!amount(f.cap, 1)) return invalid('Enter a borrowing cap of $1 or more');
+  if (!integer(f.maturityMonth, 1)) return invalid('Enter a whole maturity month of 1 or more');
+  if (!integer(f.extensionMonths, 0)) return invalid('Enter a whole number of extension months, at least 0');
+  if (!amount(f.interestReserve) || !amount(f.extensionFee)) return invalid('Enter a nonnegative interest reserve and extension fee');
+  if (f.extensionMonths === 0 && f.extensionFee > 0) return invalid('An extension fee requires at least one extension month');
+  if (!['modeled', 'quoted', 'signed'].includes(f.basis)) return invalid('Select the facility basis');
+  if (f.basis !== 'modeled' && (typeof f.reference !== 'string' || !f.reference.trim()))
+    return invalid('Quoted or signed terms require a document reference');
+  return null;
+}
+
 export function saleProgramIssue(v: ForSaleValues): string | null {
-  const integer = (n: number, min: number) => Number.isInteger(n) && n >= min;
-  const amount = (n: number, min = 0) => Number.isFinite(n) && n >= min;
+  const issue = saleFundingIssue(v);
+  if (issue) return issue.message;
   if (v.phases?.length) {
     if (v.phases.reduce((count, p) => count + p.homes, 0) !== v.homes) return 'Phase homes must match the selected plan count';
     for (const p of v.phases) {
-      if (!p.label.trim() || !integer(p.homes, 1) || !integer(p.startMonth, 1)
+      if (typeof p.label !== 'string' || !p.label.trim() || !integer(p.homes, 1) || !integer(p.startMonth, 1)
         || !integer(p.buildMonths, 1) || !integer(p.closingLag, 0) || !amount(p.price, 1)
         || !amount(p.heatedSf, 1) || !amount(p.verticalPsf, 1) || !amount(p.closesPerMonth, .01)
         || !amount(p.startsPerMonth, .01) || (p.releasePerHome != null && !amount(p.releasePerHome))) return 'Complete each phase with valid prices, costs, dates and paces';
@@ -143,13 +163,6 @@ export function saleProgramIssue(v: ForSaleValues): string | null {
         + Math.floor((p.homes - 1) / Math.min(p.startsPerMonth, p.closesPerMonth) + 1e-9);
       if (finish + Math.max(0, Math.round(v.site_months) + 1 - p.startMonth) > 900) return 'The selected phase schedule exceeds the 900-month model horizon';
     }
-  }
-  if (v.facility) {
-    const f = v.facility;
-    if (!['modeled', 'quoted', 'signed'].includes(f.basis) || (f.basis !== 'modeled' && !f.reference.trim())
-      || !amount(f.cap, 1) || !amount(f.advance) || f.advance > 1 || !amount(f.interestReserve)
-      || !integer(f.maturityMonth, 1) || !integer(f.extensionMonths, 0) || !amount(f.extensionFee)
-      || (f.extensionMonths === 0 && f.extensionFee > 0)) return 'Complete the facility cap, advance and term. Quoted or signed terms require a reference';
   }
   return null;
 }
