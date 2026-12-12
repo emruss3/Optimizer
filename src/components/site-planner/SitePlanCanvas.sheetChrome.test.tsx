@@ -75,7 +75,7 @@ describe('SitePlanCanvas showSheetChrome (UI-1)', () => {
     type: 'parcel',
     geometry: { type: 'Polygon', coordinates: [[[0, 0], [40, 0], [40, 30], [0, 30], [0, 0]]] },
     properties: {},
-  } as Element;
+  } as unknown as Element;
 
   const sheet = {
     project: '2400 W Heiman St',
