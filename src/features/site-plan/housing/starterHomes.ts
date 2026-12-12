@@ -24,6 +24,8 @@ const STARTER_TIERS: string[][] = [
 ];
 const STARTERS = STARTER_TIERS.flat();
 const tierOf = (id: string) => STARTER_TIERS.findIndex(t => t.includes(id));
+/** Starter try-order (front-load first). SF-8 Fill all lots offers from this list. */
+export const STARTER_DESIGN_ORDER: readonly string[] = STARTERS;
 // about 50 ms a lot on a laptop: up to 24 lots are screened at solve time; larger plans in the background
 const MAX_PILOT_LOTS = 24;
 

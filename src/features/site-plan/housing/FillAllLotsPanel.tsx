@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
-import { SELECTABLE_HOME_DESIGNS, type HomeDesign } from './originalDesigns';
+import { SELECTABLE_HOME_DESIGNS, findHome, type HomeDesign } from './originalDesigns';
 import { fillAllLotsSummary, planFillAllLots, type MixTarget } from './fillAllLots';
 import type { ConceptRequest } from './carry';
-import { isProvisionalPad } from './starterHomes';
+import { isProvisionalPad, STARTER_DESIGN_ORDER } from './starterHomes';
 import { residentialHomes } from './placement';
 
 type Props = {
@@ -19,27 +19,41 @@ type Props = {
 
 const DEFAULT_PICKS = 3;
 
+/** First N fill-mix designs: starter front-load order when those are allowed. */
+export function offeredDesignsForFill(designs: readonly HomeDesign[], picks = DEFAULT_PICKS): HomeDesign[] {
+  const allowed = new Set(designs.map(d => d.id));
+  const fromStarter = STARTER_DESIGN_ORDER
+    .map(id => findHome(id) ?? SELECTABLE_HOME_DESIGNS.find(d => d.id === id) ?? designs.find(d => d.id === id))
+    .filter((d): d is HomeDesign => !!d && allowed.has(d.id));
+  const rest = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id) && !fromStarter.some(x => x.id === d.id));
+  const list = fromStarter.length ? [...fromStarter, ...rest] : (SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id)).length
+    ? SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id))
+    : [...designs]);
+  return list.slice(0, Math.max(picks, 3));
+}
+
 /** SF-8: one action that fills lots from a target mix. */
 export default function FillAllLotsPanel({
   elements, designs, siteBoundary, maxHeightFt, maxStories, selectedHouseIds = [], onCommit,
 }: Props) {
-  // Prefer offered catalogue homes the starter would try (selectable), not estate side-loads first.
-  const offered = useMemo(() => {
-    const selectable = SELECTABLE_HOME_DESIGNS.filter(d => designs.some(x => x.id === d.id));
-    const list = selectable.length ? selectable : [...designs];
-    return list.slice(0, Math.max(DEFAULT_PICKS, 3));
-  }, [designs]);
+  // Prefer the starter's front-load order (Middle Tennessee), not SELECTABLE's West Heiman-first list —
+  // Heiman's empty lots are front-load; rear-garage West Heiman studies clear none of them.
+  const offered = useMemo(() => offeredDesignsForFill(designs), [designs]);
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'all' | 'selection'>('all');
   const [noAdjacent, setNoAdjacent] = useState(true);
-  const [targets, setTargets] = useState<MixTarget[]>(() =>
-    offered.slice(0, DEFAULT_PICKS).map((d, i) => ({
-      designId: d.id,
-      percent: i === 0 ? 40 : i === 1 ? 40 : 20,
-    })));
+  const [targets, setTargets] = useState<MixTarget[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [lastCounts, setLastCounts] = useState<Record<string, number> | null>(null);
+  // Seed 40/40/20 once offered designs are known (front-load starter order, not West Heiman-first).
+  useEffect(() => {
+    if (targets.length || !offered.length) return;
+    setTargets(offered.slice(0, DEFAULT_PICKS).map((d, i) => ({
+      designId: d.id,
+      percent: i === 0 ? 40 : i === 1 ? 40 : 20,
+    })));
+  }, [offered, targets.length]);
 
   const emptyCount = useMemo(() => {
     const houses = residentialHomes(elements).filter(h => !h.properties.townhome);
@@ -61,7 +75,7 @@ export default function FillAllLotsPanel({
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="home-options" data-testid="fill-all-lots">
       <summary>Fill all lots</summary>
-      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that fits. v1: first three selectable designs; selection scope is the current lot.</p>
+      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that fits. v1: first three starter front-load designs; selection scope is the current lot.</p>
       <label>Scope{' '}
         <select value={scope} onChange={e => setScope(e.target.value === 'selection' ? 'selection' : 'all')} data-testid="fill-all-scope">
           <option value="all">All empty lots ({emptyCount})</option>
