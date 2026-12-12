@@ -16,7 +16,25 @@ function stairApproachesOnHall(plate: StudyPlate): Pt[] {
   const half = plate.corridorFt / 2;
   return plate.cores.flatMap((ring, i) => {
     if (plate.coreKinds[i] !== 'stair' || ring.length < 2) return [];
-    // Prefer a face midpoint that lands on a corridor; else the ring centroid.
+    const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
+    const cy = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+    // Nearest corridor projection of the core centre — same station the floorplate
+    // raise loop measures, so the stack panel and stair add agree. (A face
+    // midpoint can latch onto the wrong bar at a U junction and overstate travel.)
+    let best: { at: Pt; d: number } | null = null;
+    for (const [a, b] of plate.corridors) {
+      const len = dist(a, b);
+      if (len < 1) continue;
+      const t = Math.max(
+        0,
+        Math.min(1, ((cx - a[0]) * (b[0] - a[0]) + (cy - a[1]) * (b[1] - a[1])) / (len * len)),
+      );
+      const at: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const d = dist([cx, cy], at);
+      if (!best || d < best.d) best = { at, d };
+    }
+    if (best && best.d <= 20) return [best.at];
+    // Fallback: a face midpoint on the corridor; else the ring centroid.
     for (const [a, b] of plate.corridors) {
       const len = dist(a, b);
       if (len < 1) continue;
@@ -33,8 +51,6 @@ function stairApproachesOnHall(plate: StudyPlate): Pt[] {
         return [[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt];
       }
     }
-    const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
-    const cy = ring.reduce((s, p) => s + p[1], 0) / ring.length;
     return [[cx, cy] as Pt];
   });
 }
@@ -78,12 +94,15 @@ export function apartmentStudyEgress(plate: StudyPlate): ApartmentStudyEgress | 
     ?? exitAccessTravelLimits(sprinklerForApartmentHomes(Math.max(homes, 3)));
   const unitDoors = unitDoorPoints(plate);
   const approaches = stairApproachesOnHall(plate);
-  const networkTravel = measureCorridorExitTravel({
-    corridors: plate.corridors,
-    unitDoors,
-    stairApproaches: approaches,
-    limits,
-  });
+  // Prefer the floorplate raise-loop measure when present so the stack panel and
+  // stair density agree (junction rings can project onto the wrong bar).
+  const networkTravel = plate.exitTravel?.measure
+    ?? measureCorridorExitTravel({
+      corridors: plate.corridors,
+      unitDoors,
+      stairApproaches: approaches,
+      limits,
+    });
 
   const clearance = screenCommonCorridor({
     id: 'common hall',

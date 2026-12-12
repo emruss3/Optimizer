@@ -469,6 +469,7 @@ function pickGroupedOrMiddle(
   stairTarget: number,
   minExitStairs: number,
   travelSpacingM: number,
+  limits: ExitAccessTravelLimits | null,
 ): Floorplate {
   // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
   // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
@@ -476,6 +477,16 @@ function pickGroupedOrMiddle(
   const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true, code, stairTarget, minExitStairs, travelSpacingM);
   if (!beside.grouped) return beside.plate;
   const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false, code, stairTarget, minExitStairs, travelSpacingM);
+  const candidates = [beside.plate, middle.plate];
+  // MF-6: when travel is enforced, keep a plate that meets the limit if either does; then max homes.
+  if (limits && code?.enforceExitTravel !== false) {
+    const ok = candidates.filter(p => {
+      const m = measureFloorplateExitTravel(p, limits);
+      return m != null && m.withinTravel !== false;
+    });
+    const pool = ok.length ? ok : candidates;
+    return pool.reduce((a, b) => (b.units.length > a.units.length ? b : a));
+  }
   return middle.plate.units.length > beside.plate.units.length ? middle.plate : beside.plate;
 }
 
@@ -504,19 +515,18 @@ export function computeFloorplate(
   const travelSpacingM = 2 * (limits.exitTravelFt - 10) * 0.3048;
 
   let stairTarget = minExitStairs;
-  let plate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
+  let plate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM, limits);
   const homesAtMinExits = plate.units.length;
 
-  // MF-6: add stairs until measured exit-access travel is within the code limit (or no further stair fits).
+  // MF-6: add the fewest stairs that bring worst travel under Table 1017.2.
+  // Raise by one stair at a time (never jump to stairsSuggested — that over-placed on U plates).
   if (code?.enforceExitTravel !== false) {
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const measure = measureFloorplateExitTravel(plate, limits);
       if (!measure || measure.withinTravel !== false) break;
-      const next = Math.max(stairTarget + 1, measure.stairsSuggested);
-      if (next <= stairTarget) break;
       const stairsBefore = plate.cores.filter(c => c.kind === 'stair').length;
-      stairTarget = next;
-      const nextPlate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM);
+      stairTarget += 1;
+      const nextPlate = pickGroupedOrMiddle(coords, unitMix, floors, holes, circulation, code, stairTarget, minExitStairs, travelSpacingM, limits);
       const stairsAfter = nextPlate.cores.filter(c => c.kind === 'stair').length;
       plate = nextPlate;
       if (stairsAfter <= stairsBefore) break;
@@ -706,6 +716,31 @@ function layoutFloorplate(
   // Cap junction picks at the target; remaining quota becomes inboard stairs along the bars (MF-6 travel).
   for(const c of candidates.filter(c=>selected.get(c.key)==='stair').slice(stairTarget))selected.delete(c.key);
   let inboardQuota=stairTarget-selected.size;
+  // Split the inboard quota: first fill the exit-count minimum with classic end stairs, then
+  // only mid-span extras for travel (never another end stair on every bank of every wing).
+  let baseInboardLeft=Math.max(0,minExitStairs-selected.size);
+  let extraInboardLeft=Math.max(0,inboardQuota-baseInboardLeft);
+  // Mid-span travel extras only on bars whose worst remaining run to a junction
+  // stair still exceeds the travel radius (fewest stairs; a U spine with stairs
+  // at both corners does not need a mid when each wing tip does).
+  const travelLimitM=travelSpacingM/2;
+  const alongOf=(r:Rect)=>isAlongX(r)?r.x2-r.x1:r.y2-r.y1;
+  const junctionStairPts=candidates.filter(c=>selected.get(c.key)==='stair').map(c=>[c.x,c.y] as const);
+  const barWorstRunM=(r:Rect)=>{
+    const alongX=isAlongX(r);
+    const lo=alongX?r.x1:r.y1, hi=alongX?r.x2:r.y2;
+    const marks=junctionStairPts
+      .filter(([sx,sy])=>sx>=r.x1-1&&sx<=r.x2+1&&sy>=r.y1-1&&sy<=r.y2+1)
+      .map(([sx,sy])=>alongX?sx:sy)
+      .sort((a,b)=>a-b);
+    if(!marks.length)return hi-lo;
+    let worst=Math.max(marks[0]!-lo,hi-marks[marks.length-1]!);
+    for(let i=1;i<marks.length;i++)worst=Math.max(worst,(marks[i]!-marks[i-1]!)/2);
+    return worst;
+  };
+  const openLongRects=rects.filter(r=>hasBanks(r)&&alongOf(r)>40&&!junctionStairPts.some(([sx,sy])=>sx>=r.x1-1&&sx<=r.x2+1&&sy>=r.y1-1&&sy<=r.y2+1));
+  const needyLongRects=rects.filter(r=>hasBanks(r)&&barWorstRunM(r)>travelLimitM);
+  const extraMidRects=new Set(openLongRects.length?openLongRects:needyLongRects);
   const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
   const centerY=rects.reduce((sum,r)=>sum+(r.y1+r.y2)/2,0)/(rects.length||1);
   // the elevators beside a stair, one core (owner, 12-08: "You would also probably put the stairs next to the elevator,
@@ -852,23 +887,35 @@ function layoutFloorplate(
       const corner = Math.max(minFrontageM('1br'), Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
       const end = bankIdx===0 ? ends[bankIdx]![0]+corner : ends[bankIdx]![1]-corner-stairWidthM;
       let stairHere=false;
-      // One inboard stair per bank at its preferred end (classic two-stair bar), plus mid-span
-      // stairs on the first bank at travel spacing when MF-6 raised the stair target.
+      // Classic exit-count stairs: preferred end of a bank. MF-6 travel extras: mid-span on the
+      // longest bar's first bank only (fewest stairs that cut the worst hall span).
       if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM){
         const rowLo = ends[bankIdx]![0]+corner;
         const rowHi = ends[bankIdx]![1]-corner-stairWidthM;
-        const spots: number[] = [end];
-        // Mid-span stairs only when travel raised the target above the engine exit count.
-        if(bankIdx===0&&stairTarget>minExitStairs&&travelSpacingM>stairWidthM&&rowHi>rowLo){
-          for(let x=rowLo+travelSpacingM;x<rowHi-stairWidthM*.5;x+=travelSpacingM){
-            if(Math.abs(x-end)>stairWidthM)spots.push(x);
+        const spots: Array<{ at: number; extra: boolean }> = [];
+        // Classic exit-count stairs at the preferred end. Travel extras may share
+        // this bank (a mid on the same pass) — do not wait until base is exhausted
+        // on every bank or a straight bar never receives its mid-span stair.
+        if(baseInboardLeft>0)spots.push({ at: end, extra: false });
+        if(extraInboardLeft>0){
+          // Prefer one mid-span per needy bar (bank 0 only). End-stair extras only
+          // when no bar is mid-eligible — otherwise the opposite bank eats the quota.
+          if(bankIdx===0&&rowHi>rowLo+stairWidthM&&extraMidRects.has(r)){
+            const mid=(rowLo+rowHi)/2;
+            if(Math.abs(mid-end)>stairWidthM)spots.push({ at: mid, extra: true });
+          }else if(baseInboardLeft<=0&&extraMidRects.size===0){
+            spots.push({ at: end, extra: true });
           }
         }
-        for(const x of spots){
+        for(const spot of spots){
           if(inboardQuota<=0)break;
+          if(spot.extra&&extraInboardLeft<=0)continue;
+          if(!spot.extra&&baseInboardLeft<=0)continue;
+          const x=spot.at;
           if(junctions.some(j=>x<j.b&&x+stairWidthM>j.a))continue;
           if(out.some(([a,b])=>x<b-1e-6&&x+stairWidthM>a+1e-6))continue;
           out.push([x,x+stairWidthM]); reserve(x,x+stairWidthM,'inboard'); inboardQuota--;
+          if(spot.extra)extraInboardLeft--; else baseInboardLeft--;
           if(Math.abs(x-end)<.05)stairHere=true;
         }
       }

@@ -93,13 +93,41 @@ function corridorGraph(corridors: readonly (readonly [CorridorPt, CorridorPt])[]
     if (!(length > 0.05)) continue;
     edges.push({ a: near(a), b: near(b), length });
   }
-  // Connect nearby free ends (junctions between bars).
+  // Connect nearby free ends (corner junctions between bars).
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       const d = dist(nodes[i]!.at, nodes[j]!.at);
       if (d > 0.05 && d <= joinFt && !edges.some(e => (e.a === i && e.b === j) || (e.a === j && e.b === i))) {
         edges.push({ a: i, b: j, length: d });
       }
+    }
+  }
+  // T-junctions: a corridor end that lands mid-span on another corridor (U spine
+  // into its arms) must join the network, or travel never sees stairs on the arms.
+  // Only original endpoints are sources; newly split edge pieces stay scannable so
+  // a second arm can still join the same spine.
+  const endpointCount = nodes.length;
+  for (let ni = 0; ni < endpointCount; ni++) {
+    const p = nodes[ni]!.at;
+    for (let ei = 0; ei < edges.length; ei++) {
+      const e = edges[ei]!;
+      if (e.a === ni || e.b === ni || e.length < 1e-6) continue;
+      const a = nodes[e.a]!.at, b = nodes[e.b]!.at;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const l2 = dx * dx + dy * dy;
+      if (l2 < 1e-9) continue;
+      const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2;
+      if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+      const at: CorridorPt = [a[0] + dx * t, a[1] + dy * t];
+      if (dist(p, at) > joinFt) continue;
+      const id = nodes.length;
+      nodes.push({ id, at });
+      edges.push({ a: e.a, b: id, length: e.length * t });
+      edges.push({ a: id, b: e.b, length: e.length * (1 - t) });
+      e.length = 0;
+      e.a = id;
+      e.b = id;
+      edges.push({ a: ni, b: id, length: Math.max(dist(p, at), 1e-3) });
     }
   }
   return { nodes, edges };
