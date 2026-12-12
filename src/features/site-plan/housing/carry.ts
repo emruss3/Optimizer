@@ -302,14 +302,24 @@ export function restoreHomeAssignments(elements: Element[], ledger?: readonly Ho
 /** Put remembered choices back only when their geometric match is one-to-one. */
 export function carryAssignments(assignments: HomeAssignment[], elements: Element[], setbacks: Setbacks, maxHeightFt?: number | null,
   siteBoundary?: Element['geometry'] | null, scope: 'attached' | 'detached' = 'detached', allowStock: (designId: string) => boolean = () => true,
-  validateConcept?: (assignment: HomeAssignment, houseId: string, elements: Element[]) => string | null): CarryResult {
+  validateConcept?: (assignment: HomeAssignment, houseId: string, elements: Element[]) => string | null, mode?: 'recovery'): CarryResult {
   let els = elements;
   const kept: CarryResult['kept'] = [];
   const lost: CarryResult['lost'] = [];
   const next: HomeAssignment[] = [];
   const ground = (scope === 'attached' ? residentialHomes(elements).filter(h => h.properties.townhome) : detachedHouses(elements))
-    .map(house => ({ house, ground: groundFor(house, elements) }));
+    .map(house => ({
+      house, ground: groundFor(house, elements),
+      original: mode === 'recovery' ? assignmentFor(house.id, elements, '', 'concept') : null,
+    }));
   const matches = assignments.map(a => (a.scope ?? 'detached') !== scope ? [] : ground.filter(candidate => {
+    // A reload targets the identical base. A concave lot's centre can lie outside its own ring,
+    // and a townhome already placed on a pad can have a different footprint from that pad.
+    if (mode === 'recovery') {
+      const original = candidate.original;
+      return !!original && a.lotAreaSf > 0 && a.lotAreaSf === original.lotAreaSf
+        && a.lotCentre[0] === original.lotCentre[0] && a.lotCentre[1] === original.lotCentre[1];
+    }
     const g = candidate.ground;
     return !!g && pointInPolygon(a.lotCentre, g.ring) && a.lotAreaSf > 0 && Math.abs(g.areaSf - a.lotAreaSf) / a.lotAreaSf <= 0.15;
   }));
@@ -332,20 +342,23 @@ export function carryAssignments(assignments: HomeAssignment[], elements: Elemen
     const house = target.house;
     if (a.kind !== 'concept' && !allowStock(a.designId)) { fail('the stock plan is not cleared for placement'); return; }
     const kind = a.kind ?? 'stock';
-    const savedRevision = a.lock ? a.identity?.assetVersion : undefined;
+    // A soft choice may follow the catalogue on a re-solve. A reload must keep the chosen release.
+    const preserveRevision = a.lock || (mode === 'recovery' && !!a.identity);
+    const savedRevision = preserveRevision ? a.identity?.assetVersion : undefined;
     const authored = kind === 'concept' ? findAuthoredHome(a.designId, savedRevision) : undefined;
     const fingerprint = authored ? authoredHomeModelFingerprint(authored) : undefined;
-    if (a.lock) {
+    if (preserveRevision) {
       if (!a.identity) { fail('the locked home has no saved revision, variant and placement identity; choose it again to confirm the change'); return; }
+      const choice = a.lock ? 'locked house' : 'saved house';
       const availableRevision = authored ? authoredHomeRevision(authored) : kind === 'stock' ? housingDesignById(a.designId)?.assetVersion : null;
       if (availableRevision !== a.identity.assetVersion) {
         const current = kind === 'concept' ? findAuthoredHome(a.designId) : undefined;
         const alternative = availableRevision ?? (current && authoredHomeRevision(current));
-        fail(`the locked house requires saved model revision ${a.identity.assetVersion}; ${alternative ? `revision ${alternative} is not a substitute` : 'that revision is unavailable'}`);
+        fail(`the ${choice} requires saved model revision ${a.identity.assetVersion}; ${alternative ? `revision ${alternative} is not a substitute` : 'that revision is unavailable'}`);
         return;
       }
       if (a.identity.modelFingerprint && a.identity.modelFingerprint !== fingerprint) {
-        fail('the locked house model differs from the saved model fingerprint');
+        fail(`the ${choice} model differs from the saved model fingerprint`);
         return;
       }
     }
