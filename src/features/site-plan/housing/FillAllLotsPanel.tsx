@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
-import { SELECTABLE_HOME_DESIGNS, findHome, type HomeDesign } from './originalDesigns';
-import { fillAllLotsSummary, planFillAllLots, type MixTarget } from './fillAllLots';
+import { HOME_DESIGNS, SELECTABLE_HOME_DESIGNS, findHome, type HomeDesign } from './originalDesigns';
+import {
+  FILL_FALLBACK_DESIGN_IDS,
+  fillAllLotsSummary,
+  fillCatalogue,
+  planFillAllLots,
+  type MixTarget,
+} from './fillAllLots';
 import type { ConceptRequest } from './carry';
 import { isProvisionalPad, STARTER_DESIGN_ORDER } from './starterHomes';
 import { residentialHomes } from './placement';
+
+export { FILL_FALLBACK_DESIGN_IDS, fillCatalogue, isFillAllowedDesignId, fillRefusesDesignId } from './fillAllLots';
 
 type Props = {
   elements: Element[];
@@ -22,14 +30,20 @@ const DEFAULT_PICKS = 3;
 /** First N fill-mix designs: starter front-load order when those are allowed. */
 export function offeredDesignsForFill(designs: readonly HomeDesign[], picks = DEFAULT_PICKS): HomeDesign[] {
   const allowed = new Set(designs.map(d => d.id));
+  // Also allow Fill fallback cottages even when the Homes panel filtered them out of `designs`.
+  for (const id of FILL_FALLBACK_DESIGN_IDS) allowed.add(id);
   const fromStarter = STARTER_DESIGN_ORDER
     .map(id => findHome(id) ?? SELECTABLE_HOME_DESIGNS.find(d => d.id === id) ?? designs.find(d => d.id === id))
     .filter((d): d is HomeDesign => !!d && allowed.has(d.id));
-  const rest = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id) && !fromStarter.some(x => x.id === d.id));
-  const list = fromStarter.length ? [...fromStarter, ...rest] : (SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id)).length
-    ? SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id))
-    : [...designs]);
-  return list.slice(0, Math.max(picks, 3));
+  const fromFallback = FILL_FALLBACK_DESIGN_IDS
+    .map(id => findHome(id) ?? HOME_DESIGNS.find(d => d.id === id))
+    .filter((d): d is HomeDesign => !!d && !fromStarter.some(x => x.id === d.id));
+  // Mix UI: starter front-load first (default 40/40/20 on the first three), then compact
+  // cottages Fill can place on leftover lots. Offered pack + fallbacks stay in fillCatalogue.
+  if (fromStarter.length) return [...fromStarter.slice(0, Math.max(picks, 3)), ...fromFallback];
+  const selectable = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id));
+  if (selectable.length) return [...selectable.slice(0, Math.max(picks, 3)), ...fromFallback];
+  return [...designs.slice(0, Math.max(picks, 3)), ...fromFallback];
 }
 
 /** SF-8: one action that fills lots from a target mix. */
@@ -40,7 +54,7 @@ export default function FillAllLotsPanel({
   // Heiman's empty lots are front-load; rear-garage West Heiman studies clear none of them.
   const offered = useMemo(() => offeredDesignsForFill(designs), [designs]);
   const [open, setOpen] = useState(false);
-  const [scope, setScope] = useState<'all' | 'selection'>('all');
+  const [scope, setScope] = useState<'empty' | 'all' | 'selection'>('empty');
   const [noAdjacent, setNoAdjacent] = useState(true);
   const [targets, setTargets] = useState<MixTarget[]>([]);
   const [status, setStatus] = useState('');
@@ -55,13 +69,23 @@ export default function FillAllLotsPanel({
     })));
   }, [offered, targets.length]);
 
-  const emptyCount = useMemo(() => {
-    const houses = residentialHomes(elements).filter(h => !h.properties.townhome);
-    const scoped = scope === 'selection' && selectedHouseIds.length
-      ? houses.filter(h => selectedHouseIds.includes(h.id))
-      : houses;
-    return scoped.filter(h => isProvisionalPad(h) || !h.properties.housingDesignId).length;
-  }, [elements, scope, selectedHouseIds]);
+  const houses = useMemo(
+    () => residentialHomes(elements).filter(h => !h.properties.townhome),
+    [elements],
+  );
+  const emptyCount = useMemo(
+    () => houses.filter(h => isProvisionalPad(h) || !h.properties.housingDesignId).length,
+    [houses],
+  );
+  const scopeCount = useMemo(() => {
+    if (scope === 'selection') {
+      if (!selectedHouseIds.length) return 0;
+      const picked = new Set(selectedHouseIds);
+      return houses.filter(h => picked.has(h.id)).length;
+    }
+    if (scope === 'all') return houses.length;
+    return emptyCount;
+  }, [scope, houses, selectedHouseIds, emptyCount]);
 
   const setPercent = (designId: string, percent: number) => {
     setTargets(old => {
@@ -75,10 +99,18 @@ export default function FillAllLotsPanel({
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="home-options" data-testid="fill-all-lots">
       <summary>Fill all lots</summary>
-      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that fits. v1: first three starter front-load designs; selection scope is the current lot.</p>
+      <p>Set a target mix, then place lots in one undoable change. <strong>All empty lots</strong> only fills pads with no home. <strong>All lots</strong> and <strong>Current selection</strong> replace homes already on those lots (lots the mix cannot take keep their home, or take the closest outside-mix home that clears). Outside-mix includes compact cottages kept out of the Homes browse list when those are the homes that fit. Screened for setbacks, driveway, parking and height. Preference never leaves a fillable lot empty.</p>
       <label>Scope{' '}
-        <select value={scope} onChange={e => setScope(e.target.value === 'selection' ? 'selection' : 'all')} data-testid="fill-all-scope">
-          <option value="all">All empty lots ({emptyCount})</option>
+        <select
+          value={scope}
+          onChange={e => {
+            const v = e.target.value;
+            setScope(v === 'selection' ? 'selection' : v === 'all' ? 'all' : 'empty');
+          }}
+          data-testid="fill-all-scope"
+        >
+          <option value="empty">All empty lots ({emptyCount})</option>
+          <option value="all">All lots ({houses.length})</option>
           <option value="selection" disabled={!selectedHouseIds.length}>Current selection</option>
         </select>
       </label>
@@ -115,16 +147,17 @@ export default function FillAllLotsPanel({
         type="button"
         className="home-primary"
         data-testid="fill-all-apply"
-        disabled={busy || emptyCount === 0 || !targets.some(t => t.percent > 0)}
+        disabled={busy || scopeCount === 0 || !targets.some(t => t.percent > 0)}
         onClick={() => {
           setBusy(true);
           setStatus('Screening lots…');
           // Defer so the status paints before the synchronous placeHome sweep.
           requestAnimationFrame(() => {
             try {
-              const planned = planFillAllLots(elements, designs, {
+              const planned = planFillAllLots(elements, fillCatalogue(designs), {
                 targets,
                 noAdjacentRepeat: noAdjacent,
+                replaceExisting: scope === 'all' || scope === 'selection',
                 ...(scope === 'selection' && selectedHouseIds.length ? { houseIds: selectedHouseIds } : {}),
                 ...(siteBoundary != null ? { siteBoundary } : {}),
                 ...(maxHeightFt != null ? { maxHeightFt } : {}),
@@ -143,7 +176,13 @@ export default function FillAllLotsPanel({
           });
         }}
       >
-        {busy ? 'Filling…' : `Fill ${emptyCount} empty lot${emptyCount === 1 ? '' : 's'}`}
+        {busy
+          ? 'Filling…'
+          : scope === 'all'
+            ? `Fill all ${scopeCount} lot${scopeCount === 1 ? '' : 's'}`
+            : scope === 'selection'
+              ? `Fill selection (${scopeCount})`
+              : `Fill ${scopeCount} empty lot${scopeCount === 1 ? '' : 's'}`}
       </button>
       {status && <p role="status" data-testid="fill-all-status">{status}</p>}
     </details>

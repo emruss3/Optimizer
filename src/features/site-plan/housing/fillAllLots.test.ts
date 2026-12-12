@@ -4,15 +4,22 @@ import fixture from '../api/__fixtures__/heiman-550510.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { createGroundFrame } from '../scene/frame';
-import { SELECTABLE_HOME_DESIGNS } from './originalDesigns';
+import { HOME_DESIGNS, SELECTABLE_HOME_DESIGNS, isRetiredHomeDesign } from './originalDesigns';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
-import { fillAllLotsSummary, lotsAlongStreet, planFillAllLots } from './fillAllLots';
+import {
+  FILL_FALLBACK_DESIGN_IDS,
+  fillAllLotsSummary,
+  fillCatalogue,
+  fillRefusesDesignId,
+  isFillAllowedDesignId,
+  lotsAlongStreet,
+  planFillAllLots,
+} from './fillAllLots';
 import { residentialHomes } from './placement';
 import { commitConceptsWhereTheyFit } from './carry';
 import { parentLotOf } from './eligibility';
 import { offeredDesignsForFill } from './FillAllLotsPanel';
-import { STARTER_DESIGN_ORDER } from './starterHomes';
-import { HOME_DESIGNS } from './originalDesigns';
+import { isProvisionalPad, STARTER_DESIGN_ORDER, placeStarterHomesWithReport } from './starterHomes';
 
 const frame = createGroundFrame(-9679825, 4334090);
 function polygon(x1: number, y1: number, x2: number, y2: number): Element['geometry'] {
@@ -44,11 +51,27 @@ const b = designs[1]!.id;
 const c = designs[2]!.id;
 
 describe('SF-8 fill all lots', () => {
-  it('offers starter front-load designs first, not SELECTABLE West Heiman-first', () => {
-    const offered = offeredDesignsForFill(HOME_DESIGNS, 3);
-    expect(offered.map(d => d.id)).toEqual(STARTER_DESIGN_ORDER.slice(0, 3));
+  it('offers starter front-load designs first, then Fill fallback cottages', () => {
+    const offered = offeredDesignsForFill(SELECTABLE_HOME_DESIGNS, 3);
+    expect(offered.slice(0, 3).map(d => d.id)).toEqual(STARTER_DESIGN_ORDER.slice(0, 3));
     expect(offered[0]!.id.startsWith('tn-middle-')).toBe(true);
     expect(offered.some(d => d.id.includes('west-heiman'))).toBe(false);
+    for (const id of FILL_FALLBACK_DESIGN_IDS) {
+      expect(offered.some(d => d.id === id)).toBe(true);
+      expect(isFillAllowedDesignId(id)).toBe(true);
+    }
+  });
+
+  it('fillCatalogue and Fill commit allow only offered pack plus fallback cottages, not other retired designs', () => {
+    const cat = fillCatalogue(SELECTABLE_HOME_DESIGNS);
+    const catIds = new Set(cat.map(d => d.id));
+    for (const id of FILL_FALLBACK_DESIGN_IDS) expect(catIds.has(id)).toBe(true);
+    const otherRetired = HOME_DESIGNS.find(d => isRetiredHomeDesign(d.id) && !FILL_FALLBACK_DESIGN_IDS.includes(d.id));
+    expect(otherRetired).toBeTruthy();
+    expect(catIds.has(otherRetired!.id)).toBe(false);
+    expect(isFillAllowedDesignId(otherRetired!.id)).toBe(false);
+    expect(fillRefusesDesignId(otherRetired!.id)).toBe(true);
+    expect(fillRefusesDesignId(FILL_FALLBACK_DESIGN_IDS[0]!)).toBe(false);
   });
 
   it('orders lots along the street by lot number', () => {
@@ -154,5 +177,32 @@ describe('SF-8 fill all lots', () => {
     // Lot labels stay Heiman's own names.
     expect(planned.report[0]!.lot).toMatch(/Lot/);
     expect(parentLotOf(along[0]!, base)?.name).toBeTruthy();
+  });
+
+  it('after starters on Heiman, empty-only fill places all 5 via fallback cottages; All-lots replace places a mix', () => {
+    const boundary = feature4326To3857(fixture.parcelGeometry as GeoJSON.Polygon) as Element['geometry'];
+    const base = sfV1ToElements(fixture.plan as unknown as SfV1Response).elements;
+    const started = placeStarterHomesWithReport(base, boundary, { stories: fixture.heightStories ?? 3 }, 100);
+    const empty = residentialHomes(started.elements)
+      .filter(h => !h.properties.townhome && (isProvisionalPad(h) || !h.properties.housingDesignId));
+    expect(empty.length).toBe(5);
+    const mixIds = STARTER_DESIGN_ORDER.slice(0, 3);
+    const targets = mixIds.map((id, i) => ({ designId: id, percent: i < 2 ? 40 : 20 }));
+    // Homes panel passes selectable-only; Fill expands via fillCatalogue so cottages can clear empties.
+    const emptyOnly = planFillAllLots(started.elements, fillCatalogue(SELECTABLE_HOME_DESIGNS), {
+      targets, noAdjacentRepeat: true, siteBoundary: boundary, maxStories: fixture.heightStories ?? 3,
+    });
+    expect(emptyOnly.requests).toHaveLength(5);
+    expect(emptyOnly.report.every(r => r.kind === 'outside-mix')).toBe(true);
+    expect(emptyOnly.report.every(r => FILL_FALLBACK_DESIGN_IDS.includes(r.designId!))).toBe(true);
+    expect(fillAllLotsSummary(emptyOnly)).toMatch(/placed 5 of 5/);
+    const allLots = planFillAllLots(started.elements, fillCatalogue(SELECTABLE_HOME_DESIGNS), {
+      targets, noAdjacentRepeat: true, replaceExisting: true,
+      siteBoundary: boundary, maxStories: fixture.heightStories ?? 3,
+    });
+    expect(allLots.report.filter(r => r.kind === 'skipped')).toHaveLength(0);
+    expect(allLots.requests.length).toBe(allLots.report.length);
+    expect(allLots.requests.length).toBeGreaterThan(30);
+    expect(fillAllLotsSummary(allLots)).toMatch(/placed/);
   });
 });

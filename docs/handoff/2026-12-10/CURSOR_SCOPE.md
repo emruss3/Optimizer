@@ -445,7 +445,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | not started — verified (ledger) | 21 |
 | SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger) | 31 |
 | SF-5 | Auto mix ignores price | P1 | M | engine switch on; Homes panel uses price_by_plan when present; starter margin ranking landed (optional margins); auto-mix not yet rewired to pass margins at solve — in PR | 30 |
-| SF-8 | Fill all lots with a mix | P1 | M to L | Merged (#586); follow-up offers starter front-load; not live-seen until Heiman re-run — verified (ledger) | 27 |
+| SF-8 | Fill all lots with a mix | P1 | M to L | Built (All-lots + cottage fallbacks); await live 5/5 — verified (ledger) | 27 |
 | SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | panel session **Done** on live (#582, Heiman `b2229d4`); height fallback **Merged** only (not live-seen — needs a no-height parcel); stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table) | 26 |
 | UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | not started — inferred (no ledger row) | 28 |
