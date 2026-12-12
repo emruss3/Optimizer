@@ -35,6 +35,25 @@ it('omits absent types and weights sizes by the number of homes across buildings
   expect(apartmentLegendRows([])).toEqual([]);
 });
 
+it('keeps a type without showing a misleading average when one wing lacks sizes', () => {
+  const { elements } = seedFamilyPlanToElements(podium.plan as unknown as SeedFamilyResponse);
+  const bar = elements.find(e => e.type === 'building')!;
+  const sized = { ...bar, properties: { unitMix: [
+    { type: '1br', count: 2, avgSqft: 700 },
+    { type: 'studio', count: 3, avgSqft: 520 },
+  ] } };
+  const historical = { ...bar, properties: { unitMix: [
+    { type: '1br', count: 2 },
+    { type: 'studio', count: 0 },
+  ] } } as unknown as Element; // Exercise a saved payload missing the required avgSqft field.
+  for (const wings of [[sized, historical], [historical, sized]]) {
+    expect(apartmentLegendRows(wings)).toEqual([
+      ['1 Bed', UNIT_COLORS['1br']],
+      ['Studio · 520 sq ft', UNIT_COLORS.studio],
+    ]);
+  }
+});
+
 function floorText(parcelId: string | number, elements: Element[], homes: number) {
   const scene = buildDrawingScene({ parcelId, schemeId: 'test', elements })!;
   const fit = apartmentFitTakeoff(scene, homes)!;

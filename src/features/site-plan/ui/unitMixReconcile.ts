@@ -9,7 +9,13 @@
  */
 import type { Element } from '../../../engine/types';
 
-export interface MixRow { type: string; units: number; sf: number }
+export interface MixRow {
+  type: string;
+  units: number;
+  sf: number;
+  /** A historical wing gave a count without a usable size. Its type has no supported average. */
+  incompleteArea?: true;
+}
 
 export interface UnitMixReconciliation {
   rows: MixRow[];
@@ -30,7 +36,9 @@ export function reconcileUnitMix(buildings: Element[], plannedUnits: number | nu
       const count = Math.round(Number(e.count));
       const cur = byType.get(e.type) ?? { type: e.type, units: 0, sf: 0 };
       cur.units += count;
-      cur.sf += count * (Number(e.avgSqft) || 0);
+      const size = Number(e.avgSqft);
+      if (size > 0 && Number.isFinite(size)) cur.sf += count * size;
+      else if (count > 0) cur.incompleteArea = true;
       byType.set(e.type, cur);
     }
   }
