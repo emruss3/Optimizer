@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import { HOME_DESIGNS, SELECTABLE_HOME_DESIGNS, findHome, type HomeDesign } from './originalDesigns';
-import { fillAllLotsSummary, planFillAllLots, type MixTarget } from './fillAllLots';
+import {
+  FILL_FALLBACK_DESIGN_IDS,
+  fillAllLotsSummary,
+  fillCatalogue,
+  planFillAllLots,
+  type MixTarget,
+} from './fillAllLots';
 import type { ConceptRequest } from './carry';
 import { isProvisionalPad, STARTER_DESIGN_ORDER } from './starterHomes';
 import { residentialHomes } from './placement';
+
+export { FILL_FALLBACK_DESIGN_IDS, fillCatalogue, isFillAllowedDesignId, fillRefusesDesignId } from './fillAllLots';
 
 type Props = {
   elements: Element[];
@@ -19,22 +27,6 @@ type Props = {
 
 const DEFAULT_PICKS = 3;
 
-/**
- * Compact / narrow detached homes kept out of the Homes browse list (owner 12-07 pack
- * preference) but still legal to place when placeHome clears them. Max-units: a preference
- * never leaves a fillable lot empty — Fill offers these as outside-mix / optional targets.
- */
-export const FILL_FALLBACK_DESIGN_IDS: readonly string[] = [
-  'tn-cedar-run-cottage-v1',
-  'tn-court-cottage-v1',
-  'tn-pocket-cottage-v1',
-  'tn-lockeland-cottage-v1',
-  'tn-lantern-narrow-v1',
-  'tn-briar-court-v1',
-  'tn-linden-infill-v1',
-  'tn-oakview-mews-v1',
-];
-
 /** First N fill-mix designs: starter front-load order when those are allowed. */
 export function offeredDesignsForFill(designs: readonly HomeDesign[], picks = DEFAULT_PICKS): HomeDesign[] {
   const allowed = new Set(designs.map(d => d.id));
@@ -47,19 +39,11 @@ export function offeredDesignsForFill(designs: readonly HomeDesign[], picks = DE
     .map(id => findHome(id) ?? HOME_DESIGNS.find(d => d.id === id))
     .filter((d): d is HomeDesign => !!d && !fromStarter.some(x => x.id === d.id));
   // Mix UI: starter front-load first (default 40/40/20 on the first three), then compact
-  // cottages Fill can place on leftover lots. Full offered pack + fallbacks stay in fillCatalogue.
+  // cottages Fill can place on leftover lots. Offered pack + fallbacks stay in fillCatalogue.
   if (fromStarter.length) return [...fromStarter.slice(0, Math.max(picks, 3)), ...fromFallback];
   const selectable = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id));
   if (selectable.length) return [...selectable.slice(0, Math.max(picks, 3)), ...fromFallback];
   return [...designs.slice(0, Math.max(picks, 3)), ...fromFallback];
-}
-
-/** Catalogue Fill screens against: offered pack plus fallback cottages (full HOME_DESIGNS). */
-export function fillCatalogue(designs: readonly HomeDesign[]): HomeDesign[] {
-  const byId = new Map<string, HomeDesign>();
-  for (const d of HOME_DESIGNS) byId.set(d.id, d);
-  for (const d of designs) byId.set(d.id, d);
-  return [...byId.values()];
 }
 
 /** SF-8: one action that fills lots from a target mix. */

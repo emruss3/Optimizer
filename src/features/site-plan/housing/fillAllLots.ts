@@ -7,12 +7,51 @@
  */
 import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
-import { findHome } from './originalDesigns';
+import { findHome, HOME_DESIGNS, SELECTABLE_HOME_DESIGNS, isRetiredHomeDesign } from './originalDesigns';
 import { program } from './drawings';
 import { parentLotOf } from './eligibility';
 import { placeHome, residentialHomes } from './placement';
 import { isProvisionalPad } from './starterHomes';
 import type { ConceptRequest } from './carry';
+
+/**
+ * Compact / narrow detached homes kept out of the Homes browse list (owner 12-07 pack
+ * preference) but still legal to place when placeHome clears them. Max-units: a preference
+ * never leaves a fillable lot empty — Fill offers these as outside-mix / optional targets.
+ */
+export const FILL_FALLBACK_DESIGN_IDS: readonly string[] = [
+  'tn-cedar-run-cottage-v1',
+  'tn-court-cottage-v1',
+  'tn-pocket-cottage-v1',
+  'tn-lockeland-cottage-v1',
+  'tn-lantern-narrow-v1',
+  'tn-briar-court-v1',
+  'tn-linden-infill-v1',
+  'tn-oakview-mews-v1',
+];
+
+/** Catalogue Fill screens against: the offered pack plus the eight Fill fallback cottages only. */
+export function fillCatalogue(designs: readonly HomeDesign[]): HomeDesign[] {
+  const byId = new Map<string, HomeDesign>();
+  for (const d of designs) byId.set(d.id, d);
+  for (const d of SELECTABLE_HOME_DESIGNS) byId.set(d.id, d);
+  for (const id of FILL_FALLBACK_DESIGN_IDS) {
+    const d = findHome(id) ?? HOME_DESIGNS.find(x => x.id === id);
+    if (d) byId.set(d.id, d);
+  }
+  return [...byId.values()];
+}
+
+/** True when Fill may commit this design (offered, or an explicit Fill fallback cottage). */
+export function isFillAllowedDesignId(designId: string): boolean {
+  if (FILL_FALLBACK_DESIGN_IDS.includes(designId)) return true;
+  return SELECTABLE_HOME_DESIGNS.some(d => d.id === designId);
+}
+
+/** Same predicate handleFillAllLots uses: retired and not a fallback → refuse. */
+export function fillRefusesDesignId(designId: string): boolean {
+  return isRetiredHomeDesign(designId) && !FILL_FALLBACK_DESIGN_IDS.includes(designId);
+}
 
 export type MixTarget = { designId: string; percent: number };
 

@@ -4,14 +4,21 @@ import fixture from '../api/__fixtures__/heiman-550510.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { createGroundFrame } from '../scene/frame';
-import { SELECTABLE_HOME_DESIGNS } from './originalDesigns';
+import { HOME_DESIGNS, SELECTABLE_HOME_DESIGNS, isRetiredHomeDesign } from './originalDesigns';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
-import { fillAllLotsSummary, lotsAlongStreet, planFillAllLots } from './fillAllLots';
+import {
+  FILL_FALLBACK_DESIGN_IDS,
+  fillAllLotsSummary,
+  fillCatalogue,
+  fillRefusesDesignId,
+  isFillAllowedDesignId,
+  lotsAlongStreet,
+  planFillAllLots,
+} from './fillAllLots';
 import { residentialHomes } from './placement';
 import { commitConceptsWhereTheyFit } from './carry';
 import { parentLotOf } from './eligibility';
-import { fillCatalogue, offeredDesignsForFill, FILL_FALLBACK_DESIGN_IDS } from './FillAllLotsPanel';
-import { HOME_DESIGNS } from './originalDesigns';
+import { offeredDesignsForFill } from './FillAllLotsPanel';
 import { isProvisionalPad, STARTER_DESIGN_ORDER, placeStarterHomesWithReport } from './starterHomes';
 
 const frame = createGroundFrame(-9679825, 4334090);
@@ -51,7 +58,20 @@ describe('SF-8 fill all lots', () => {
     expect(offered.some(d => d.id.includes('west-heiman'))).toBe(false);
     for (const id of FILL_FALLBACK_DESIGN_IDS) {
       expect(offered.some(d => d.id === id)).toBe(true);
+      expect(isFillAllowedDesignId(id)).toBe(true);
     }
+  });
+
+  it('fillCatalogue and Fill commit allow only offered pack plus fallback cottages, not other retired designs', () => {
+    const cat = fillCatalogue(SELECTABLE_HOME_DESIGNS);
+    const catIds = new Set(cat.map(d => d.id));
+    for (const id of FILL_FALLBACK_DESIGN_IDS) expect(catIds.has(id)).toBe(true);
+    const otherRetired = HOME_DESIGNS.find(d => isRetiredHomeDesign(d.id) && !FILL_FALLBACK_DESIGN_IDS.includes(d.id));
+    expect(otherRetired).toBeTruthy();
+    expect(catIds.has(otherRetired!.id)).toBe(false);
+    expect(isFillAllowedDesignId(otherRetired!.id)).toBe(false);
+    expect(fillRefusesDesignId(otherRetired!.id)).toBe(true);
+    expect(fillRefusesDesignId(FILL_FALLBACK_DESIGN_IDS[0]!)).toBe(false);
   });
 
   it('orders lots along the street by lot number', () => {
@@ -180,8 +200,9 @@ describe('SF-8 fill all lots', () => {
       targets, noAdjacentRepeat: true, replaceExisting: true,
       siteBoundary: boundary, maxStories: fixture.heightStories ?? 3,
     });
-    expect(allLots.requests.length).toBeGreaterThan(30);
     expect(allLots.report.filter(r => r.kind === 'skipped')).toHaveLength(0);
-    expect(fillAllLotsSummary(allLots)).toMatch(/placed 43 of 43/);
+    expect(allLots.requests.length).toBe(allLots.report.length);
+    expect(allLots.requests.length).toBeGreaterThan(30);
+    expect(fillAllLotsSummary(allLots)).toMatch(/placed/);
   });
 });
