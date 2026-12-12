@@ -5,8 +5,9 @@
  * Adding a row: a numbers fix that makes a quantity agree adds a `tie` for it here, or turns its `knownGap` (or its
  * `it.todo`) into one, and records it in docs/SITE_AUDIT_LEDGER.md. A count of homes is never tied by lowering it.
  */
-import { beforeAll, describe, it } from 'vitest';
-import { replaySubdivision550510, STAND_IN_ALLOWANCE_HOME_SF } from './replay';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { imperviousArea, replaySubdivision550510, STAND_IN_ALLOWANCE_HOME_SF } from './replay';
+import { ALLOWANCE_DESIGN, type HomeMixRow } from '../api/planFinancials';
 import { knownGap, tie } from './rows';
 
 const UTILITIES = [
@@ -70,8 +71,21 @@ describe('tie-out: subdivision, 2400 W Heiman St (550510)', () => {
     'pricing request (site_acres)': plan.request?.site_acres,
   }));
 
-  it.todo('LIVE-3: the pricing request carries home_mix by plan, with a row for the homes on the allowance, summing to the plan\'s homes');
+  it('LIVE-3: the final pricing call includes every design and the allowance exactly once', () => {
+    const inventory = plan.inventory!;
+    const mix = plan.rpcPlan.home_mix as HomeMixRow[];
+    expect(inventory.unassignedHomes).toBe(5);
+    expect(mix).toHaveLength(inventory.byDesign.length + 1);
+    expect(mix).toEqual(expect.arrayContaining([
+      ...inventory.byDesign.map(row => ({ design: row.design, homes: row.homes, heated_sf: row.heatedSf })),
+      { design: ALLOWANCE_DESIGN, homes: inventory.unassignedHomes, heated_sf: STAND_IN_ALLOWANCE_HOME_SF },
+    ]));
+    expect(mix.reduce((sum, row) => sum + row.homes, 0)).toBe(plan.summary.lots);
+    expect(cents(mix.reduce((sum, row) => sum + row.homes * row.heated_sf, 0)))
+      .toBe(cents(plan.workbook.home_sf * plan.workbook.homes));
+  });
+
   it.todo('NEW-1: one count of empty lots on every look, in the Homes panel and in Financials, while homes are being chosen and after');
-  it.todo('NUM-10(c): impervious area (roofs, paving and walks of the takeoff) reaches the pricing request as impervious_sf');
+  tie('NUM-10(c): impervious area, sq ft', () => imperviousArea(plan), { atLeast: 1 });
   it.todo('NUM-8: an accepted edit changes the revision, the takeoff and the pricing request together');
 });
