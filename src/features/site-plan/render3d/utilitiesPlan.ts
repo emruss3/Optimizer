@@ -91,7 +91,7 @@ export interface UtilitiesInput {
   /** The engine's stated drive length, feet, when it differs from the drawn driveway (flagged, not used for length). */
   engineDriveFt?: number | null;
 }
-export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
+export interface Lateral { home: string; label: string; path: P[]; lengthFt: number; privateMain?: boolean }
 export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null; existing?: boolean }
 export interface UtilitiesPlan {
   /** One detached lot without a new main. Null means no continuous driveway to public frontage was found. */
@@ -113,6 +113,29 @@ export interface UtilitiesPlan {
   existingMains: P[][];
   /** each building's services, sized on its dwellings */
   sizing: Array<{ home: string; label: string; units: number; sewerIn: number; waterIn: number; fireIn: number | null; electric: string }>;
+}
+
+/** A connection can be measured even when the sewer invert is unknown. Match the routes by building. */
+export function serviceCoverage(plan: UtilitiesPlan) {
+  const connected = (runs: Lateral[]) => new Set(runs.map(l => l.home));
+  const sewer = connected(plan.sewer.laterals), water = connected(plan.water.services), electric = connected(plan.electric.services);
+  const ids = new Set(plan.sizing?.map(z => z.home) ?? [...sewer, ...water, ...electric]);
+  const missing = (runs: Set<string>) => [...ids].filter(id => !runs.has(id)).length;
+  return {
+    buildings: ids.size,
+    served: [...ids].filter(id => sewer.has(id) && water.has(id)).length,
+    assumedPrivate: connected(plan.sewer.laterals.filter(l => l.privateMain)).size,
+    missing: { water: missing(water), sewer: missing(sewer), electric: missing(electric) },
+  };
+}
+
+export function gravitySummary(laterals: SewerLateral[], buildings: number) {
+  const total = Math.max(laterals.length, buildings);
+  const drains = laterals.filter(l => l.gravity === true).length;
+  const failed = laterals.filter(l => l.gravity === false);
+  const unknown = total - drains - failed.length;
+  const value = !laterals.length ? 'No laterals measured' : `${drains} of ${total}${unknown ? ` · ${unknown} unknown` : ''}`;
+  return { value, failed, unknown, notEvaluated: !failed.length && (!total || unknown > 0) };
 }
 
 const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
@@ -444,7 +467,7 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       }
     }
   }
-  const atBuilding = (h: UtilityHome): Lateral | null => { const at = privateAt.get(h.id); return at ? { home: h.id, label: h.label, path: [at, at], lengthFt: 0 } : null; };
+  const atBuilding = (h: UtilityHome): Lateral | null => { const at = privateAt.get(h.id); return at ? { home: h.id, label: h.label, path: [at, at], lengthFt: 0, privateMain: true } : null; };
   // one-lot / infill: services follow the drawn driveway to the street (LIVE-8), not a straight cut across the parcel
   const accessByHome = new Map((input.accessPaths ?? []).filter(a => a.path.length >= 2).map(a => [a.home, a.path] as const));
   const alongAccess = (h: UtilityHome): Lateral | null => {
@@ -509,27 +532,33 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     inlets: inlets.length,
     lights: lights.length,
   };
-  const pumped = laterals.filter(s => s.gravity === false);
+  const gravity = gravitySummary(laterals, input.homes.length);
+  const gravityDetail = [
+    gravity.failed.length ? `${gravity.failed.map(s => s.label).join(', ')}: check a grinder pump, a deeper main or a higher floor.` : null,
+    gravity.unknown ? 'Confirm missing routes, floor elevations and sewer depths before assessing gravity drainage.' : null,
+  ].filter(Boolean).join(' ');
   // the runs that join the plan's own mains to the public street
   const ties = centre.filter((_, i) => runs[i]?.tie);
   // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
-  const servedNew = input.homes.filter(h => !onExisting.has(h.id));
+  const servedWater = new Set(waterServices.map(s => s.home));
+  const servedNew = input.homes.filter(h => !onExisting.has(h.id) && servedWater.has(h.id));
   const farthest = servedNew.reduce((m, h) => {
     const c = h.ring.reduce<P>((t, p) => [t[0] + p[0] / h.ring.length, t[1] + p[1] / h.ring.length], [0, 0]);
     return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
   }, 0);
   // LIVE-5: a check with nothing to measure is "not evaluated", never a pass (0 of 0 / no streets).
-  const gravityUnevaluated = laterals.length === 0;
-  const hydrantUnevaluated = servedNew.length === 0;
+  const hydrantUnknown = input.homes.length - servedNew.length;
+  const hydrantUnevaluated = !servedNew.length || (hydrantUnknown > 0 && farthest / FT <= rules.hydrantSpacingFt);
   const stormUnevaluated = !trunks.length;
   const checks: UtilitiesPlan['checks'] = [
     { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity',
-      value: gravityUnevaluated ? 'No laterals measured' : `${laterals.length - pumped.length} of ${laterals.length}`,
+      value: gravity.value,
       limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep or deeper, falling ${SEWER_MIN_SLOPE * 100}% to its outlet`,
-      pass: !gravityUnevaluated && pumped.length === 0, ...(gravityUnevaluated ? { notEvaluated: true } : {}),
-      ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
-    { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
-      limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: deepestMainFt <= SEWER_MAX_DEPTH_FT,
+      pass: !gravity.notEvaluated && !gravity.failed.length, ...(gravity.notEvaluated ? { notEvaluated: true } : {}),
+      ...(gravityDetail ? { detail: gravityDetail } : {}) },
+    { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: !streets.length ? 'No sewer profile' : sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
+      limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: !!streets.length && deepestMainFt <= SEWER_MAX_DEPTH_FT,
+      ...(!streets.length ? { notEvaluated: true } : {}),
       ...(sags.length ? { detail: deepestMainFt <= SEWER_MAX_DEPTH_FT ? `the main runs deeper through the dip, down to ${deepestMainFt} ft under the street` : `the main would run ${deepestMainFt} ft deep: a pump station or another route` } : {}) },
     { id: 'storm.outfall', label: 'Storm outfall',
       value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : trunks.length ? 'no pond on the plan' : 'no streets',
@@ -537,10 +566,10 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       pass: !stormUnevaluated && (!!outfall || !trunks.length), ...(stormUnevaluated ? { notEvaluated: true } : {}),
       ...(!outfall && trunks.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant',
-      value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes',
+      value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft${hydrantUnknown ? ` · ${hydrantUnknown} unknown` : ''}` : !input.homes.length ? 'no homes' : onExisting.size ? 'on the public street (hydrants not on record)' : 'no measured hydrant coverage',
       limit: `${rules.hydrantSpacingFt} ft`,
       pass: !hydrantUnevaluated && farthest / FT <= rules.hydrantSpacingFt, ...(hydrantUnevaluated ? { notEvaluated: true } : {}) },
-    ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
+    ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Assumed public main connections', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the tap, main depth and capacity with Metro Water Services', pass: false, notEvaluated: true }] : []),
     ...(parkingBasins ? [{ id: 'storm.parking', label: 'Parking lot drainage', value: `${parkingBasins} catch basins${parkingOutlet ? `, ${ft(parkingRuns.reduce((t, l) => t + lineLength(l), 0))} ft of pipe to ${parkingOutlet}` : ', no outlet on the plan'}`,
       limit: `about one basin per ${(rules.parkingSfPerInlet ?? DEFAULT_RULES.parkingSfPerInlet!).toLocaleString()} SF of parking`, pass: !!parkingOutlet,
       detail: parkingOutlet ? 'detention is not sized: an engineer sets it from the site\'s runoff' : 'the lot has nowhere to drain: a pond or a public storm sewer' }] : []),
@@ -549,13 +578,16 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       value: !existing.length ? 'no public street on record to connect to' : ties.length ? `${ft(ties.reduce((t, l) => t + lineLength(l), 0))} ft of sewer, water and electric from the plan's mains to the public street` : 'the plan\'s mains meet the public street',
       limit: 'confirm the main size, depth and capacity with Metro Water Services', pass: existing.length > 0,
       detail: `the mains follow the plan's ${[runs.some(c => !c.tie && !c.court) ? 'streets' : '', runs.some(c => !c.tie && c.court) ? 'alleys' : ''].filter(Boolean).join(' and ')}, at the grading plan's heights; no street profile is designed for them` }] : []),
-    ...(privateRuns.length ? [{ id: 'site.private', label: 'On-site private lines', value: `${ft(privateRuns.reduce((t, l) => t + lineLength(l), 0))} ft each of sewer, water and electric`, limit: 'one tap at the public street, a run to each building', pass: true,
-      detail: `${onSite.length} buildings share one line per utility from a single tap at the street: sewer ${Math.max(6, ...onSite.map(h => sizeOf(h.id).sewerIn))} in, water ${onSite.some(h => sizeOf(h.id).fireIn != null) ? `${Math.max(6, ...onSite.map(h => sizeOf(h.id).waterIn))} in, a fire service main (NFPA 24, 6 in minimum)` : `${Math.max(...onSite.map(h => sizeOf(h.id).waterIn))} in`}` }] : []),
+    ...(privateRuns.length ? [{ id: 'site.private', label: 'Modeled private lines', value: `${ft(privateRuns.reduce((t, l) => t + lineLength(l), 0))} ft each of sewer, water and electric`, limit: 'assumes one tap at the public street and a run to each building', pass: false, notEvaluated: true,
+      detail: `${onSite.length} buildings modeled with one line per utility from an assumed tap at the street: sewer ${Math.max(6, ...onSite.map(h => sizeOf(h.id).sewerIn))} in, water ${onSite.some(h => sizeOf(h.id).fireIn != null) ? `${Math.max(6, ...onSite.map(h => sizeOf(h.id).waterIn))} in, a fire service main (NFPA 24, 6 in minimum)` : `${Math.max(...onSite.map(h => sizeOf(h.id).waterIn))} in`}` }] : []),
     // LIVE-8: the drawn driveway is the length; an engine note that disagrees is flagged, not used for cost
     ...(() => {
-      const along = [...accessByHome.values()].map(p => Math.round((lineLength(p) / FT) * 10) / 10);
-      if (!along.length) return [];
-      const planFt = Math.max(...along);
+      // Only a single service following the driveway supports this claim. A private main or a new
+      // street can supersede a candidate driveway, even if that driveway also touches the building.
+      const lateral = laterals[0];
+      if (input.homes.length !== 1 || !lateral || lateral.path !== accessByHome.get(lateral.home)
+          || waterServices[0]?.path !== lateral.path || electricServices[0]?.path !== lateral.path) return [];
+      const planFt = lateral.lengthFt;
       const engineFt = input.engineDriveFt;
       const disagrees = engineFt != null && Number.isFinite(engineFt) && engineFt > 0 && Math.abs(planFt - engineFt) > 25;
       return [{ id: 'access.drive', label: 'Driveway and service length', value: `${planFt} ft along the drawn driveway`,
@@ -566,7 +598,7 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   return { sewer: { mains: [...sewerMains, ...privateSewer], manholes, laterals }, water: { mains: [...waterMains, ...privateWater], hydrants, services: waterServices }, electric: { conduit: [...conduit, ...privateConduit], services: electricServices, lights },
     storm: { trunks: [...trunks, ...parkingRuns], inlets, crossings, outfall }, quantities, checks, sags,
     sizing: input.homes.map(h => ({ home: h.id, label: h.label, ...sizeOf(h.id) })),
-    existingMains: onExisting.size || ties.length ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)
+    existingMains: onExisting.size || ties.length ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[s.path.length - 1]!)!.d < 0.05)
       || (tapAt != null && nearestOn([existing[li]!], tapAt)!.d < 0.05) || ties.some(l => nearestOn([existing[li]!], l[l.length - 1]!)!.d < 0.05)) : [] };
 }
 
@@ -575,7 +607,11 @@ export type SiteRates = Record<string, { value?: number | string | null; unit?: 
 /** Costs of the utilities takeoff at the cost set's unit prices. Electric services are left unpriced: the cost set
  *  carries conduit only (no conductors, transformers or utility charges). */
 export function utilityCosts(q: UtilitiesPlan['quantities'], rates: SiteRates | null) {
-  const r = (k: string) => { const v = Number(rates?.[k]?.value); return Number.isFinite(v) ? v : null; };
+  const r = (k: string) => {
+    const value = rates?.[k]?.value;
+    if (value == null || (typeof value === 'string' && !value.trim())) return null;
+    return Number.isFinite(Number(value)) ? Number(value) : null;
+  };
   const rows: Array<{ item: string; qty: number; unit: string; rate: number | null; key: string }> = [
     { item: q.buildingSewerLf ? `Sewer main (with ${q.buildingSewerLf.toLocaleString()} LF of 6–8 in building sewers)` : 'Sewer main', qty: q.sewerMainLf, unit: 'LF', rate: r('sewer_main_lf'), key: 'sewer_main_lf' },
     { item: 'Sewer laterals', qty: q.sewerLateralLf, unit: 'LF', rate: r('sewer_lateral_lf'), key: 'sewer_lateral_lf' },
