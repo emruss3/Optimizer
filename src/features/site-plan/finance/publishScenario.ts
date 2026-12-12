@@ -1,7 +1,8 @@
 import type { FinancialsResult } from '../api/planFinancials';
-import { byYear, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
+import { byYear, programAreaIssue, runModel, UNIT_TYPES, type ModelResult, type Position } from './devModel';
 import { forSaleByYear, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { CASES, caseValues, editedBasis, type CaseName, type FinanceBasis } from './inputs';
+import { activeBudgetLines, budgetSplit } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
 
 type ReceiptJSON = null | boolean | number | string | ReceiptJSON[] | { [key: string]: ReceiptJSON };
@@ -35,7 +36,12 @@ export function createPublicationReceipt(identity: {
 export function selectedRentalScenario(plan: FinanceBasis, current: CaseName, overrides: Overrides) {
   const basis = editedBasis(plan, overrides.program);
   const cases = Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ReturnType<typeof caseValues>>;
-  return { basis, cases, model: runModel(basis.program, cases[current]) };
+  const lines = activeBudgetLines(overrides, current, basis.costLedger);
+  const budgetSplitAtExport = {
+    hard: budgetSplit(lines, 'hard'), soft: budgetSplit(lines, 'soft'),
+    allInRate: overrides[current]?.hard_cost_psf,
+  };
+  return { basis, cases, model: runModel(basis.program, cases[current]), areaIssue: programAreaIssue(basis.program), budgetSplitAtExport };
 }
 
 const lp = (p: Position) => ({ equity: p.invested, profit: p.profit, irr_annual: p.irr, equity_multiple: p.multiple });
@@ -56,6 +62,7 @@ function projectIdentity(fin: FinancialsResult) {
 }
 
 export function publishRental(fin: FinancialsResult, current: CaseName, selected: ReturnType<typeof selectedRentalScenario>): FinancialsResult {
+  if (selected.areaIssue) throw new Error(selected.areaIssue);
   const { model: r, basis, cases } = selected;
   const v = cases[current], b = r.budget, units = r.program.totalUnits;
   const asScenario = (c: CaseName, m: ModelResult) => ({

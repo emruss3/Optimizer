@@ -22,6 +22,22 @@ export interface Program {
   siteAcres: number | null;
 }
 
+const rentableArea = (p: Program) => UNIT_TYPES.reduce((total, t) => total + p.units[t] * p.netSf[t], 0);
+
+/** The mix and floor area are shared by all cases. Keep invalid entries editable, but withhold returns. */
+export function programAreaIssue(p: Program): string | null {
+  if (!Number.isFinite(p.gsf) || p.gsf <= 0) return 'Enter a positive gross building area in Development Budget.';
+  for (const t of UNIT_TYPES) {
+    if (!Number.isSafeInteger(p.units[t]) || p.units[t] < 0) return `Enter a whole, nonnegative home count for ${UNIT_LABEL[t]}.`;
+    if (!Number.isFinite(p.netSf[t]) || p.netSf[t] < 0 || (p.units[t] > 0 && p.netSf[t] === 0))
+      return `Check the average net area for ${UNIT_LABEL[t]}. Each unit type with homes needs a positive area.`;
+  }
+  const net = rentableArea(p);
+  if (!(net > 0)) return 'Enter at least one home with a positive net area in Revenue & Lease-up.';
+  if (net > p.gsf) return `Net area of ${net.toLocaleString('en-US')} sq ft exceeds the gross building area of ${p.gsf.toLocaleString('en-US')} sq ft.`;
+  return null;
+}
+
 /** Every input of the model, by key. Rates are fractions; money is dollars; rents are monthly. */
 export interface ModelValues {
   rent_studio: number; rent_1br: number; rent_2br: number; rent_3br: number;
@@ -207,7 +223,9 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   const sNoi = sEgi - sOpex;
 
   const wf = waterfall(months, v);
+  const areaIssue = programAreaIssue(p);
   const checks = [
+    { label: 'Rentable area fits the building', ok: !areaIssue, detail: areaIssue ?? 'Net area is positive and within gross area.' },
     { label: 'Direct cost equals the sum of its lines', ok: Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + v.sitework + b.contingency + b.soft + b.devFee)) < 1, detail: 'land, closing, acquisition fee, city fees, building, separate site construction, contingency, soft costs and developer fee' },
     { label: 'Every month of spend is funded', ok: months.every(r => r.spend + r.loanFee + r.carry <= r.draw + Math.max(0, -r.cf) + Math.max(0, r.noi) + 1e-6 || r.m === X), detail: 'loan draw plus equity covers each month' },
     { label: 'Loan drawn equals its share of direct cost', ok: Math.abs(payoff - b.direct * v.loan_ltc) < 1, detail: `${Math.round(payoff)} vs ${Math.round(b.direct * v.loan_ltc)}` },
@@ -216,7 +234,7 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   ];
 
   return {
-    program: { ...p, totalUnits: units, netSfTotal: sum(UNIT_TYPES.map(t => (p.units[t] ?? 0) * (p.netSf[t] ?? 0))), avgRent, gprMonthly: gprBase },
+    program: { ...p, totalUnits: units, netSfTotal: rentableArea(p), avgRent, gprMonthly: gprBase },
     timeline: { construction: C, leaseUp: L, delivery: D, stabilization: S, exit: X },
     budget: { land: v.land, closing: b.closing, acqFee: b.acqFee, cityFees: v.city_fees, hard: b.hard, sitework: v.sitework, contingency: b.contingency, soft: b.soft, devFee: b.devFee,
       direct: b.direct, loanCommitment: b.loanCommitment, loanFee: b.loanFee, carry, interestToStabilization, total },

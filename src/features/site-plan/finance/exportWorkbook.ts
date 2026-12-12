@@ -43,8 +43,8 @@ export function workbookBudgetDetail(t: BudgetTemplate, hardTotal: number, softT
   const hA = allocate(hardTotal, hard, hIds, edits), sA = allocate(softTotal, t.soft, sIds, edits);
   return {
     source: `${t.source.project}, ${t.source.document}`,
-    hard: hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
-    soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
+    hard: hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, pinned: edits[hIds[k]!] != null, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
+    soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, pinned: edits[sIds[k]!] != null, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
   };
 }
 
@@ -52,14 +52,15 @@ export function workbookBudgetDetail(t: BudgetTemplate, hardTotal: number, softT
 export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> {
   const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
   const { overrides, current } = a;
-  const { basis, cases, model } = a.selected ?? selectedRentalScenario(a.planBasis, current, overrides);
+  const { basis, cases, model, areaIssue, budgetSplitAtExport } = a.selected ?? selectedRentalScenario(a.planBasis, current, overrides);
+  if (areaIssue) throw new Error(areaIssue);
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
   const budgetDetail = await fetchBudgetTemplate()
     .then(t => workbookBudgetDetail(t, model.budget.hard, model.budget.soft, budgetAmounts(activeBudgetLines(overrides, current, basis.costLedger), model), sitePricedSeparately(basis.costLedger)))
     .catch(() => undefined);
   const wb = await buildWorkbook({
-    budgetDetail, basis, landBasis: `${landEdited || overrides.askingPrice != null || cases[current].land > 0 ? landBasisLabel(landEdited, overrides.askingPrice) : 'No supported bid'}${returnsLandClause(cases[current].land)}`, askingPrice: overrides.askingPrice,
+    budgetDetail, budgetSplitAtExport, basis, landBasis: `${landEdited || overrides.askingPrice != null || cases[current].land > 0 ? landBasisLabel(landEdited, overrides.askingPrice) : 'No supported bid'}${returnsLandClause(cases[current].land)}`, askingPrice: overrides.askingPrice,
     cases,
     current, address: a.address, zoning: a.zoning, planLine: a.planLine, fin: a.fin,
   });

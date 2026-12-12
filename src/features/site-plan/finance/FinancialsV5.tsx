@@ -11,7 +11,7 @@ import type { FinancialsResult } from '../api/planFinancials';
 import { garagePricing } from '../api/parkingRecord';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
-import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
+import { runModel, byYear, programAreaIssue, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
 import { MAPBOX_TOKEN } from '../../../lib/mapboxToken';
 import { webGL2Available } from '../render3d/quality';
@@ -136,8 +136,25 @@ export const FinancialsV5: React.FC<{
   }
   const budgetEdits = model ? budgetAmounts(lineEdits, model) : {};
   const overrideCount = Object.keys(overrides[current] ?? {}).length + Object.keys(lineEdits).length + programEditCount(overrides.program);
-  const setProgram = (part: 'units' | 'netSf', t: UnitType, v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; const m = { ...(pr[part] ?? {}) }; if (v == null) delete m[t]; else m[t] = v; pr[part] = m; return { ...o, program: pr }; });
-  const setGsf = (v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; if (v == null) delete pr.gsf; else pr.gsf = v; return { ...o, program: pr }; });
+  const updateProgram = (edit: (p: ProgramEdits) => void) => setOverrides(o => {
+    const program = { ...o.program };
+    edit(program);
+    const next = { ...o };
+    if (programEditCount(program)) next.program = program;
+    else delete next.program;
+    return next;
+  });
+  const setProgram = (part: 'units' | 'netSf', t: UnitType, v: number | null) => updateProgram(p => {
+    const mix = { ...p[part] };
+    if (v == null) delete mix[t];
+    else mix[t] = v;
+    if (Object.keys(mix).length) p[part] = mix;
+    else delete p[part];
+  });
+  const setGsf = (v: number | null) => updateProgram(p => {
+    if (v == null) delete p.gsf;
+    else p.gsf = v;
+  });
 
   const save = async () => {
     if (!supabase || !model || !basis) return;
@@ -195,6 +212,7 @@ export const FinancialsV5: React.FC<{
     );
   }
   const units = model.program.totalUnits;
+  const areaIssue = programAreaIssue(basis.program);
 
   return (
     <div className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5">
@@ -207,8 +225,8 @@ export const FinancialsV5: React.FC<{
           <select value={current} onChange={e => setCurrent(e.target.value as CaseName)} className="rounded-lg border border-gray-300 px-3 py-2 text-[15px] font-medium" data-testid="fin5-case" aria-label="Case">
             {CASES.map(c => <option key={c}>{c}</option>)}
           </select>
-          <button type="button" onClick={() => void exportXlsx()} className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50" data-testid="fin5-export"><Download className="h-4 w-4" />Export Excel</button>
-          <button type="button" onClick={() => void save()} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="fin5-save"><Save className="h-4 w-4" />Save scenario</button>
+          <button type="button" disabled={!!areaIssue} onClick={() => void exportXlsx()} className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50" data-testid="fin5-export"><Download className="h-4 w-4" />Export Excel</button>
+          <button type="button" disabled={!!areaIssue} onClick={() => void save()} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="fin5-save"><Save className="h-4 w-4" />Save scenario</button>
         </div>
       </div>
       {toast && <p className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white" role="status" data-testid="fin5-toast">{toast}</p>}
@@ -232,12 +250,16 @@ export const FinancialsV5: React.FC<{
         ))}
       </div>
 
-      <Kpis r={model} hold={values.hold_years} />
+      {areaIssue ? <div role="alert" data-testid="fin5-area-issue" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <strong>{areaIssue}</strong> Returns, saving and export are paused until the areas agree.{' '}
+        <button type="button" className="underline" onClick={() => setTab('Revenue & Lease-up')}>Review unit mix</button>{' · '}
+        <button type="button" className="underline" onClick={() => setTab('Development Budget')}>Review gross area</button>
+      </div> : <Kpis r={model} hold={values.hold_years} />}
 
-      {tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost target`}
+      {!areaIssue && tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost target`}
         price={values.land} ask={overrides.askingPrice} locked={isOverridden('land')} homes={units}
         onAsk={askingPrice => setOverrides(o => ({ ...o, askingPrice }))} onLock={price => setValue('land', price)} onReset={() => resetValue('land')} />}
-      {tab === 'Summary' && overrides.purchasePrice !== undefined && <details className="px-4 text-sm">
+      {!areaIssue && tab === 'Summary' && overrides.purchasePrice !== undefined && <details className="px-4 text-sm">
         <summary>Purchase price override for {current}</summary>
         <label>Case-specific price <input type="number" min="0" placeholder={String(overrides.purchasePrice)}
           value={overrides[current]?.land ?? ''} onChange={e => {
@@ -250,16 +272,16 @@ export const FinancialsV5: React.FC<{
             });
           }} /></label><p>Clear the field to use the shared purchase price.</p>
       </details>}
-      {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
+      {!areaIssue && tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
       {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={budgetEdits}
         onBudgetEdit={change => setOverrides(o => editBudgetLine(o, current, change))} />}
       {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
-      {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
-      {tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
-      {tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} current={current} />}
-      {tab === 'Sensitivity' && <SensitivityView basis={basis} values={values} />}
+      {!areaIssue && tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
+      {!areaIssue && tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
+      {!areaIssue && tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} current={current} />}
+      {!areaIssue && tab === 'Sensitivity' && <SensitivityView basis={basis} values={values} />}
 
       <p className="px-1 text-[12px] text-gray-500" data-testid="fin5-footnote">
         Inputs come from the database ({basis.sources.assumption_set ?? 'default'} assumption set, cost library, Metro fee schedule, tax rates, market statistics and rent comps), the plan and the engine's proforma for the plan. Figures marked “chosen” are planning choices, not measurements.
@@ -545,18 +567,20 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
  * engine's "garage inside the building rate, taken out" credit is already folded into the building line
  * (foldBudgetCredits), so the building line here is at the rate with DELUX's garage taken out and the levels add to it.
  */
-const GarageCard: React.FC<{ ledger: FinanceBasis['costLedger'] }> = ({ ledger }) => {
+const GarageCard: React.FC<{ ledger: FinanceBasis['costLedger']; hard: number; gsf: number }> = ({ ledger, hard, gsf }) => {
   const levels = ledger.garageLines, building = ledger.hardLine;
   const qty = (l: { qty?: number; qty_unit?: string }) => l.qty != null ? `${n0(l.qty)} ${l.qty_unit === 'SF garage' ? 'sq ft of garage' : l.qty_unit ?? ''}` : '—';
   const rate = (l: { rate?: number; qty_unit?: string }) => l.rate != null ? `${l.rate < 0 ? '-' : ''}$${n0(Math.abs(l.rate), 2)}${l.qty_unit === 'GSF' ? ' / GSF' : ''}` : '—';
   const rows: React.ReactNode[][] = [...levels.map(l => [l.line, qty(l), rate(l), usd(l.amount)]), ['Structured parking, all levels', '', '', usd(ledger.garage)]];
   const sums = [levels.length];
-  if (building) {
-    rows.push([building.line, qty(building), rate(building), usd(building.amount)], ['Building with structured parking', '', '', usd(building.amount + ledger.garage)]);
+  const included = !!building?.qty && building.qty > 0 && ledger.buildingRate != null && hard >= ledger.garage && gsf > 0;
+  if (building && included) {
+    const vertical = hard - ledger.garage;
+    rows.push([building.line, qty({ ...building, qty: gsf }), rate({ ...building, rate: vertical / gsf }), usd(vertical)], ['Building with structured parking', '', '', usd(hard)]);
     sums.push(rows.length - 1);
   }
   return (
-    <Card title="Structured parking" subtitle="Each garage level priced by its floor area. With the building line they are the building cost above. The basement dig is under Separate site construction." testid="fin5-garage">
+    <Card title="Structured parking" subtitle={included ? 'Garage levels retain their quoted cost when residential area changes. The basement dig is under Separate site construction.' : 'Quoted garage levels for reference. The current building budget cannot cover these levels.'} testid="fin5-garage">
       <Table cols={['Cost item', 'Quantity', 'Rate', 'Amount']} sumRows={sums} rows={rows} />
       {building?.note && <p className="mt-2 text-[12px] text-gray-600" data-testid="fin5-garage-note">{building.note}</p>}
     </Card>
@@ -585,13 +609,13 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">
           <span className="text-gray-900">Gross building area</span>
           <CellField value={r.program.gsf} source={pc_.plan.gsf} edited={pc_.edits.gsf != null} label="Gross building area (GSF)" testid="fin5-gsf" width="w-28" onSet={v => pc_.setGsf(v)} onReset={() => pc_.setGsf(null)} />
-          <span className="text-[12px] text-gray-500">GSF · from the plan unless edited; hard cost is GSF × the $/GSF below, for every case</span>
+          <span className="text-[12px] text-gray-500">{basis.costLedger.garage > 0 ? 'The all-in rate includes fixed garage costs. Editing the rate replaces the full building allowance for this case.' : 'GSF · from the plan unless edited. Hard cost is GSF × the $/GSF below for every case.'}</span>
         </div>
         {rows(['land', 'closing_pct', 'acq_fee_pct', 'hard_cost_psf', 'sitework', 'hard_contingency_pct', 'soft_pct', 'dev_fee_pct', 'construction_months', 'city_fees'], {
           land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), sitework: usd(b.sitework), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}
       </Card>
-      {!!basis.costLedger.garageLines.length && <GarageCard ledger={basis.costLedger} />}
+      {!!basis.costLedger.garageLines.length && <GarageCard ledger={basis.costLedger} hard={b.hard} gsf={r.program.gsf} />}
       <Card title="Separate site construction" subtitle="Detail behind the selected site budget. Costs are drawn during construction, not charged as fees." testid="fin5-sitework">
         <Table cols={['Cost item', 'Quantity', 'Amount']} rows={basis.costLedger.siteLines.map(line => [
           line.line, line.qty != null ? `${n0(line.qty, 1)} ${line.qty_unit ?? ''}` : '—', usd(line.amount),

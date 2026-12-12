@@ -93,20 +93,25 @@ export function editCaseInput(o: Overrides, c: CaseName, key: ModelKey, value?: 
   return next;
 }
 
+/** Fixed dollars and remaining share, also used by the worksheet when its gross area changes. */
+export function budgetSplit(lines: Lines, kind: BudgetKind) {
+  let free = 1, fixed = 0;
+  for (const [id, line] of Object.entries(lines)) {
+    // Old saves did not retain shares. Their dollar amounts only allocate the already-saved total.
+    if (!id.startsWith(kind + ':') || line.share == null) continue;
+    free -= line.share;
+    fixed += line.amount;
+  }
+  return { free: free > 1e-12 ? free : 0, fixed };
+}
+
 /** Apply dollar edits to the original shares each time. Never feed a derived rate back into the next edit. */
 export function budgetRates(v: ModelValues, gsf: number, lines: Lines): ModelValues {
-  const entries = Object.entries(lines);
-  if (!entries.length) return v;
+  if (!Object.keys(lines).length) return v;
   function rate(kind: BudgetKind, base: number, denominator: number) {
     if (denominator <= 0) return base;
-    let free = 1, fixed = 0;
-    for (const [id, line] of entries) {
-      // Old saves did not retain shares. Their dollar amounts only allocate the already-saved total.
-      if (!id.startsWith(kind + ':') || line.share == null) continue;
-      free -= line.share;
-      fixed += line.amount;
-    }
-    return base * (free > 1e-12 ? free : 0) + fixed / denominator;
+    const { free, fixed } = budgetSplit(lines, kind);
+    return base * free + fixed / denominator;
   }
   const hard_cost_psf = rate('hard', v.hard_cost_psf, gsf);
   const soft_pct = rate('soft', v.soft_pct, gsf * hard_cost_psf + v.sitework);

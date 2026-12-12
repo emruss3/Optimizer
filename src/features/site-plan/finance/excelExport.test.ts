@@ -259,9 +259,15 @@ describe('the Excel export, with the garage priced level by level (1023 21st Ave
     expect(total('Structured parking, level B1')).toBe(7_965_881);
     // the engine's garage credit is folded into the building line: no negative row, and the memo rows add to the building
     expect(at('Garage inside the building rate')).toBe(-1);
-    expect(total('Building hard cost, garage priced by level below')).toBe(60_232_356);
-    expect(total('Structured parking, all levels (memo)')).toBe(15_118_718);
-    expect(total('Building hard cost, garage priced by level below') + total('Structured parking, all levels (memo)')).toBe(PRICED_553602.uses!.building);
+    const residential = at('Building hard cost, garage priced by level below'), garage = at('Structured parking, all levels (memo)');
+    expect(s.getCell(`E${residential}`).formula).toBe(`C${residential}*D${residential}`);
+    const vertical = gb.program.gsf * Number(s.getCell(`D${residential}`).value);
+    expect(vertical).toBeCloseTo(60_232_356, 2);
+    expect(s.getCell(`E${garage}`).formula).toBe(`SUM(E${at('Structured parking, level P1')}:E${at('Structured parking, level B1')})`);
+    const decks = total('Structured parking, level P1') + total('Structured parking, level B1');
+    expect(decks).toBe(15_118_718);
+    expect(s.getCell('E8').formula).toBe(`E${residential}+E${garage}`);
+    expect(vertical + decks).toBeCloseTo(PRICED_553602.uses!.building!, 2);
     // the basement dig is site work: listed once, under Separate site construction
     expect(at('Earthwork excavation (basement')).toBeGreaterThan(at('Separate site construction'));
     expect(at('Structured parking, level P1')).toBeLessThan(at('Separate site construction'));

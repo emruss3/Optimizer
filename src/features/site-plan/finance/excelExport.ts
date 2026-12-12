@@ -20,7 +20,8 @@ import type ExcelJS from 'exceljs';
 import type { FinancialsResult } from '../api/planFinancials';
 import { CASES, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
 import { sitePricedSeparately, verticalLines } from './costLedger';
-import { runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
+import type { selectedRentalScenario } from './publishScenario';
+import { programAreaIssue, runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
 
 /* ------------------------------------------------------------------------------------------------------------------
  * Shared helpers. The for-sale workbook (forSaleExcel.ts) builds on these; they are kept as they were.
@@ -104,7 +105,8 @@ export interface WorkbookInput {
   planLine: string | null;
   fin: FinancialsResult;
   /** the Development Budget's line items for the current case (hard and soft), when the template loaded */
-  budgetDetail?: { source: string; hard: Array<{ group: string; line: string; amount: number; source: string }>; soft: Array<{ line: string; amount: number; source: string }> } | undefined;
+  budgetSplitAtExport?: ReturnType<typeof selectedRentalScenario>['budgetSplitAtExport'];
+  budgetDetail?: { source: string; hard: Array<{ group: string; line: string; amount: number; source: string; pinned?: boolean }>; soft: Array<{ line: string; amount: number; source: string; pinned?: boolean }> } | undefined;
 }
 
 type Val = number | string | { formula: string } | null | undefined;
@@ -208,6 +210,8 @@ const R11 = { noi: 7, cap: 8, value: 9, valueUnit: 10, target: 11, maxBasis: 12,
   gpr: 39, vac: 40, ltl: 41, bad: 42, oth: 43, egi: 44, payroll: 47, ga: 48, mkt: 49, util: 50, rm: 51, contract: 52, security: 53, ins: 54, reserves: 55, tax: 56, mgmt: 57, opex: 58, ratio: 59, noiS: 61 } as const;
 
 export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook> {
+  const areaIssue = programAreaIssue(i.basis.program);
+  if (areaIssue) throw new Error(areaIssue);
   const Excel = (await import('exceljs')).default;
   const wb = new Excel.Workbook();
   wb.creator = 'Parcel Intelligence';
@@ -452,11 +456,30 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     r7++;
   }
 
+  const validateArea = (c: ExcelJS.Cell, formula: string) => {
+    c.dataValidation = {
+      type: 'custom', allowBlank: false, formulae: [formula], showErrorMessage: true, errorStyle: 'stop',
+      errorTitle: 'Check the unit mix and area',
+      error: 'Use whole home counts and positive areas. Total rentable area must fit within gross building area.',
+    };
+  };
   /* ---------------------------------------------------------------- 08 Rent Roll Audit (unit mix typed here) */
   {
     const s = ws.s08;
     title(s, 2, 'RENT ROLL AUDIT  —  UNIT MIX FROM THE PLAN', 10);
     note(s, 'B3', 'Source: the plan on the sheet (units and average net SF by type) and the model\'s market rents. No rent roll exists for a ground-up development: occupancy, delinquency and roll-forward sections are kept blank.', { i: true });
+    // Validation formulas reference cells on this sheet. Also check pasted values, which can bypass validation.
+    const counts = `$C$${R8.first}:$C$${R8.total - 1}`, sizes = `$E$${R8.first}:$E$${R8.total - 1}`;
+    const net = `SUMPRODUCT(${counts},${sizes})`;
+    const fits = `AND(${net}>0,${net}<=$C$5)`;
+    lbl(s, 5, 'Gross building area (sq ft)');
+    cell(s, 'C5', fx(IN('gsf')), { fmt: ACC, k: 'ln' });
+    const validRows = UNIT_TYPES.map((_, i) => {
+      const n = R8.first + i;
+      return `AND(ISNUMBER(C${n}),C${n}>=0,INT(C${n})=C${n},ISNUMBER(E${n}),E${n}>=0,OR(C${n}=0,E${n}>0))`;
+    });
+    cell(s, 'E5', fx(`IF(AND(ISNUMBER(C5),${fits},${validRows.join(',')}),"OK","CHECK AREA")`), { b: true });
+    note(s, 'F5', 'Net area must fit within the gross area on 07 Assumptions.');
     cell(s, 'B6', '1.  UNIT MIX  —  PROJECT', { b: true });
     bandRow(s, 7, { 2: 'Unit type', 3: 'Units', 4: '% mix', 5: 'Avg SF', 6: 'Market rent', 7: '$/SF', 8: 'Occupied', 9: 'In-place rent', 10: 'Note' }, 10);
     s.getCell('J7').alignment = { horizontal: 'left' };
@@ -466,6 +489,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `C${row}`, basis.program.units[t] ?? 0, { fmt: ACC, k: 'in' });
       cell(s, `D${row}`, fx(`IFERROR(C${row}/C$${R8.total},0)`), { fmt: P1 });
       cell(s, `E${row}`, basis.program.netSf[t] ?? 0, { fmt: ACC, k: 'in' });
+      for (const col of ['C', 'E']) validateArea(s.getCell(`${col}${row}`), `AND(${validRows[k]},${fits})`);
       cell(s, `F${row}`, v[`rent_${t}` as ModelKey], { fmt: ACC2, k: 'in' });
       cell(s, `G${row}`, fx(`IFERROR(F${row}/E${row},0)`), { fmt: ACC2 });
       note(s, `J${row}`, srcText(spec(`rent_${t}` as ModelKey).source));
@@ -525,10 +549,34 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     cell(s, `B${row}`, 'A.  HARD COSTS — BUILDING AND SITE', { b: true }); row++;
     const hardRow = row;
     lineRow(`${spec('hard_cost_psf').label} (GSF × rate)`, { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*D${hardRow}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
+    // Stop cost and return formulas from using impossible floor areas, even after a paste.
+    s.getCell(`C${hardRow}`).value = fx(`IF(${p08('$E$5')}="OK",${gsf},NA())`);
     green(`C${hardRow}`);
     s.getCell(`D${hardRow}`).font = { name: FONT, size: 10, color: { argb: BLUE } };
     A.hard_cost_psf = p05(abs('D', hardRow));
     const bd = i.budgetDetail;
+    const split = i.budgetSplitAtExport;
+    const { hardLine: building, garage, garageLines, buildingRate } = basis.costLedger;
+    const pricedDecks = !!building?.qty && building.qty > 0 && buildingRate != null && garage > 0;
+    // Dollar edits pin only the edited trades. All other trades continue to share the remaining dollars.
+    const allocation = (items: Array<{ amount: number; source: string; pinned?: boolean }>, total: string) => {
+      const fixed = items.reduce((v, l) => v + (l.pinned ? l.amount : 0), 0);
+      const sum = items.reduce((v, l) => v + l.amount, 0);
+      return (n: number, item: typeof items[number]) => {
+        if (fixed <= 0 || sum <= fixed) return;
+        const pinned = item.pinned;
+        const amount = pinned ? `MIN(1,${fixed}/(${total}))` : `MAX(0,1-${fixed}/(${total}))`;
+        cell(s, `G${n}`, fx(`IFERROR(${amount}*${item.amount / (pinned ? fixed : sum - fixed)},0)`), { fmt: P1 });
+      };
+    };
+    const hardEdited = split && (split.allInRate != null || split.hard.free !== 1 || split.hard.fixed > 0);
+    // An explicit all-in rate takes priority. Otherwise the unchanged share scales with the
+    // residential building plus the fixed quote, and edited lines retain their dollars.
+    if (split && (split.hard.free !== 1 || split.hard.fixed > 0)) {
+      const source = split.allInRate ?? (pricedDecks ? buildingRate! : basis.inputs.hard_cost_psf.value);
+      const fixed = split.hard.fixed + (pricedDecks && split.allInRate == null ? garage * split.hard.free : 0);
+      cell(s, `D${hardRow}`, fx(`${source}*${split.hard.free}+${fixed}/C${hardRow}`), { fmt: ACC2 });
+    }
     // site work priced from the plan sits on its own line below, so it takes no share of the building cost here
     const sitePriced = sitePricedSeparately(basis.costLedger);
     const hardLines = bd ? verticalLines(bd.hard, sitePriced) : [];
@@ -537,11 +585,13 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, `of which, by the template schedule of values (${bd.source})${sitePriced ? ', its site work lines left out' : ''} — shares of the line above`, { i: true }); row++;
       const sum = hardLines.reduce((t, x) => t + x.amount, 0) || 1;
       const first = row;
+      const applyShare = allocation(hardLines, `E${hardRow}`);
       let group = '';
       for (const h of hardLines) {
         if (h.group && h.group !== group) { group = h.group; lbl(s, row, group, { ind: 1, i: true }); row++; }
         const rw = row;
         lineRow(h.line, { qty: fx(gsf), unit: fx(`$D$${hardRow}*G${rw}`), total: `C${rw}*D${rw}`, share: h.amount / sum, ind: 2, noteText: h.source });
+        applyShare(rw, h);
         green(`C${rw}`);
       }
       lbl(s, row, 'Check: line items less the hard cost (zero when the shares sum to 100%)', { ind: 2, grey: true });
@@ -549,20 +599,29 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `G${row}`, fx(`SUM(G${first}:G${row - 1})`), { fmt: P1, grey: true });
       row++;
     }
-    // structured parking (fn_plan_proforma garage lines): building cost, carried in the $ / GSF above, listed level by level
-    // the engine's garage credit is folded into its building line (foldBudgetCredits), so no memo row is negative
-    if (basis.costLedger.garageLines.length) {
-      const building = basis.costLedger.hardLine;
-      lbl(s, row, 'of which, the building and its structured parking by level (included in the building line above; memo detail)', { i: true }); row++;
-      if (building) {
-        lineRow(building.line, { qty: building.qty ?? null, unit: building.rate ?? null, total: String(building.amount), ind: 2,
-          noteText: [building.qty_unit, building.code, building.note, 'Memo only · included in the building line above'].filter(Boolean).join(' · ') });
+    // GSF changes the residential line only. The effective rate on the total line also funds the fixed decks.
+    if (garageLines.length) {
+      const included = pricedDecks && r.budget.hard >= garage;
+      lbl(s, row, included ? 'of which, residential building and fixed garage levels' : 'Quoted garage levels for reference only. Check the building allowance.', { i: true }); row++;
+      const verticalRow = row;
+      if (building && included) {
+        lineRow(building.line, { qty: fx(`C${hardRow}`), unit: (r.budget.hard - garage) / basis.program.gsf, total: `C${row}*D${row}`, ind: 2,
+          noteText: [building.qty_unit, building.code, building.note, hardEdited
+            ? 'The selected budget includes your overrides. Residential cost is the remaining balance after the quoted garage levels.'
+            : 'Residential rate per gross sq ft. Garage costs stay fixed when area changes.'].filter(Boolean).join(' · ') });
       }
-      for (const line of basis.costLedger.garageLines) {
+      const firstLevel = row;
+      for (const line of garageLines) {
         lineRow(line.line, { qty: line.qty ?? null, unit: line.rate ?? null, total: String(line.amount), ind: 2,
-          noteText: [line.qty_unit === 'SF garage' ? 'sq ft of garage' : line.qty_unit, line.code, 'Memo only · included in the building line above'].filter(Boolean).join(' · ') });
+          noteText: [line.qty_unit === 'SF garage' ? 'sq ft of garage' : line.qty_unit, line.code, 'Quoted level cost'].filter(Boolean).join(' · ') });
       }
-      lineRow('Structured parking, all levels (memo)', { total: String(basis.costLedger.garage), ind: 2, noteText: 'Memo only · the garage levels, each priced by its floor area' });
+      const parkingRow = lineRow('Structured parking, all levels (memo)', { total: `SUM(E${firstLevel}:E${row - 1})`, ind: 2, noteText: 'Each garage level is priced by its own floor area.' });
+      if (included && hardEdited) {
+        cell(s, `D${verticalRow}`, fx(`MAX(0,E${hardRow}-E${parkingRow})/C${hardRow}`), { fmt: ACC2 });
+      } else if (included) {
+        cell(s, `D${hardRow}`, fx(`D${verticalRow}+E${parkingRow}/C${hardRow}`), { fmt: ACC2 });
+        cell(s, `E${hardRow}`, fx(`E${verticalRow}+E${parkingRow}`), { fmt: ACC });
+      }
     }
     const siteRow = row;
     lineRow('Separate site construction', { total: String(v.sitework), inTotal: true, key: 'sitework', noteText: srcText(spec('sitework').source) });
@@ -605,12 +664,22 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     const softRateRow = row;
     lbl(s, row, 'Soft cost rate — % of hard cost (before contingency)');
     cell(s, `G${row}`, v.soft_pct, { fmt: P1, k: 'in' }); note(s, `K${row}`, srcText(spec('soft_pct').source));
+    if (split && split.soft.fixed > 0) {
+      const construction = r.budget.hard + v.sitework;
+      const variableRate = construction > 0 ? v.soft_pct - split.soft.fixed / construction : 0;
+      cell(s, `G${row}`, fx(`IFERROR(${variableRate}+${split.soft.fixed}/${local('hardBasis')},0)`), { fmt: P1 });
+    }
     A.soft_pct = p05(abs('G', row)); row++;
     const softExpr = `${local('hardBasis')}*$G$${softRateRow}`;
     const softFirst = row;
     if (bd && bd.soft.length) {
       const sum = bd.soft.reduce((t, x) => t + x.amount, 0) || 1;
-      for (const sl of bd.soft) { const rw = row; lineRow(sl.line, { total: `${softExpr}*G${rw}`, share: sl.amount / sum, noteText: sl.source }); }
+      const applyShare = allocation(bd.soft, softExpr);
+      for (const sl of bd.soft) {
+        const rw = row;
+        lineRow(sl.line, { total: `${softExpr}*G${rw}`, share: sl.amount / sum, noteText: sl.source });
+        applyShare(rw, sl);
+      }
     } else {
       const rw = row; lineRow('Soft costs and design', { total: `${softExpr}*G${rw}`, share: 1, noteText: 'All soft costs as one line (no template loaded)' });
     }
@@ -671,6 +740,10 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, e.label, { b: e.b, ind: e.b ? 0 : e.ind ?? 1 });
       const val = e.v();
       if (val !== undefined) cell(s, `C${row}`, val, { fmt: e.fmt, k: e.k, b: e.b });
+      if (e.key === 'gsf') {
+        const rentable = IN('rsf').split('!')[1]!;
+        validateArea(s.getCell(`C${row}`), `AND(ISNUMBER(C${row}),C${row}>0,C${row}>=${rentable})`);
+      }
       if (e.unit) note(s, `D${row}`, e.unit);
       if (e.src) note(s, `E${row}`, e.src);
       if (e.note) note(s, `G${row}`, e.note);
@@ -1338,6 +1411,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     sec('B.  CURRENT RESIDENT COHORTS AND DEPOSITS');
     na('Resident schedule ties to the printed rent roll', 'No residents at closing');
     sec('C.  UNITS AND GROSS POTENTIAL RENT');
+    test('Rentable area fits the building', `${p08('$E$5')}="OK"`, 'Review unit counts and net areas on 08 and the gross area on 07.');
     chk('Underwritten units (07) = unit mix (08)', IN('units'), units, ACC, 0.5, 'Control: the app\'s program');
     chk('Stabilized GPR on 11 = 08 rents × units × 12', p11(abs('E', R11.gpr)), r.stabilized.gpr, ACC, 1, 'Control: the app\'s stabilized GPR');
     sec('D.  CAPITAL BUDGET AND MONTHLY DRAWS');

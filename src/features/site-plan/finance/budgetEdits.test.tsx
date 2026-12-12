@@ -102,11 +102,15 @@ describe('case-specific budget lines and the original construction basis', () =>
     const sheet = downloads[0]!.getWorksheet('05 Capex & Basis')!;
     const labels = sheet.getColumn(2).values as unknown[];
     const row = (name: string) => labels.findIndex(x => typeof x === 'string' && x.trim().startsWith(name));
-    const share = (name: string) => sheet.getCell('G' + row(name)).value as number;
-    const soft = (base.budget.hard + base.budget.sitework) * share('Soft cost rate');
+    // Check the actual formula operands. A cached share stays stale after changing area in Calc.
+    const formula = (name: string) => sheet.getCell('G' + row(name)).formula;
+    const [, rate, dollars] = /^IFERROR\(([\d.]+)\+([\d.]+)\/[^,]+,0\)$/.exec(formula('Soft cost rate'))!;
+    const soft = (base.budget.hard + base.budget.sitework) * Number(rate) + Number(dollars);
     expect(soft).toBeCloseTo(base.budget.soft, 6);
-    expect(soft * share('Title')).toBeCloseTo(start.budget.soft * 0.4 + 1000, 6);
-    expect(soft * share('Drawings')).toBeCloseTo(start.budget.soft * 0.6, 6);
+    expect(Number(dollars)).toBeCloseTo(start.budget.soft * 0.4 + 1000, 6);
+    expect(soft - Number(dollars)).toBeCloseTo(start.budget.soft * 0.6, 6);
+    expect(formula('Title')).toContain(`MIN(1,${dollars}/(`);
+    expect(formula('Drawings')).toContain(`MAX(0,1-${dollars}/(`);
     reset('Title');
     expect(model()).toEqual(start);
     select('Downside');

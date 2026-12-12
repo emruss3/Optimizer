@@ -8,6 +8,7 @@ import { rentalCostLedger } from './costLedger';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { buildWorkbook } from './excelExport';
 import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
+import capture from '../../../../scripts/visual-battery/fixtures/mt-view-dec08-publication.json';
 import { PRICED_553602 } from '../tieout/__fixtures__/pricedAnswer553602';
 
 const fees: Array<[string, number]> = [
@@ -27,6 +28,7 @@ const site: Array<[string, number]> = [
 const split: EngineBudgetLine = { line: 'Building hard cost (vertical; sitework priced separately)', qty: 34560, amount: 5276880, rate: 152.69 };
 // Captured Mt View line amounts only. The other underwriting assumptions are from a separate test fixture.
 const mt: FinancialsResult = { ...VANTAGE_FIN,
+  units: capture.apartment.program.units, unit_program: { ...VANTAGE_FIN.unit_program, units: capture.apartment.program.units },
   uses: { ...VANTAGE_FIN.uses, city_fees: 126865 }, budget: [
     { line: 'Hard cost (GC contract, all in)', qty: 34560, amount: 6048000, rate: 175 },
     split, ...[...fees, ...site].map(([line, amount]) => ({ line, amount })),
@@ -35,7 +37,7 @@ const mt: FinancialsResult = { ...VANTAGE_FIN,
 
 it('replays the 32 budget lines and holds the repeated parcel wall without double counting construction or fees', async () => {
   expect([split, ...(mt.budget ?? []).slice(2)].reduce((s, l) => s + (l.amount ?? 0), 0)).toBe(6296737);
-  const basis = buildBasis({ fin: mt, src: VANTAGE_SOURCES, gsf: 34560 });
+  const basis = buildBasis({ fin: mt, src: VANTAGE_SOURCES, ...capture.apartment.program });
   const selected = selectedRentalScenario(basis, 'Base case', { purchasePrice: 0 });
   const { budget, months } = selected.model;
   expect(basis.costLedger.basis).toBe('vertical + separate sitework');
@@ -62,7 +64,10 @@ it('replays the 32 budget lines and holds the repeated parcel wall without doubl
   const usd = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
   expect(cover).toContain('Internal draft');
   expect(overview).toContain(usd(budget.total));
-  expect(overview).toContain(usd(f.sources!.equity!));
+  // The deck allocates whole dollars so the displayed sources still add to the displayed uses.
+  const equity = Math.round(budget.total) - Math.round(f.sources!.senior_debt_peak!);
+  expect(Math.abs(equity - f.sources!.equity!)).toBeLessThan(1);
+  expect(overview).toContain(usd(equity));
   expect(overview).toContain(usd(f.sources!.senior_debt_peak!));
 });
 
