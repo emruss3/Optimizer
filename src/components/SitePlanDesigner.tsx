@@ -1,9 +1,13 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { SelectedParcel } from '../types/parcel';
-import { SiteWorkspace } from '../features/site-plan';
+import { loadChunk } from '../lib/staleBuild';
 import { BUILD_STAMP } from '../lib/buildInfo';
 import type { ProjectTab } from '../features/site-plan/projectTabs';
+
+// The shell's ProjectPanel and the workflow dialogs import this portal eagerly.
+// Keep the workspace (including its comps map) behind the actual planner open.
+const SiteWorkspace = React.lazy(() => loadChunk('site planner', () => import('../features/site-plan/SiteWorkspace')));
 
 interface SitePlanDesignerProps {
   parcel: SelectedParcel;
@@ -29,7 +33,14 @@ const SitePlanDesigner: React.FC<SitePlanDesignerProps> = ({ parcel, onClose, in
   return createPortal(
     <div className="fixed inset-0 z-50 bg-gray-100 flex flex-col" data-testid="siteplan-fullscreen">
       <div className="flex-1 min-h-0">
-        <SiteWorkspace parcel={parcel} onClose={onClose} initialTab={initialTab} />
+        <React.Suspense fallback={
+          <div className="h-full flex items-center justify-center gap-4 text-sm text-gray-600">
+            <span role="status">Loading site planner…</span>
+            {onClose && <button type="button" className="underline" onClick={onClose}>Cancel</button>}
+          </div>
+        }>
+          <SiteWorkspace parcel={parcel} onClose={onClose} initialTab={initialTab} />
+        </React.Suspense>
       </div>
     </div>,
     document.body
