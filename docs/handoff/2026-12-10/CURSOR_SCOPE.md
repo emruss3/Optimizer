@@ -105,7 +105,7 @@ live look:
 
 | Row | Ledger says | Truth on `main` |
 |---|---|---|
-| CAP-3, SPD-4 | In PR #503 | Merged in PR #503 (`8a0f0ab`, `caf4ced`, `3e47eec`). CAP-3 live checks completed on 2026-12-12 (see section 5). |
+| CAP-3, SPD-4 | In PR #503 | Merged in PR #503 (`8a0f0ab`, `caf4ced`, `3e47eec`) |
 | GRD-9, GP-1 | In PR #503 | Merged in PR #503 (`7184df5`) |
 | MAX-4 | Built, in review | Merged in PR #504 (`95de85d`, `73e0379`) |
 | LIVE-1, LIVE-9 | Built (in progress) | Merged in PR #504 (`891fb46`, `8ae19b5`); LIVE-1 has one part left |
@@ -164,7 +164,7 @@ more. Batches 1 to 12 can start now. Later batches wait on a port, an owner deci
 **Batch 1. Ledger catch-up and live looks (no code; S).** One live run at a time.
 1. MAX-1: record the passing `solver-floors` run; ask the owner whether it becomes a required check (S).
 2. MAX-4: look at 0 Delk Ave on live (S).
-3. CAP-3 pricing counts at 2400 W Heiman and 1023 21st Ave N are in the ledger. The Bowfield recheck is complete.
+3. CAP-3: count pricing calls on live at 2400 W Heiman and 1023 21st Ave N (S).
 4. SPD-4, with SPD-2: draw calls and the model-reuse time on live (S).
 5. GRD-9 / GP-1: look at the garage pad on 1023 21st Ave N (S).
 6. LIVE-9: the working bar on 2700 Charlotte Ave (S).
@@ -404,7 +404,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | MF-9 | Building summary for a developer | P2 | M | not started — verified (ledger); free (Codex handoff) | 33 |
 | MF-10 | Legend, plan basis and wording | P2 | S each | not started; wording files (`planBasisText`, `overviewLimits`, `countLimits`) changed by #565, #571, #589: rebase on #589 — verified (ledger + git); free (Codex handoff) | 33 |
 | CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
-| CAP-3 | Price once per plan | P1 | S | live-seen (#503). Bowfield rechecked 2026-12-12 on `a55fb87`, one financials and one land-value request, both 200, no cancellation — verified (ledger CAP-3) | 1 |
+| CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger); free (Codex handoff) | 1 |
 | CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5), not Done; step 6 engine function on live, switched off (`parcel_open_bundle_off_2026-12-11`, #553); app half not started (free, behind the switch) — verified (RELEASES.md); engine: Claude engine thread | 3, 4, 38 |
 | CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 37 |
 | CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 38 (engine first) |
@@ -866,13 +866,13 @@ session only.
 
 ## CAP (the site stays up, database load) and SPD (3D speed)
 
-This group covers two things. CAP is about the live database: a 2-core database runs sign-in, the map and every plan engine, and on 12-10 a handful of heavy plan runs at the same moment knocked out sign-in (504) and the map. The engine gate (CAP-1, PR #495) now limits heavy runs to one slot. What is left is to make far fewer engine calls, and to stop recomputing plans that were already made. SPD is about the browser: building the 3D model freezes the page for 7 to 20 s, and the same site is graded more than once. Most CAP fixes need the engine (Postgres functions in the live Supabase project). Cursor has no database access, so those briefs say what the app side needs and are marked "Engine: owner or engine session only". Order of work: (1) see section 5 for CAP-3 and SPD-4 and ask the owner for CAP-8 (minutes, owner only). (2) App-side call cuts in CAP-4: signed-out calls, the per-scheme pricing loop, duplicate calls. (3) SPD-5 (one model data object, one grading), then SPD-3 stage A (split the long build task). (4) SPD-9 (entry-walk search). (5) Write the CAP-5 load-test script, but run it against live only in a quiet window the owner has agreed. (6) SPD-10. (7) The app halves of CAP-2 and CAP-6, once their engine halves exist. (8) SPD-6, only after the ground-mesh work has landed in `terrain.ts`.
+This group covers two things. CAP is about the live database: a 2-core database runs sign-in, the map and every plan engine, and on 12-10 a handful of heavy plan runs at the same moment knocked out sign-in (504) and the map. The engine gate (CAP-1, PR #495) now limits heavy runs to one slot. What is left is to make far fewer engine calls, and to stop recomputing plans that were already made. SPD is about the browser: building the 3D model freezes the page for 7 to 20 s, and the same site is graded more than once. Most CAP fixes need the engine (Postgres functions in the live Supabase project). Cursor has no database access, so those briefs say what the app side needs and are marked "Engine: owner or engine session only". Order of work: (1) close the two rows that are already merged but not checked on live (CAP-3, SPD-4) and ask the owner for CAP-8 (minutes, owner only). (2) App-side call cuts in CAP-4: signed-out calls, the per-scheme pricing loop, duplicate calls. (3) SPD-5 (one model data object, one grading), then SPD-3 stage A (split the long build task). (4) SPD-9 (entry-walk search). (5) Write the CAP-5 load-test script, but run it against live only in a quiet window the owner has agreed. (6) SPD-10. (7) The app halves of CAP-2 and CAP-6, once their engine halves exist. (8) SPD-6, only after the ground-mesh work has landed in `terrain.ts`.
 
 ### Notes for this group
 
 None of the four patches closes a CAP or SPD row.
 
-PR #503 merged as `2a6b8fb` with `8a0f0ab` and `caf4ced` for pricing and `3e47eec` for instanced homes. See section 5 and the ledger for CAP-3 and SPD-4.
+One stale fact to know first: the ledger still says CAP-3 and SPD-4 are "In PR #503". PR #503 is merged (`2a6b8fb Merge pull request #503`; commits `8a0f0ab` and `caf4ced` for pricing, `3e47eec` for instanced homes). Treat both rows as "Merged, not yet checked on live".
 
 ### CAP-2: Stored plans (do not recompute multifamily and townhome plans on every open)
 - Priority P0. Workstream rank 1 (CAP). Scope order of work: stage 1, step 3. Ledger: Not started, Engine. Effort: M (engine), S to M (app).
@@ -889,15 +889,16 @@ PR #503 merged as `2a6b8fb` with `8a0f0ab` and `caf4ced` for pricing and `3e47ee
 - Done means: engine test that two identical calls give the same body and the second one runs no engine work. App test: an "updating" answer shows the state and then replaces the plan. Number: the share of parcel opens that start no engine run, target above 70% (strategy Phase 2, "Measure"). Reopen time for a parcel already generated is under 2 s (strategy section 3 target). Live: open 1023 21st Ave N (fid 553602) twice, a few minutes apart, and capture the network. The second open has no `fn_engine_call` that runs for seconds, and the plan shows the same homes (349 at the time of writing).
 - Depends on: engine session. Blocks: the device cache (strategy Phase 2.4). Owner decision: none beyond the engine procedure.
 
-### CAP-3: Price once per plan (verified on live)
-- Priority P1. Workstream rank 1. Stage 1, step 3. The ledger records CAP-3 as done (#503).
+### CAP-3: Price once per plan (merged; live check and ledger remain)
+- Priority P1. Workstream rank 1. Scope order of work: stage 1, step 3. Ledger: "In PR #503" (stale: merged as `8a0f0ab` and `caf4ced`). Effort: S (what is left).
 - What was wrong: "One parcel open prices the plan up to nine times, including a superseded plan" (`docs/audit/2026-12-10/tieout.md`, finding 9, seen live). 2400 W Heiman St (fid 550510): six `fn_plan_financials_app` calls and three `fn_plan_land_value_app` calls; three of them priced a 10-home plan that the 43-lot plan had already replaced. 1023 21st Ave N (fid 553602): priced once without the takeoff ($139.4M) and again with it ($131.5M).
 - What was built (verified): `src/features/site-plan/api/usePlanPricing.ts`, `usePlanPricing` (line 24). A plan is sent only when it is final and its takeoff is in, after `PLAN_SETTLE_MS` = 900 ms without a change. An input edit goes out after `INPUT_EDIT_MS` = 250 ms. `SiteWorkspace.tsx` keeps a `takeoffBasis` / `takeoffMeasured` pair (line 4630) that the pricing waits on. Tests: `src/features/site-plan/api/usePlanPricing.test.tsx` (six cases). Ledger figure, measured locally: one open of 2400 W Heiman went from 5 + 2 pricing calls to 2 + 1.
-- The [CAP-3 ledger row](../../SITE_AUDIT_LEDGER.md) records the signed-out checks on live.
-  1. On 2026-12-10, build `d524bec` returned two financials responses and one land-value response at 2400 W Heiman St. At 1023 21st Ave N it returned one of each.
-  2. At 4701 Bowfield Dr (682644), the 2026-12-10 run had an aborted financials request. On 2026-12-12, build `a55fb87` returned one financials response and one land-value response, both HTTP 200. No request was canceled through 25 seconds after the last response.
+- What remains:
+  1. Check on live (one run). Open 2400 W Heiman St (fid 550510) and, separately, 1023 21st Ave N (fid 553602). Count `fn_plan_financials_app` and `fn_plan_land_value_app` requests in the network log from open until the plan settles. Expected at Heiman: 2 and 1, as in the ledger. Expected at 21st Ave N: 1 pricing call, made after the takeoff. Report whatever you see.
+  2. The `live_fin.md` health table reports one aborted `fn_plan_financials_app` (status 0) on each Bowfield open (4701 Bowfield Dr, fid 682644). Check that this is gone.
+  3. Update the ledger row to Merged, or to Done if it was seen on live, and quote the counts.
 - Not to do: do not drop the takeoff wait to save time. The takeoff is the grading plan's quantities, and those drive site-work cost.
-- If a future live check shows extra calls, reproduce the extra call in a `usePlanPricing` test before fixing it.
+- Done means: the live counts above, recorded in the ledger. If live shows more calls than local did, add a `usePlanPricing` test case that reproduces the extra call, then fix it.
 - Depends on: nothing. Blocks: nothing.
 
 ### CAP-4: Fewer engine calls per parcel open
