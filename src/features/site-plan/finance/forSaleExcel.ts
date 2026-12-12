@@ -16,9 +16,9 @@ import { CASH_NOISE } from './devModel';
  */
 import type ExcelJS from 'exceljs';
 import type { HousePricingBasis } from '../api/planFinancials';
-import { saleDesignRows, saleStressCases } from './forSalePresentation';
+import { saleDesignRows, salePublicationBlock, saleStressCases } from './forSalePresentation';
 import { sheet, band, text, put, f, colName, checkedCost, checkedLoanShare, validateCost, validateLoanShare, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
-import { missingSaleBasis, saleInputIssue, forSaleLand, siteworkBasis, type ForSaleResult, type ForSaleValues, type ForSaleKey } from './forSaleModel';
+import { missingSaleBasis, forSaleLand, siteworkBasis, type ForSaleResult, type ForSaleValues, type ForSaleKey } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: ForSaleKey; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
 import type { AppliedSaleEvidence } from './SaleComps';
@@ -53,7 +53,7 @@ const fmtFor = (u: string) => (u === 'pct' ? PCT : u === 'months' || u === 'per_
 const unitText: Record<string, string> = { usd: '$', pct: '%', months: 'months', per_month: 'homes / month', psf: '$ / home SF', sf: 'SF', homes: 'homes' };
 
 export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<ExcelJS.Workbook> {
-  const issue = saleInputIssue(i.values);
+  const issue = salePublicationBlock(i.values, i.result);
   if (issue) throw new RangeError(issue);
   const Excel = (await import('exceljs')).default;
   const wb = new Excel.Workbook();
@@ -136,6 +136,11 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       const r = idx + 4;
       text(tab, `A${r}`, label); put(tab, `B${r}`, value, fmt, 'input');
       if (key === 'advance') validateLoanShare(tab.getCell(`B${r}`));
+      if (key === 'interest_reserve' || key === 'extension_fee') validateCost(tab.getCell(`B${r}`));
+      if (key === 'debt_cap') tab.getCell(`B${r}`).dataValidation = {
+        type: 'decimal', operator: 'greaterThanOrEqual', formulae: [1], allowBlank: false,
+        showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid borrowing cap', error: 'Enter a borrowing cap of $1 or more.',
+      };
       name(`in_${key}`, `'08 Facility'!$B$${r}`);
     });
     text(tab, 'C4', `${facility.basis} · ${facility.reference || 'Underwriting assumption'}`);
@@ -145,8 +150,10 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
         showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid term', error: `Enter a whole number of months, at least ${min}.`,
       };
     }
-    // A pasted fractional month bypasses validation and would otherwise match no balance on the monthly schedule.
-    const validTerm = 'AND(ISNUMBER(in_maturity),in_maturity>=1,INT(in_maturity)=in_maturity,ISNUMBER(in_extend),in_extend>=0,INT(in_extend)=in_extend)';
+    // Pasting can bypass cell validation. Invalid terms must not turn a capped facility into a zero-debt model.
+    const validTerm = 'AND(ISNUMBER(in_maturity),in_maturity>=1,INT(in_maturity)=in_maturity,ISNUMBER(in_extend),in_extend>=0,INT(in_extend)=in_extend,'
+      + 'ISNUMBER(in_debt_cap),in_debt_cap>=1,ISNUMBER(in_interest_reserve),in_interest_reserve>=0,'
+      + 'ISNUMBER(in_extension_fee),in_extension_fee>=0,OR(in_extend>0,in_extension_fee=0))';
     text(tab, 'A11', 'Last month for loan draws');
     put(tab, 'B11', f(`IF(IFERROR(${validTerm},FALSE),in_maturity+in_extend,NA())`), NUM);
     name('calc_due_month', "'08 Facility'!$B$11");

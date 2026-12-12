@@ -12,6 +12,7 @@ import { residualLand, runModel } from './devModel';
 import { publishForSale, publishRental, selectedRentalScenario } from './publishScenario';
 import { buildWorkbook } from './excelExport';
 import { buildForSaleWorkbook } from './forSaleExcel';
+import { exportForSaleWorkbook } from './exportWorkbook';
 
 vi.mock('../../../lib/supabase', () => ({ supabase: null }));
 
@@ -25,6 +26,51 @@ const rentalWorkbook = (cases: ReturnType<typeof selectedRentalScenario>['cases'
   basis, cases, current: 'Base case', address: '45 Vantage', zoning: 'MUG', planLine: null, fin: VANTAGE_FIN,
 });
 const facility = { basis: 'signed' as const, reference: 'Test', cap: 30e6, advance: .7, interestReserve: 0, maturityMonth: 60, extensionMonths: 0, extensionFee: 0 };
+
+const phase = { label: 'All homes', homes: 148, heatedSf: 2196, price: 600000, verticalPsf: 175,
+  startMonth: 13, buildMonths: 7, closingLag: 1, startsPerMonth: 4, closesPerMonth: 4 };
+
+describe('Facility and phase publication', () => {
+  it.each<[string, Partial<ForSaleValues>, RegExp]>([
+    ['zero cap', { facility: { ...facility, cap: 0 } }, /borrowing cap/],
+    ['fractional term', { facility: { ...facility, maturityMonth: 12.5 } }, /whole maturity month/],
+    ['fee without extension', { facility: { ...facility, extensionFee: 1 } }, /extension fee requires/],
+    ['invalid reserve', { facility: { ...facility, interestReserve: -1 } }, /nonnegative interest reserve/],
+    ['unidentified signed terms', { facility: { ...facility, reference: '' } }, /document reference/],
+    ['mismatched phase', { phases: [{ ...phase, homes: 147 }] }, /Phase homes/],
+    ['impossible phase', { phases: [{ ...phase, startMonth: 901 }] }, /900-month/],
+    ['phase beyond workbook horizon', { phases: [{ ...phase, startMonth: 601 }] }, /600-month/],
+  ])('blocks %s on the app, direct publication and both Excel paths', async (_, edits, error) => {
+    const values: ForSaleValues = { ...base, ...edits };
+    const result = runForSale(values);
+    expect(salePublicationBlock(values, result)).toMatch(error);
+    expect(() => publishForSale(HEIMAN_FIN, values, result)).toThrow(error);
+    await expect(saleWorkbook(values)).rejects.toThrow(error);
+    await expect(exportForSaleWorkbook({ specs, values, edits: {}, result, address: 'Heiman', planLine: null })).rejects.toThrow(error);
+  });
+
+  it.each<[string, typeof facility, string]>([
+    ['zero cap', { ...facility, cap: 0 }, 'Borrowing cap ($)'],
+    ['fractional term', { ...facility, maturityMonth: 12.5 }, 'Initial maturity month'],
+  ])('prevents saving a %s and points to the editable financing field', (_, invalid, label) => {
+    render(<ForSaleFinancials fin={HEIMAN_FIN} homes={148} kind="sf" ogcFid={554126} address="Heiman"
+      initialSources={{ status: 'done', data: HEIMAN_SRC }} overrides={{ facility: invalid }} />);
+    expect(screen.getByRole('button', { name: 'Save scenario' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByTestId('fs-export').hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByTestId('fs-kpis')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open financing assumptions' }));
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  });
+
+  it('keeps an impossible phase out of saved scenarios and points to the phase editor', async () => {
+    render(<ForSaleFinancials fin={HEIMAN_FIN} homes={148} kind="sf" ogcFid={554126} address="Heiman"
+      initialSources={{ status: 'done', data: HEIMAN_SRC }} overrides={{ phases: [{ ...phase, startMonth: 901 }] }} />);
+    expect(screen.getByRole('button', { name: 'Save scenario' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByTestId('fs-basis-blocked').textContent).toContain('900-month');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open sale assumptions' })); });
+    expect(screen.getByLabelText('Start month')).toBeTruthy();
+  });
+});
 
 describe('Funding inputs', () => {
   it.each([-.01, 1.25, NaN, Infinity])('blocks %s for the rolling loan and even a non-selected rental case', async loan_ltc => {
@@ -184,7 +230,12 @@ describe('Funding inputs', () => {
     expect(sale.getWorksheet('03 Proforma')!.getCell('D22').formula).toContain('ISNUMBER(in_loan_ltc)');
     await expect(saleWorkbook({ ...base, facility, loan_ltc: 1.25 })).rejects.toThrow(/loan-to-cost/);
     const capped = await saleWorkbook({ ...base, facility });
-    expect(capped.getWorksheet('08 Facility')!.getCell('B5').dataValidation).toMatchObject(validation);
+    const terms = capped.getWorksheet('08 Facility')!;
+    expect(terms.getCell('B5').dataValidation).toMatchObject(validation);
+    expect(terms.getCell('B4').dataValidation).toMatchObject({ ...cost, formulae: [1] });
+    for (const ref of ['B6', 'B9']) expect(terms.getCell(ref).dataValidation).toMatchObject(cost);
+    for (const rule of ['in_debt_cap>=1', 'in_interest_reserve>=0', 'in_extension_fee>=0', 'OR(in_extend>0,in_extension_fee=0)'])
+      expect(terms.getCell('B11').formula).toContain(rule);
     const draw = capped.getWorksheet('03 Proforma')!.getCell('D22').formula;
     expect(draw).toContain('ISNUMBER(in_advance)');
     expect(draw).toContain('ISNUMBER(in_loan_ltc)');
