@@ -81,8 +81,25 @@ function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, 
   return { houses: residentialHomes(elements), height, stories, candidates };
 }
 
+/** Optional margin per design id (sale price minus cost). When present (engine `price_by_plan` is on), the starter
+ *  picks the higher-margin home among those that fit, instead of widest-first. Absent → today's tier order. */
+export type StarterMargins = ReadonlyMap<string, number> | Record<string, number>;
+
+const marginOf = (id: string, margins: StarterMargins | null | undefined): number | null => {
+  if (!margins) return null;
+  // Map gets .get; plain Record is cast so TS does not keep ReadonlyMap in the indexable branch
+  const v = margins instanceof Map ? margins.get(id) : (margins as Record<string, number>)[id];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+};
+
 /** The screening, one lot at a time: yields after each lot so a long plan can run in slices. */
-function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] }, mode: ScreeningMode): Generator<StarterResult | undefined, StarterResult> {
+function* screen(
+  elements: Element[],
+  siteBoundary: Element['geometry'],
+  prep: { houses: Element[]; height: number | null; stories: number | null; candidates: ReturnType<typeof findHome>[] },
+  mode: ScreeningMode,
+  margins?: StarterMargins | null,
+): Generator<StarterResult | undefined, StarterResult> {
   const { houses, height, stories } = prep;
   const candidates = prep.candidates.filter((d): d is NonNullable<typeof d> => !!d);
   const lotName = (h: Element, plan: Element[]) => parentLotOf(h, plan)?.name ?? h.name ?? h.id;
@@ -95,14 +112,22 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
     if (house.properties.townhome) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: 'an attached townhome pad: the suggested homes are detached' }); continue; }
     if (!parentLotOf(house, plan)?.properties.homeSetbacksFt) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: 'the lot carries no recorded setbacks to screen against' }); continue; }
     let first: string | null = null, placed: string | null = null;
-    // the engine's own pick for this lot first (it chose it for the lot's size), then the tiers, least used first
+    // the engine's own pick for this lot first (it chose it for the lot's size), then higher margin when priced
+    // (SF-5), else the tiers, least used first / widest first
     const engineId = typeof house.properties.engineDesignId === 'string' ? house.properties.engineDesignId : null;
-    const order = [...candidates].sort((a, b) =>
-      Number(a===BELMONT_V7) - Number(b===BELMONT_V7)
-      || (a.id === engineId ? -1 : 0) - (b.id === engineId ? -1 : 0)
-      || tierOf(a.id) - tierOf(b.id)
-      || (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0)
-      || STARTERS.indexOf(a.id) - STARTERS.indexOf(b.id));
+    const order = [...candidates].sort((a, b) => {
+      const byBelmont = Number(a===BELMONT_V7) - Number(b===BELMONT_V7);
+      if (byBelmont) return byBelmont;
+      const byEngine = (a.id === engineId ? -1 : 0) - (b.id === engineId ? -1 : 0);
+      if (byEngine) return byEngine;
+      const ma = marginOf(a.id, margins), mb = marginOf(b.id, margins);
+      if (ma != null && mb != null && ma !== mb) return mb - ma;
+      if (ma != null && mb == null) return -1;
+      if (ma == null && mb != null) return 1;
+      return tierOf(a.id) - tierOf(b.id)
+        || (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0)
+        || STARTERS.indexOf(a.id) - STARTERS.indexOf(b.id);
+    });
     for (const design of order) {
       // the name follows the release placed (the compact fallback is the Belmont model's revision 7, not the catalogue's
       // three-story Belmont Terrace); placeHome writes the same name on the lot
@@ -144,17 +169,19 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
  * Non-matches keep the surveyed/solver geometry and legacy IDs for traceability.
  * The screening is the same as manual selection's: placeHome against the drawn lot, its recorded
  * setbacks, mapped access and the recorded height limit. Without a recorded limit nothing is suggested.
- * A plan larger than `syncLots` is left for placeStarterHomesInBackground (deferred: true). */
+ * A plan larger than `syncLots` is left for placeStarterHomesInBackground (deferred: true).
+ * When `margins` is set (from the engine's price-by-plan answer), higher-margin homes are tried first. */
 export function placeStarterHomesWithReport(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
   maxHeightFt: HeightLimit,
   syncLots = MAX_PILOT_LOTS,
+  margins?: StarterMargins | null,
 ): StarterResult {
   const prep = prepare(elements, siteBoundary, maxHeightFt, 'starter');
   if ('skipped' in prep) return { elements, report: [], skipped: prep.skipped };
   if (prep.houses.length > syncLots) return { elements, report: [], skipped: null, deferred: true };
-  const run = screen(elements, siteBoundary!, prep, 'starter');
+  const run = screen(elements, siteBoundary!, prep, 'starter', margins);
   for (;;) { const r = run.next(); if (r.done) return r.value; }
 }
 
@@ -167,8 +194,9 @@ export async function placeStarterHomesInBackground(
   maxHeightFt: HeightLimit,
   isCurrent: () => boolean,
   sliceMs = 12,
+  margins?: StarterMargins | null,
 ): Promise<StarterResult | null> {
-  return screenInBackground(elements, siteBoundary, maxHeightFt, isCurrent, sliceMs, 'starter');
+  return screenInBackground(elements, siteBoundary, maxHeightFt, isCurrent, sliceMs, 'starter', undefined, margins);
 }
 
 /** Fits real catalogue geometry for a disposable visual study, even when legal height is unknown.
@@ -192,11 +220,12 @@ async function screenInBackground(
   sliceMs: number,
   mode: ScreeningMode,
   onProgress?: (partial: StarterResult) => void,
+  margins?: StarterMargins | null,
 ): Promise<StarterResult | null> {
   if (!isCurrent()) return null;
   const prep = prepare(elements, siteBoundary, maxHeightFt, mode);
   if ('skipped' in prep) return { elements, report: [], skipped: prep.skipped };
-  const run = screen(elements, siteBoundary!, prep, mode);
+  const run = screen(elements, siteBoundary!, prep, mode, margins);
   for (;;) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     for (;;) {
@@ -214,6 +243,7 @@ export function placeStarterHomes(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
   maxHeightFt: HeightLimit,
+  margins?: StarterMargins | null,
 ): Element[] {
-  return placeStarterHomesWithReport(elements, siteBoundary, maxHeightFt).elements;
+  return placeStarterHomesWithReport(elements, siteBoundary, maxHeightFt, MAX_PILOT_LOTS, margins).elements;
 }

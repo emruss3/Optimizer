@@ -359,7 +359,7 @@ These block or shape items. Ask the owner; do not decide them in code.
 | 5 | Database size | Large (2 dedicated cores, about $110 a month) now, XL for launch; about 2 minutes down | More engine slots; changes every load-test number | CAP-8; then CAP-5 |
 | 6 | Research off production | A second Supabase project for training and experiments (about $15 to $110 a month) | Removes about half the top database load | CAP-7 |
 | 7 | Load test on live | A quiet window on live, or a test on a copy | CAP-5 can run | CAP-5 run |
-| 8 | Turn on sale comps by product (`sale_price_by_product.on`) | On or off; `dense_then_widen` is still open in `RELEASES.md` | Detached homes priced from detached sales (Bowfield $214 to $170 a sq ft) | SF-5; LIVE-3 on live |
+| 8 | Turn on sale comps by product (`sale_price_by_product.on`) | **On** (2026-12-11, owner yes); `dense_then_widen` still open/false | Detached homes priced from detached sales (Bowfield $214 to $170 a sq ft) | SF-5; LIVE-3 on live |
 | 9 | Turn on garage cost (`mf_garage_cost.enabled`) and load a garage rate | On after the app sends the quantities | The garage and the basement get cost lines (553602 basement 27,703 CY, about $893,421 plus $1,154,500 export) | LIVE-4 / GP-2 on live; NUM-9 structured count |
 | 10 | Make `solver-floors` a required check; raise 488278's floor (97.2% against 83%) | Yes or no | A red check blocks merges; floors only ratchet up | MAX-1, PROC-2 |
 | 11 | Market parking outside the overlay, and the frontage drafter | Keep the market ratio as a stand-in for the code minimum, or use the code; fix the drafter that sizes buildings to stalls | 468 Ponder draws 101 to 117 homes against a legal cap of 134 | MAX-2 engine parts |
@@ -420,7 +420,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
 | LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | in progress: engine draws 161 stalls on long bays (cohort cmp3_1211); reach check reads drive holes (#548); not yet re-seen on live — inferred; claimed: Claude parking thread (branch `claude/project-thread-r38p64`) | Engine |
-| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | merged (#519 app); waiting on owner (decision 8: turn on `sale_price_by_product`) — verified (git; ledger Built branch stale); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 19 |
+| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | engine **ON** live 2026-12-11 (release `sale_price_by_product_on_2026-12-11`, 86); app merged (#519); `dense_then_widen` still false — verified (anon + SQL) | 19 |
 | LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | merged (#547 garage cost); engine live 2026-12-11 with DELUX rates, and the negative garage line folded into the building rate (release `proforma_garage_fold_on_2026-12-11`, #553); GP-2 basement on Grading tab not started — verified (git #547; anon tests in `engine/RELEASES.md`); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 18 |
 | LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | Built (branch `cursor/live5-not-evaluated-built-sf-86be`): not-evaluated + Built SF; parking still open; utilities live-seen with NUM-6 (#522) — verified (ledger) | 16 |
 | LIVE-7 | No land price returned | P1 | M | waiting on owner (decision 13: land price) — verified (ledger) | Engine |
@@ -444,7 +444,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | 3D-5 | Garage aprons read as a sidewalk in the alley | P0 | S to M | not started; part waiting on ground mesh — verified (ledger) | 22, 39 |
 | 3D-9 | Street view inside a home; empty Front entry; pad across the pond | P1 | S each | not started — verified (ledger) | 21 |
 | SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger) | 31 |
-| SF-5 | Auto mix ignores price | P1 | M | waiting on owner (decision 8: sale comps on); investigating with LIVE-3 — verified (ledger) | 30 |
+| SF-5 | Auto mix ignores price | P1 | M | engine switch on; Homes panel uses price_by_plan when present; starter margin ranking landed (optional margins); auto-mix not yet rewired to pass margins at solve — in PR | 30 |
 | SF-8 | Fill all lots with a mix | P1 | M to L | not started — verified (ledger) | 27 |
 | SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | not started; stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table) | 26 |
@@ -1341,8 +1341,10 @@ Financials tab's Development Budget and the downloaded workbook's `05 Capex & Ba
 
 ### LIVE-3: Detached homes priced from townhome sales (app side)
 
-- Priority P0; scope 6.2. Ledger: "Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`,
-  `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built." Effort M (app).
+- Priority P0; scope 6.2. **Status (2026-12-11):** engine **ON** (release `sale_price_by_product_on_2026-12-11`, 86;
+  `dense_then_widen` still false). App `home_mix` on main (#519). Bowfield verified $214 → $170.09/sf. Effort M (app).
+  Prior ledger (off): "Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`,
+  `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built."
 - What is wrong: at 4701 Bowfield Dr (fid 682644) all 42 comps are townhomes (716 to 2,124 sq ft); their $214 per sq ft
   median is applied to a blended 3,049 sq ft home; every home shows a loss; a 1,364 sq ft and a 4,683 sq ft home both
   price at $214 per sq ft (`live_fin.md` F2, screenshots `fs-home-mix-sales.png`, `fs-summary.png`). The engine fix is
@@ -1927,7 +1929,9 @@ When seen, change these ledger rows to Done.
 
 ### SF-5: The automatic mix ignores price
 
-- **Priority and rank:** P1. SF rank 4; Stage 3, step 3. **Status:** "Investigating (pricing: LIVE-3)". The engine side is built and switched off. **Effort:** M.
+- **Priority and rank:** P1. SF rank 4; Stage 3, step 3. **Status:** Partial (2026-12-11). Engine switch **on**; Homes
+  panel prefers `price_by_plan`; starter accepts optional margins (tests); auto-mix not yet passing margins at solve.
+  **Effort:** M.
 - **What is wrong:**
   - `docs/audit/2026-12-10/sf.md`, Bowfield live run (4701 Bowfield Dr, fid 682644). With the homes the app suggested, Financial impact reads cost $26.26M, net sales $20.86M, profit ($5.41M), (20.6%) on cost. The starter took the widest home that fits (9 Gladeview at 3,309 sq ft, 8 Belmont, 8 Dogwood) and never looked at price.
   - `docs/audit/2026-12-10/live_sf.md` #23: one sale price for every home ($680,243 at 2400 W Heiman, for a 1,364 sq ft two-bedroom and a 2,884 sq ft four-bedroom).
@@ -1936,16 +1940,17 @@ When seen, change these ledger rows to Done.
   - `src/features/site-plan/api/planFinancials.ts`, inside `priceInventory()`: lines 194 to 198 send one blended `home_sf` to the engine.
   - `src/features/site-plan/housing/pricingTakeoff.ts` already groups homes by design (`byDesign`: design id, version, name, beds, heated sq ft, homes), about lines 40 to 70.
   - `src/features/site-plan/housing/starterHomes.ts:99-104`: the order of choice, with no price term.
-  - Engine release `sale_price_by_product_off_2026-12-10`, switch `training.ai_config` `sale_price_by_product.on`, currently **off** (`docs/handoff/2026-12-10/engine/RELEASES.md`).
+  - Engine release `sale_price_by_product_on_2026-12-11`; switch `sale_price_by_product.on` **true**; `dense_then_widen`
+    still **false** (`docs/handoff/2026-12-10/engine/RELEASES.md`).
 - **The fix (app):**
-  1. Send `home_mix` from `byDesign`, plus one row for homes on the allowance, so homes add up to the plan (proposal.md "App work this needs", item 1). Values must be JSON numbers; text falls back with `home_mix_not_used`.
-  2. Home Mix & Sales: one row per plan from `revenue.price_by_plan` (design, homes, heated sq ft, price, price per sq ft, sales used, basis). Show the `too_few_new_home_sales_of_this_product` warning (items 3 and 4).
-  3. Starter: among the homes that fit a lot, rank by margin per home (price by plan minus cost by sq ft) instead of widest first. Show revenue, cost and margin by plan in the Homes panel.
+  1. Send `home_mix` from `byDesign`, plus one row for homes on the allowance, so homes add up to the plan (proposal.md "App work this needs", item 1). Values must be JSON numbers; text falls back with `home_mix_not_used`. **Done (#519).**
+  2. Home Mix & Sales: one row per plan from `revenue.price_by_plan` (design, homes, heated sq ft, price, price per sq ft, sales used, basis). Show the `too_few_new_home_sales_of_this_product` warning (items 3 and 4). **Homes panel prefers `price_by_plan` in this PR.**
+  3. Starter: among the homes that fit a lot, rank by margin per home (price by plan minus cost by sq ft) instead of widest first. Show revenue, cost and margin by plan in the Homes panel. **Optional margins API + tests in this PR; not wired at auto-solve yet.**
   4. Guard the new code behind the engine's answer. If `revenue.price_by_plan` is absent (switch off), keep today's behaviour.
   - Do not: let margin ranking leave a lot empty or swap to fewer homes. Margin only chooses among homes that fit. Do not send `home_mix` for apartments (MAX rule: the pro forma must not price fewer homes than drawn).
-  - **Engine: owner or engine session only.** Turning `sale_price_by_product.on` true is the owner's call (`RELEASES.md`), as is `dense_then_widen`.
-- **Done means:** Unit tests: `planFinancials` sends `home_mix` whose homes sum to the plan's homes, and `starterHomes` picks the higher-margin fitting home when two fit. On live after the owner turns the switch on, 4701 Bowfield: Home Mix shows a different price per plan (not one price for every home), and the suggested mix's profit is no worse than the widest-first mix. Quote both figures in the ledger.
-- **Depends on / blocks / owner:** The owner's engine switch (LIVE-3). The Homes panel table comes from the homes-panel port. Blocks the margin strip in SF-8.
+  - **Engine:** switch is on; `dense_then_widen` remains the owner's call (`RELEASES.md`).
+- **Done means:** Unit tests: `planFinancials` sends `home_mix` whose homes sum to the plan's homes, and `starterHomes` picks the higher-margin fitting home when two fit. On live after the owner turns the switch on, 4701 Bowfield: Home Mix shows a different price per plan (not one price for every home), and the suggested mix's profit is no worse than the widest-first mix. Quote both figures in the ledger. **Remaining:** wire margins into the auto-mix solve path; live UI confirm after deploy.
+- **Depends on / blocks / owner:** LIVE-3 on. Blocks the margin strip in SF-8 until margins reach the solve path.
 
 ### SF-4: The lots and the catalogue are not designed for each other
 
