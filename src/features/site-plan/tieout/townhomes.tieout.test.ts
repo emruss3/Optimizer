@@ -5,8 +5,10 @@
  * Adding a row: a numbers fix that makes a quantity agree adds a `tie` for it here, or turns its `knownGap` (or its
  * `it.todo`) into one, and records it in docs/SITE_AUDIT_LEDGER.md. A count of homes is never tied by lowering it.
  */
-import { beforeAll, describe, it } from 'vitest';
-import { replayTownhomes667574 } from './replay';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { gradingRates } from '../api/gradingRates';
+import { gradingReport } from '../render3d/gradingReport';
+import { imperviousArea, replayTownhomes667574 } from './replay';
 import { knownGap, tie } from './rows';
 
 const UTILITIES = [
@@ -73,5 +75,26 @@ describe('tie-out: townhomes, 2622 W Heiman St (667574)', () => {
   }));
 
   it.todo('LIVE-5: each home\'s garage stalls and the guest stalls count as provided parking in Results, Compliance and the pricing request');
-  it.todo('NUM-10(d) (GP-6): the Grading tab prices the earthwork at the pro forma\'s rate on a plan with no walls');
+  tie('NUM-10(c): impervious area, sq ft', () => imperviousArea(plan), { atLeast: 1 });
+
+  it('NUM-10(d) / GP-6: the Grading tab prices cut and haul-off even without a retaining wall line', () => {
+    const { data, grade } = plan.site;
+    const { earthwork_cut_cy: cut, earthwork_fill_cy: fill } = plan.figures.sent;
+    if (cut == null || fill == null) throw new Error('667574: missing earthwork in the pricing request');
+    expect(cut).toBeGreaterThan(fill);
+    expect(plan.site.grading.wallGroups).toHaveLength(0);
+    // Use the audit rates with this replay's quantities. The stand-in pricing engine has no site budget.
+    const surplus = cut - fill;
+    const loads = Math.ceil(surplus / 10);
+    const budget = [
+      { line: 'Earthwork (cut)', qty: cut, rate: 11, amount: cut * 11 },
+      { line: `Export surplus (haul off, ${loads * 10} CY)`, qty: loads, rate: 500, amount: loads * 500 },
+    ];
+    const report = gradingReport({
+      existing: data.terrain!, grade, polygons: data.polygons, walks: data.walks,
+      ...(data.parcelRing ? { site: data.parcelRing } : {}), rates: gradingRates(budget)!,
+    });
+    expect(report.costs.walls).toBeNull();
+    expect(report.costs.earthwork).toBe(budget.reduce((sum, line) => sum + line.amount, 0));
+  });
 });
