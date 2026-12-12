@@ -31,6 +31,8 @@ import type { SelectedParcel } from '../../types/parcel';
 import { createFallbackParcel, isValidParcel } from '../../types/parcel';
 import { useBuildableEnvelope } from './api/useBuildableEnvelope';
 import type { HomePlacement } from './housing/placement';
+import type { HomesPanelSession } from './housing/HomeStudio';
+import type { HomeLotNotice } from './ui/HomeModelNotice';
 import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS, isRetiredHomeDesign } from './housing/originalDesigns';
 import { findAuthoredHome } from './scene/homeRenderIdentity';
@@ -374,6 +376,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [parkingFloor, setParkingFloor] = useState<{key:string;id:string}|null>(null);
   const stackTrigger = useRef<HTMLButtonElement>(null);
   const [homesOpen, setHomesOpen] = useState(false);
+  /** Homes panel tab / choice kept across Financials (SF-11); cleared on parcel change. */
+  const [homesSession, setHomesSession] = useState<(HomesPanelSession & { parcel: string }) | null>(null);
   const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(() => {
     const route = parseBuildablePlansState();
     return route.open && (!route.parcelId || route.parcelId === String(parcel.ogc_fid));
@@ -386,6 +390,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // One way into the one Homes panel (owner, 12-10: "The single family UI/UX needs to be clean and clear"): the toolbar
   // button, the left rail and the inspector all come here. The plans workspace gives way to it.
   const openHomes = useCallback(() => { closeBuildablePlans(); setPlansWorkspaceOpen(false); setHomesOpen(true); }, []);
+  useEffect(() => { setHomesSession(null); }, [parcel.ogc_fid]);
+  const onHomesSessionChange = useCallback((session: HomesPanelSession) => {
+    setHomesSession({ ...session, parcel: String(parcel.ogc_fid) });
+  }, [parcel.ogc_fid]);
   useEffect(() => {
     const onPlans = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
@@ -4443,6 +4451,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return () => { live = false; };
   }, [showHomePreview, previewScope, previewComplete]);
   const previewedHomeCount = screenedHomes?.report.filter(row => row.placed).length ?? 0;
+  // NEW-1: one empty-lot count from the base plan for both 3D looks and the preview strip.
+  const homeLotNotice = useMemo((): HomeLotNotice | null => {
+    if (!homesAvailable || !sfV1OnSheet) return null;
+    const pads = baseElements.filter(e => isProvisionalPad(e) && !e.properties.townhome);
+    const totalLots = residentialHomes(baseElements).filter(e => !e.properties.townhome).length;
+    const emptyLots = pads.length;
+    const screeningPending = !!(starterReport?.parcel === parcelIdStr && starterReport.pending);
+    const screeningSkipped = starterReport?.parcel === parcelIdStr && starterReport.skipped && !starterReport.pending
+      ? starterReport.skipped
+      : null;
+    return {
+      emptyLots,
+      totalLots: totalLots || emptyLots,
+      previewedLots: showHomePreview ? previewedHomeCount : 0,
+      screeningPending,
+      screeningSkipped,
+    };
+  }, [homesAvailable, sfV1OnSheet, baseElements, starterReport, parcelIdStr, showHomePreview, previewedHomeCount]);
   const homePreviewScene = useMemo(() => {
     if (!previewedHomeCount || !screenedHomes) return null;
     return buildDrawingScene({
@@ -6756,6 +6782,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           pricePerHeatedSf={homePricePerHeatedSf}
           priceByHeatedSf={homePriceByHeatedSf}
           onPreviewEmptyLots={canPreviewHomes ? openHomePreview : undefined}
+          session={homesSession?.parcel === parcelIdStr ? homesSession : null}
+          onSessionChange={onHomesSessionChange}
           onTargetLot={id => {
             setHouseStudy(null);
             handleSceneSelection([id]);
@@ -7272,6 +7300,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 } : undefined}
                 homeCompare={!!activeHome || !!homePreviewScene}
                 previewOnly={!!homePreviewScene}
+                {...(homeLotNotice ? { lotNotice: homeLotNotice } : {})}
                 {...(activeHome && houseStudy?.focusToken ? { focusHomeId: activeHome.house, focusHomeToken: houseStudy.focusToken } : {})}
                 grossSf={seedViewOn || activeHome || homePreviewScene ? null : metrics?.totalBuiltSF}
                 savedPlanId={!homePreviewScene && scene && savedRenderPlan?.parcel === scene.identity.parcelId && savedRenderPlan.revision === scene.identity.planRevision

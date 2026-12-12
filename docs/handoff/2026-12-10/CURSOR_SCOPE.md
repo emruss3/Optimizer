@@ -446,14 +446,14 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | SF-4 | Lots and catalogue not designed for each other | P1 | M code; L designs | waiting on owner (decision 3: SF product / lot widths) — verified (ledger) | 31 |
 | SF-5 | Auto mix ignores price | P1 | M | engine switch on; Homes panel uses price_by_plan when present; starter margin ranking landed (optional margins); auto-mix not yet rewired to pass margins at solve — in PR | 30 |
 | SF-8 | Fill all lots with a mix | P1 | M to L | not started — verified (ledger) | 27 |
-| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | not started; stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
+| SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | Built height + panel session (branch `cursor/new1-sf11-height-tab-86be`); stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions) | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table) | 26 |
 | UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | not started — inferred (no ledger row) | 28 |
 | UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table) | 29 |
 | UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row) | 34 |
 | Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger) | 34 |
 | PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger) | 13 |
-| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | not started — inferred (no ledger row) | 26 |
+| NEW-1 | Two looks give two counts of empty lots (2400 W Heiman) | P1 (suggested) | S to M | Built (branch `cursor/new1-sf11-height-tab-86be` / LIVE-13); not on main — verified (ledger) | 26 |
 | NEW-2 | "No street access on record" on a parcel that fronts a street | P1 (suggested) | S to M | live-seen app (#521, 2026-12-11 as LIVE-11); waiting on engine (access reading) — verified (ledger LIVE-11) | 17 |
 | NEW-3 | Signed-out visitors get 401s on every parcel | P2 | S | live-seen (#524, 2026-12-11 as LIVE-12 / CAP-4 step 1) — verified (ledger) | 3 |
 

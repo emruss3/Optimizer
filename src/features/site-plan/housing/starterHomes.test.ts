@@ -65,11 +65,15 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     expect(committed.find(e => e.id === first.id)?.properties.housingAssignmentSource).toBe('manual');
     expect(assignmentsFromElements(committed)).toHaveLength(1);
   });
-  it('fails closed with no parcel, no recorded height, or no starter below the height limit', () => {
+  it('fails closed with no parcel or no starter below the height limit; missing height still places homes (SF-11)', () => {
     const base = plan();
     expect(placeStarterHomes(base, null, 35)).toBe(base);
-    expect(placeStarterHomes(base, boundingTestParcel(base), null)).toBe(base);
     expect(placeStarterHomes(base, boundingTestParcel(base), 1)).toBe(base);
+    // no height recorded: still suggest (height not verified), do not leave every lot empty
+    const noHeight = placeStarterHomesWithReport(base, boundingTestParcel(base), null);
+    expect(noHeight.skipped).toBeNull();
+    expect(noHeight.report.some(row => row.placed)).toBe(true);
+    expect(residentialHomes(noHeight.elements).some(h => h.properties.housingHeightVerified === false)).toBe(true);
     expect(homesSchedule(base).rows.every(row => row.design === PROVISIONAL_PAD && row.beds === null)).toBe(true);
   });
   it('a limit recorded in stories only still suggests homes (owner, 12-04: R6 is 3 stories, no limit in feet)', () => {
@@ -82,8 +86,12 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const one = placeStarterHomesWithReport(base, boundary, { ft: null, stories: 1 });
     const ids = one.elements.map(e => e.properties.housingDesignId).filter((x): x is string => typeof x === 'string');
     expect(ids.every(id => (findHome(id)?.levels.length ?? 9) <= 1)).toBe(true);
-    // neither unit recorded: nothing is suggested
-    expect(placeStarterHomesWithReport(base, boundary, { ft: null, stories: null }).skipped).toMatch(/no height limit/);
+    // neither unit recorded: homes are still suggested and marked height not verified (SF-11)
+    const none = placeStarterHomesWithReport(base, boundary, { ft: null, stories: null });
+    expect(none.skipped).toBeNull();
+    expect(none.report.some(row => row.placed)).toBe(true);
+    expect(residentialHomes(none.elements).filter(h => h.properties.housingDesignId).every(h => h.properties.housingHeightVerified === false)).toBe(true);
+    expect(residentialHomes(none.elements).find(h => h.properties.housingDesignId)?.properties.housingFitReason).toMatch(/Height not verified/);
   });
   it('leaves a plan over the solve-time limit for the background pass, which gives the same homes', async () => {
     const base = plan();
@@ -102,11 +110,12 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const bg = await placeStarterHomesInBackground(base, boundingTestParcel(base), 35, () => ++calls < 2, 0);
     expect(bg).toBeNull();
   });
-  it('reports why the background pass could not run without waiting', async () => {
+  it('places homes in the background with no height limit and marks height not verified (SF-11)', async () => {
     const base = plan();
     const bg = await placeStarterHomesInBackground(base, boundingTestParcel(base), null, () => true);
-    expect(bg?.elements).toBe(base);
-    expect(bg?.skipped).toContain('height limit');
+    expect(bg?.skipped).toBeNull();
+    expect(bg?.report.some(row => row.placed)).toBe(true);
+    expect(residentialHomes(bg!.elements).some(h => h.properties.housingHeightVerified === false)).toBe(true);
   });
 });
 

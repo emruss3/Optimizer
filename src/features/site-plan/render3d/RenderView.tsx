@@ -89,6 +89,8 @@ export interface RenderViewProps {
   focusHomeToken?: number | undefined;
   homeCompare?: boolean | undefined;
   previewOnly?: boolean;
+  /** Empty-lot notice from the base plan (NEW-1): same count in Review and Illustrated. */
+  lotNotice?: import('../ui/HomeModelNotice').HomeLotNotice | null | undefined;
   /** Prepared concept scene shared by the study's sections and model. Skip the current option's controls. */
   studyData?: MassingData;
   /** Opt-in geometry and camera presets for controlled visual studies. The
@@ -130,7 +132,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, studyData, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, lotNotice, studyData, referenceStudy, onFail }) => {
   // One model, two display treatments. A parcel opens in the rendered look: real grass, concrete, asphalt and planting
   // (owner, 12-10, on the plain Review look a parcel used to open in: "The grass and sidewalk look awful. They should be
   // photoreal"). Review stays one click away, and is still the opening look on a device that draws on its processor,
@@ -1504,7 +1506,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {exteriorFailures === null ? 'Loading Middle Tennessee exterior models…'
           : `${exteriorFailures.length} catalog ${exteriorFailures.length === 1 ? 'home did' : 'homes did'} not load. Only the lot ${exteriorFailures.length === 1 ? 'pad is' : 'pads are'} shown.`}
       </p>}
-      {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
+      {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} lotNotice={lotNotice} />}
       {googleActive && (
         <div className="absolute bottom-16 left-2 right-2 z-20 flex items-center justify-between gap-3 rounded bg-white px-2.5 pt-2.5 pb-1.5 text-[10px] leading-snug text-gray-800 shadow-sm" data-testid="google-3d-attribution">
           <img className="h-[17px] w-auto shrink-0" src="/attribution/google-maps.svg" alt="Google Maps" />

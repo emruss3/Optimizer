@@ -76,6 +76,27 @@ describe('one Homes panel (owner, 12-10: "The single family UI/UX needs to be cl
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByTestId('home-browse-all')).toBeTruthy();
   });
+
+  it('restores its tab from a remembered session after unmount (SF-11)', () => {
+    const sessions: Array<{ mode: string }> = [];
+    const { unmount } = render(
+      <HomeStudio elements={alleyLots()} selected="test-pad-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
+        onPreview={() => undefined} onClose={() => undefined}
+        onSessionChange={s => { sessions.push({ mode: s.mode }); }} />,
+    );
+    fireEvent.click(screen.getByTestId('home-browse-all'));
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('All plans · Plan library');
+    const last = sessions[sessions.length - 1];
+    expect(last?.mode).toBe('library');
+    unmount();
+    render(
+      <HomeStudio elements={alleyLots()} selected="test-pad-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
+        onPreview={() => undefined} onClose={() => undefined}
+        session={{ mode: 'library', choiceId: null, houseId: 'test-pad-2', view: 'Exterior' }} />,
+    );
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('All plans · Plan library');
+    expect(screen.getByTestId('home-tab-library').getAttribute('aria-selected')).toBe('true');
+  });
 });
 
 describe('the other ways in lead to the one panel, and the panel to the empty-lot preview', () => {
