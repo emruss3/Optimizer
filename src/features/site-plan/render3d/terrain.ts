@@ -926,7 +926,8 @@ export function builtFromGrade(grade: Grade): Map<string, unknown> {
 }
 
 /** Shared grading inputs for the section, interactive model and render export.
- * `entryWalkBudgetMs` is for harnesses that need a deterministic entry-walk clock
+ * `entryWalkBudgetMs` overrides the production door-search clock for experiments;
+ * the 451 harness re-pins at the default (do not inject a longer budget there).
  * (CI CPU load can burn the production 2.5 s wall budget before a door finishes). */
 export function gradeMassingSite(data: MassingData, opts?: { entryWalkBudgetMs?: number }): Grade | null {
   if (opts?.entryWalkBudgetMs == null && gradedModels.has(data)) return gradedModels.get(data)!;

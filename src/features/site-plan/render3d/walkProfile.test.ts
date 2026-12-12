@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chooseEntryFace, clearAlongNormal, designEntryWalking, DRIVEWAY_MOUTH_MAX_M, type EntrySite } from './entryWalk';
+import { chooseEntryFace, clearAlongNormal, designEntryWalking, DRIVEWAY_MOUTH_MAX_M, ENTRY_WALK_MAX_POPS, type EntrySite } from './entryWalk';
 import { fitAnchoredWalk, finishedWalkRings, sectionWalk, type XY } from './walkGrading';
 
 it('keeps the landing and turn level and follows grade between fixed elevation ties', () => {
@@ -103,6 +103,11 @@ it('timeout fallback stays blocked when every path to frontage is sealed (GRD-8)
   expect(entry.reason).not.toMatch(/Not evaluated/);
   expect(entry.walk).toBeUndefined();
   expect(entry.landing).toBeDefined();
+});
+
+it('keeps a per-door pop cap so a sealed steep site cannot hang the page (SPD-9 / GRD-8)', () => {
+  expect(ENTRY_WALK_MAX_POPS).toBeGreaterThanOrEqual(2_000);
+  expect(ENTRY_WALK_MAX_POPS).toBeLessThanOrEqual(20_000);
 });
 
 it('mapped frontage sidewalk continues across a thin driveway mouth at the public baseline (GRD-8)', () => {

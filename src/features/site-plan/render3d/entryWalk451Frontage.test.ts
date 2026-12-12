@@ -3,12 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { buildMassingData } from '../ui/massingData';
 import { gradeMassingSite } from './terrain';
+import { ENTRY_WALK_BUDGET_MS } from './entryWalk';
 
-/** 451 Ponder Pl harness: mouth-bounded frontage strip (≤~12 m driveway) lets at least
- * one apartment door reach a protected walk. A long parking edge along frontage still
- * gaps (lead review). Home count is unchanged (plan geometry only).
- * Injects a 15 s entry-walk budget so the assert is deterministic under CI CPU load;
- * production still uses ENTRY_WALK_BUDGET_MS (2.5 s) — see walkProfile budget test. */
+/** 451 Ponder Pl harness at the production door-search budget (2.5 s). Mouth-bounded
+ * frontage strip (≤~12 m driveway) is built off the door clock; a long parking edge still
+ * gaps. Home count is unchanged (plan geometry only). */
 it('451 Ponder grades continuous frontage and connects door walks without cutting homes', () => {
   const planPath = path.resolve('docs/audit/2026-12-10/grade-harness/plans/p659512.json');
   const cap = JSON.parse(fs.readFileSync(planPath, 'utf8')) as {
@@ -19,11 +18,13 @@ it('451 Ponder grades continuous frontage and connects door walks without cuttin
     .filter(e => e.type === 'building')
     .reduce((n, e) => n + (Number(e.properties?.planUnits) || 0), 0);
   expect(homes).toBe(156);
+  expect(ENTRY_WALK_BUDGET_MS).toBe(2500);
 
   const data = buildMassingData(cap.elements, cap.opts);
   expect(data.entrySite?.entries).toHaveLength(3);
 
-  const grade = gradeMassingSite(data, { entryWalkBudgetMs: 15_000 })!;
+  // Production clock — no injected budget (GRD-8 follow-up re-pin).
+  const grade = gradeMassingSite(data)!;
   // Mouth-bounded strip: one long parking-edge gap remains; driveway mouths carry.
   expect(grade.frontageWalkGaps).toBe(1);
   expect((grade.finishedWalks ?? []).some(w => w.kind === 'frontage')).toBe(true);
