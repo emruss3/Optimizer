@@ -244,6 +244,7 @@ const th = 'py-1.5 pr-3 text-left text-[11px] font-semibold uppercase tracking-w
 const td = 'py-1.5 pr-3 tabular-nums';
 
 export interface GradingSheet {
+  driveNote?: string | null;
   address?: string | null;
   zoning?: string | null;
   /** the plan revision the 2D plan, the 3D model and the pro forma all read */
@@ -383,6 +384,7 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
       </div>
       {(lots.length > 0 || r.drives.length > 0) && (
         <Section title={`Lot schedule · ${lots.length} pads`}>
+          {sheet?.driveNote && <p className="mb-2 text-xs text-slate-700" data-testid="grading-drive-note">{sheet.driveNote}</p>}
           <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]' : 'space-y-3'}>
             <div className="overflow-x-auto">
               <table className="w-full text-xs" data-testid="grading-pads"><thead><tr><th className={th}>Lot</th><th className={th}>Home</th><th className={th}>Finished floor</th><th className={th}>Ground under pad</th><th className={th}>Cut</th><th className={th}>Fill</th><th className={th}>Driveway</th><th className={th}>Drive grade</th></tr></thead><tbody data-testid="grading-drives">
@@ -390,7 +392,7 @@ export function GradingPanel({ state, wide = false, sheet, planChecks = null }: 
                   <tr key={p.id} className={`border-t border-slate-100 ${d ? 'cursor-pointer hover:bg-slate-50' : ''} ${d && shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={d ? () => setDrive(d.id) : undefined}>
                     <td className={td}>{lot ?? '—'}</td><td className="py-1.5 pr-3">{p.label}</td><td className={td}>{p.modelFt} ft</td>
                     <td className={td}>{p.existingLowFt}–{p.existingHighFt} ft</td><td className={td}>{p.cutFt} ft</td><td className={td}>{p.fillFt} ft</td>
-                    <td className={td}>{d ? `${d.lengthFt} ft · ${d.riseFt > 0 ? '+' : ''}${d.riseFt} ft` : '—'}</td>
+                    <td className={td}>{d ? `${d.lengthFt} ft · ${d.riseFt > 0 ? '+' : ''}${d.riseFt} ft` : sheet?.driveNote ? 'No profile' : '—'}</td>
                     <td className={`${td} ${d && driveOverLimit(d.maxGradePct) ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
                   </tr>
                 ))}

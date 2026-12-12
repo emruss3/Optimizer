@@ -41,6 +41,8 @@ export function accessAlongDrive(input: {
   home: { id: string; ring: P[] };
   driveways: P[][];
   existingStreets: P[][];
+  /** Use only the drawn centreline measured in the lot schedule. The public road can be offset from its edge. */
+  drawnLengthOnly?: boolean;
 }): { home: string; path: P[]; lengthFt: number } | null {
   const streets = input.existingStreets.filter(l => l.length >= 2);
   if (!streets.length || input.home.ring.length < 3) return null;
@@ -54,6 +56,18 @@ export function accessAlongDrive(input: {
     const ordered = houseAtStart ? centre : [...centre].reverse();
     const streetHit = nearestOn(streets, ordered[ordered.length - 1]!);
     if (!streetHit || streetHit.d > 12) continue; // driveway must meet the street (within ~40 ft)
+    if (input.drawnLengthOnly) {
+      // Require the driveway pavement at the house, allowing one centreline grid cell for clipping.
+      // The centreline ends inside the polygon, so checking its endpoint alone can miss a wide drive.
+      const house = [...input.home.ring, input.home.ring[0]!];
+      const pavement = [...drive, drive[0]!];
+      const meetsHouse = drive.some(p => (nearestOn([house], p)?.d ?? Infinity) <= 0.5)
+        || input.home.ring.some(p => (nearestOn([pavement], p)?.d ?? Infinity) <= 0.5);
+      if (!meetsHouse || pathLengthM(ordered) < 2) continue;
+      const lengthFt = pathLengthFt(ordered);
+      if (!best || lengthFt > best.lengthFt) best = { path: ordered, lengthFt };
+      continue;
+    }
     // house centre → nearest point on the drive, then along the drive to the street end
     const hx = input.home.ring.reduce((t, q) => t + q[0], 0) / input.home.ring.length;
     const hy = input.home.ring.reduce((t, q) => t + q[1], 0) / input.home.ring.length;

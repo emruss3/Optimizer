@@ -44,6 +44,14 @@ describe('the Grading tab', () => {
 // site audit 12-10: GP-3 (4.65 ac disturbed on a 2.88 ac site), GP-6 (no earthwork cost without walls), GRD-10 (two
 // driveway limits) and NUM-10a (the site's acreage, named)
 describe('the Grading tab\'s site-work figures', () => {
+  it('distinguishes a missing driveway profile from a measured drive', () => {
+    render(<GradingPanel state={{ status: 'done', report: { ...report, drives: [] } }}
+      sheet={{ driveNote: 'Driveway length unknown.' }} />);
+    expect(screen.getByTestId('grading-drive-note').textContent).toContain('Driveway length unknown');
+    expect(screen.getByTestId('grading-pads').textContent).toContain('No profile');
+    expect(screen.queryByTestId('grading-drive-profile')).toBeNull();
+  });
+
   const ring: Array<[number, number]> = [[0, 0], [100, 0], [100, 100], [0, 100]];
   const onSite: GradingReport = { ...report,
     earthwork: { ...report.earthwork, disturbedAcres: 4.65, disturbedSf: { property: 123010, rightOfWay: 4356, offProperty: 75184 } },

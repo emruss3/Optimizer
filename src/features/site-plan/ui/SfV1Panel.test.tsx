@@ -195,6 +195,19 @@ describe('SfV1Panel (the by-right subdivision and its own grade)', () => {
     expect(screen.getByTestId('sfv1-house-error').textContent).toContain('could not place the house: it returned a house with no footprint');
   });
 
+  it('labels an old driveway estimate when there is no measured access for the placed home', () => {
+    const summary = { ...SUMMARY, lots: 1, notes: ['the house pad on the land off the holds and a 626-ft driveway'] };
+    const { rerender } = render(<SfV1Panel summary={summary} override={{}} singleDriveFt={null} />);
+    const notes = () => screen.getByTestId('sfv1-notes').textContent;
+    expect(notes()).toContain('Driveway length unknown');
+    expect(notes()).toContain('626 ft estimate was not used for pricing');
+    expect(notes()).not.toContain('a 626-ft driveway');
+    rerender(<SfV1Panel summary={summary} override={{}} singleDriveFt={128.2} />);
+    expect(notes()).toContain('128.2 ft');
+    expect(notes()).toContain('626 ft estimate was not used for pricing');
+    expect(summary.notes[0]).toContain('626-ft driveway');
+  });
+
   it('a landlocked parcel: the one house assumes an access easement', () => {
     render(
       <SfV1Panel

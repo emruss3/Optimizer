@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import UtilitiesPanel from './UtilitiesPanel';
+import { planChecks } from '../api/planChecks';
 import type { GradingReport } from '../render3d/gradingReport';
 import { utilitiesPlan } from '../render3d/utilitiesPlan';
 import type { StreetProfile } from '../render3d/streetDesign';
@@ -15,6 +16,31 @@ const report = {
 } as unknown as GradingReport;
 
 describe('the Utilities view', () => {
+  it('keeps the failing plan check visible without quoting zero costs or lengths for an untraced drive', () => {
+    const untraced = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes: [
+      { id: 'sfv1-pad-1', label: 'House', floorM: 2, ring: [[0, 0], [0, 10], [10, 10], [10, 0]] },
+    ] });
+    const checks = planChecks({ site: { terrain: true, measured: {
+      cutCy: 95, fillCy: 55, served: untraced.sewer.laterals.length, buildings: 1,
+    } } });
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...untraced, singleDriveFt: null },
+      rates: { sewer_main_lf: { value: 125 } } }} planChecks={checks} />);
+    expect(screen.getByTestId('utilities-drive-note').textContent).toContain('Service lengths are unknown');
+    expect(screen.getByTestId('utilities-plan-fails').textContent).toContain('Utilities reach the buildings: 0 of 1 building served');
+    expect(screen.getByTestId('utilities-panel').textContent).not.toMatch(/\$0|\b0 (?:LF|ft)\b|all .*checks pass/i);
+    expect(screen.queryByTestId('utilities-totals')).toBeNull();
+    expect(screen.queryByTestId('utilities-costs')).toBeNull();
+  });
+
+  it('reports unknown services without a zero cost or a gravity verdict for an untraced driveway', () => {
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...plan, singleDriveFt: null }, rates: null }}
+      sheet={{ address: '0 Martingale Dr', revision: '477ff91a', driveNote: 'Driveway length unknown.' }} />);
+    expect(screen.getByTestId('utilities-drive-note').textContent).toContain('Driveway length unknown');
+    expect(screen.getByTestId('utilities-panel').textContent).toContain('477ff91a');
+    expect(screen.queryByTestId('utilities-costs')).toBeNull();
+    expect(screen.queryByText(/every home drains/)).toBeNull();
+  });
+
   it('shows the takeoff, the gravity check, the costs at the cost set prices, and the per-lot allowance when the pro forma uses one', () => {
     render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: { sewer_main_lf: { value: 125 } }, sitework: { perLot: 39097, lots: 24 } }} sheet={{ address: '2601 OSAGE ST', revision: 'd555fc98' }} />);
     expect(screen.getByTestId('utilities-totals').textContent).toMatch(/Sewer main.*328 LF/);

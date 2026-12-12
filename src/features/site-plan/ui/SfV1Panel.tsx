@@ -1,13 +1,14 @@
 /**
  * By-right subdivision panel (sf_v1, 2026-10-27): what the generator drew
  * from the district's own standards, graded by its own tests. The tests, the
- * fails and the notes are the honesty of the answer and are shown verbatim.
+ * fails and the notes are shown with the current driveway measurement on one-lot plans.
  * An override — a lot module, the floodway-only fill scenario — is a second
  * answer the user asks for here, and the result is labelled as one.
  */
 import { useState } from 'react';
 import type { HoleOverlap, SfV1AutoBest, SfV1DeepProgress, SfV1Options, SfV1Summary, SfV1Test } from '../api/sfV1Plan';
 import { densityText, siteAcres } from '../api/siteAcres';
+import { driveNotes } from './driveLength';
 import { FILL_BANDS, withoutFlood, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
 
 /** What the by-right generator does not evaluate, named beside its passing checks (the scope's P0.2). */
@@ -135,7 +136,9 @@ export function SfV1Panel({
   housing,
   imperviousNow = null,
   countLimit = null,
+  singleDriveFt,
 }: {
+  singleDriveFt?: number | null | undefined;
   /** why the plan draws far fewer lots than the district's maximum (the land held out), the same line the project
    *  header shows under the lot count; its action runs through `onOverride` */
   countLimit?: CountLimitLine | null;
@@ -207,7 +210,7 @@ export function SfV1Panel({
   // and is not planned…"); the panel already says it once from remainder_ac, so the note is not repeated.
   const remainderShown = summary.remainder != null && summary.lots > 0;
   const deadEndText = `${summary.deadEnds != null ? ` · ${summary.deadEnds} dead end${summary.deadEnds === 1 ? '' : 's'}` : ''}${summary.deadEndMaxFt != null && summary.deadEndMaxFt > 0 ? ` (max ${Math.round(summary.deadEndMaxFt)} ft)` : ''}`;
-  const otherNotes = summary.notes.filter(n => n !== steep && !(remainderShown && isRemainderNote(n)));
+  const otherNotes = driveNotes(summary.notes.filter(n => n !== steep && !(remainderShown && isRemainderNote(n))), singleDriveFt);
   // An answer that drew nothing on steep ground the engine did not remark on
   // (930 Morton Mill Rd: 28.5% mean slope, "no lot of 20000 sf fits"): the
   // DEM's figures, so the lot module is not blamed alone.
