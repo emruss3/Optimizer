@@ -7,6 +7,7 @@ import type { ViewportState } from '../../hooks/useViewport';
 import { ElementService } from '../../services/elementService';
 import { feetToMeters, metersToFeet } from '../../engine/units';
 import { computeUnitTicks, corridorLine, edgeDimensions, pickScaleBarFt, longestEdgeAngle, sortByZOrder, setbackLabelIndices, pointsAlongSegment, computeCurbCut, townhomeSlices } from './planRendering';
+import { apartmentLegendRows } from './apartmentLegend';
 import { computeFloorplate, DEFAULT_CORRIDOR_M, UNIT_COLORS } from './unitLayout';
 import { buriedWallTicks, BURIED_WALL_COLOR, BURIED_WALL_LABEL } from '../../features/site-plan/scene/buriedWall';
 import { entryRouteLabel, entryRouteMarks, ENTRY_ROUTE_COLOR, isEntryRouteKind, type EntryRouteKind } from '../../features/site-plan/scene/entryRoute';
@@ -1549,17 +1550,10 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     // An empty sheet (0 new lots, a skipped parcel) keys no dwellings at all
     // (6211 Brownlee Dr, 2026-11-06: "Studio · 550 SF" over existing conditions).
     const unitRows: Array<[string, string]> = thEl
-      ? [[`Townhome${thW ? ` · ${Math.round(thW)} ft wide` : ''}`, UNIT_COLORS['townhome']]]
+      ? [[`Townhome${thW ? ` · ${Math.round(thW)} ft wide` : ''}`, UNIT_COLORS['townhome']!]]
       : allHouses
       ? [['House (one per lot)', '#3B82F6']]
-      : dwellings.length === 0
-      ? []
-      : [
-          ['Studio · 550 SF', UNIT_COLORS['studio']],
-          ['1 Bed · 700 SF', UNIT_COLORS['1br']],
-          ['2 Bed · 1,100 SF', UNIT_COLORS['2br']],
-          ['3 Bed · 1,600 SF', UNIT_COLORS['3br']],
-        ];
+      : apartmentLegendRows(dwellings);
     // A subdivision is streets, alleys, lots and courts — the apartment mix
     // and parking vocabulary would misdescribe it (audit §7b: "the legend
     // has no vocabulary for ROW, alley, courtyard"). Colors match the
@@ -1593,7 +1587,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       : [
           ...unitRows,
           // townhomes and houses have no corridor core
-          ...(thEl || allHouses ? [] : [['Core / stairs', '#94A3B8'] as [string, string]]),
+          ...(thEl || allHouses || !unitRows.length ? [] : [['Core / stairs', '#94A3B8'] as [string, string]]),
           ['Parking', '#E2E8F0'],
           ['Drive / aisle', '#9AA8B8'],
           ['Open space', '#BBF7D0'],

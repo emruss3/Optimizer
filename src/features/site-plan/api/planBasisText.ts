@@ -1,17 +1,31 @@
+import type { SiteMetrics } from '../../../engine/types';
 import { captureBasisParts, type CaptureBasis } from './maxBuildout';
 
 /**
  * The engine's plan basis as a person reads it. The engine writes it for a log: "plan feedback: {} Achieved 111127
  * GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking_land; access connected." (1011 21st Ave N,
  * 2026-12-11, audit item 4: raw JSON in text people read). This drops JSON objects and arrays, puts thousands
- * separators in whole numbers of five digits or more, and turns snake_case words into words. It removes no word but a
- * JSON value's label, and no figure but a JSON value and the engine's unnamed capture after "Achieved N GSF": that
+ * separators in whole numbers of five digits or more, and turns snake_case words into words. It replaces the preliminary
+ * home estimate with the final plan and drops the unnamed capture after "Achieved N GSF". That
  * "(100.0%)" is the floor area over the generator's own target, and stood on the line beside the page's capture of the
  * floor-area maximum ("46% capture") as a second capture with no basis named (12-11, round 3).
  */
-export function readablePlanBasis(raw: string | null | undefined): string | null {
+export function readablePlanBasis(
+  raw: string | null | undefined,
+  metrics?: Pick<SiteMetrics, 'totalUnits' | 'totalBuiltSF'> | null,
+): string | null {
   if (raw == null) return null;
   let s = String(raw);
+  // The generator writes this estimate before it sizes the mix. Replace the whole estimate,
+  // including the old gross area per home, without changing targets, parking or access notes.
+  const homes = metrics?.totalUnits;
+  if (homes != null && Number.isSafeInteger(homes) && homes > 0) {
+    const gross = metrics?.totalBuiltSF;
+    const size = gross && Number.isFinite(gross) && gross > 0
+      ? ` (${Math.round(gross / homes).toLocaleString('en-US')} gross sq ft per home)` : '';
+    s = s.replace(/(^|·\s*)[\d,]+\s+units?\s*@\s*~?[\d,.]+\s+GSF(?:\/unit)?(?=\s*(?:·|$))/gi,
+      `$1${homes.toLocaleString('en-US')} ${homes === 1 ? 'home' : 'homes'}${size}`);
+  }
   // a labelled JSON value goes with its label, and only its label: at the start of the text or of a sentence the label
   // may be up to three words ("plan feedback: {}"); inside a sentence it is the one word before the colon ("Achieved
   // more homes with steer: {} 2 buildings" keeps "Achieved more homes with 2 buildings"). A bare one goes on its own.
