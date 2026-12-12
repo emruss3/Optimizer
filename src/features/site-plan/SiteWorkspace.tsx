@@ -5171,7 +5171,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result)
-    : selectedModel?.kind === 'rental' ? rentalInputIssue(selectedModel.selected.cases) : null;
+    : selectedModel?.kind === 'rental' ? selectedModel.selected.areaIssue ?? rentalInputIssue(selectedModel.selected.cases) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
   // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
   // until the plan is priced.

@@ -42,7 +42,8 @@ export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overr
   return selectedRentalHeadline(selectedRentalScenario(planBasis, current, overrides), current);
 }
 
-export function selectedRentalHeadline({ basis, cases, model: r }: ReturnType<typeof selectedRentalScenario>, current: CaseName): DetailedHeadline {
+export function selectedRentalHeadline({ basis, cases, model: r, areaIssue }: ReturnType<typeof selectedRentalScenario>, current: CaseName): DetailedHeadline {
+  if (areaIssue) throw new Error(areaIssue);
   const v = cases[current];
   const land = residualLand(basis.program, v);
   const down = residualLand(basis.program, cases.Downside);

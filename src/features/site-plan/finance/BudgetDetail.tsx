@@ -82,10 +82,12 @@ export const BudgetDetail: React.FC<{
   /** the hard total is the buildings only: this plan's site work is on its own line (Separate site construction) */
   sitePriced?: boolean;
   sitework?: number;
+  /** Show source lines and fixed inputs without allocating an invalid residential program. */
+  inputsOnly?: boolean;
   onEdit: EditLine;
   /** for tests */
   initial?: BudgetTemplate;
-}> = ({ hardTotal, softTotal, contingency, devFee, gsf, units, edits, sitework = 0, sitePriced = false, onEdit, initial }) => {
+}> = ({ hardTotal, softTotal, contingency, devFee, gsf, units, edits, sitework = 0, sitePriced = false, inputsOnly = false, onEdit, initial }) => {
   const [tpl, setTpl] = useState<BudgetTemplate | null>(initial ?? null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -129,7 +131,7 @@ export const BudgetDetail: React.FC<{
       {construction <= 0 && <p className="text-sm text-gray-600">Soft-cost line edits apply when construction cost is above zero.</p>}
       <table className="w-full text-[13.5px] tabular-nums">
         <thead className="text-[12px] text-gray-500"><tr className="border-b border-gray-200">
-          <th className="px-2 py-1.5 text-left font-medium">Line</th><th className={head}>Amount</th><th className={head}>$ / GSF</th><th className={head}>$ / unit</th><th className={head}>Share</th><th className="px-2 py-1.5 text-left font-medium">Source</th>
+          <th className="px-2 py-1.5 text-left font-medium">Line</th><th className={head}>Amount</th>{!inputsOnly && <><th className={head}>$ / GSF</th><th className={head}>$ / unit</th><th className={head}>Share</th></>}<th className="px-2 py-1.5 text-left font-medium">Source</th>
         </tr></thead>
         {groups.map(g => {
           const sub = g.rows.reduce((s, r) => s + r.amount, 0);
@@ -147,20 +149,21 @@ export const BudgetDetail: React.FC<{
                     <span className="ml-1 text-[12px] font-normal text-gray-500">{g.rows.length} lines{nEdited ? ` · ${nEdited} edited` : ''}</span>
                   </button>
                 </td>
-                <td className="px-2 py-1.5 text-right">{usd0(sub)}</td><td className="px-2 py-1.5 text-right">{perSf(sub)}</td><td className="px-2 py-1.5 text-right">{perUnit(sub)}</td>
-                <td className="px-2 py-1.5 text-right">{g.kind === 'soft' ? ofConstruction(sub) : `${pct(sub / Math.max(1, hardTotal))} of hard`}</td>
+                {inputsOnly ? <td /> : <><td className="px-2 py-1.5 text-right">{usd0(sub)}</td><td className="px-2 py-1.5 text-right">{perSf(sub)}</td><td className="px-2 py-1.5 text-right">{perUnit(sub)}</td>
+                <td className="px-2 py-1.5 text-right">{g.kind === 'soft' ? ofConstruction(sub) : `${pct(sub / Math.max(1, hardTotal))} of hard`}</td></>}
                 <td className="px-2 py-1.5 text-left text-[12px] font-normal text-gray-500">{g.kind === 'hard' ? tpl.source.project : 'Owner budget categories'}</td>
               </tr>
               {isOpen && g.rows.map(r => (
                 <tr key={r.id} className="border-b border-gray-100 text-gray-800">
                   <td className="py-1 pl-8 pr-2 text-left">{r.line.line}</td>
                   <td className="px-2 py-1 text-right">
-                    <Amount value={r.amount} disabled={g.kind === 'hard' ? gsf <= 0 : construction <= 0} edited={edits[r.id] != null} label={r.line.line} testid={`fin5-bd-line-${r.id.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
+                    {inputsOnly && edits[r.id] == null && base !== 0 ? '—' :
+                    <Amount value={inputsOnly ? edits[r.id] ?? 0 : r.amount} disabled={inputsOnly || (g.kind === 'hard' ? gsf <= 0 : construction <= 0)} edited={edits[r.id] != null} label={r.line.line} testid={`fin5-bd-line-${r.id.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
                       onSet={v => onEdit({ id: r.id, amount: v, share: r.share, previous: r.amount, total: base, editedAmounts })}
-                      onReset={() => onEdit({ id: r.id, amount: null, share: r.share, previous: r.amount, total: base, editedAmounts })} />
+                      onReset={() => onEdit({ id: r.id, amount: null, share: r.share, previous: r.amount, total: base, editedAmounts })} />}
                   </td>
-                  <td className="px-2 py-1 text-right">{perSf(r.amount)}</td><td className="px-2 py-1 text-right">{perUnit(r.amount)}</td>
-                  <td className="px-2 py-1 text-right">{pct(r.amount / Math.max(1, base))}</td>
+                  {!inputsOnly && <><td className="px-2 py-1 text-right">{perSf(r.amount)}</td><td className="px-2 py-1 text-right">{perUnit(r.amount)}</td>
+                  <td className="px-2 py-1 text-right">{pct(r.amount / Math.max(1, base))}</td></>}
                   <td className="px-2 py-1 text-left text-[12px] text-gray-600">
                     {edits[r.id] != null ? 'Edited here' : r.line.chosen ? <><span className="mr-1 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>{r.line.source}</>
                       : r.line.source ?? `${tpl.source.project} schedule of values: ${usd0(r.line.amount)} (${pct(r.line.share)})`}
@@ -170,11 +173,11 @@ export const BudgetDetail: React.FC<{
             </tbody>
           );
         })}
-        <tbody>
+        {!inputsOnly && <tbody>
           <tr className="border-b border-gray-100 text-gray-800"><td className="px-2 py-1.5 text-left">Hard cost contingency</td><td className="px-2 py-1.5 text-right">{usd0(contingency)}</td><td className="px-2 py-1.5 text-right">{perSf(contingency)}</td><td className="px-2 py-1.5 text-right">{perUnit(contingency)}</td><td className="px-2 py-1.5 text-right">{ofConstruction(contingency)}</td><td className="px-2 py-1.5 text-left text-[12px] text-gray-600">The contingency input below</td></tr>
           <tr className="border-b border-gray-100 text-gray-800"><td className="px-2 py-1.5 text-left">Developer fee</td><td className="px-2 py-1.5 text-right">{usd0(devFee)}</td><td className="px-2 py-1.5 text-right">{perSf(devFee)}</td><td className="px-2 py-1.5 text-right">{perUnit(devFee)}</td><td className="px-2 py-1.5 text-right">{ofConstruction(devFee)}</td><td className="px-2 py-1.5 text-left text-[12px] text-gray-600">The developer fee input below</td></tr>
           <tr className="font-semibold text-gray-900" data-testid="fin5-bd-total"><td className="px-2 py-1.5 text-left">Construction, soft costs and fee{sitework > 0 ? ' excluding separate sitework' : ''}</td><td className="px-2 py-1.5 text-right">{usd0(total)}</td><td className="px-2 py-1.5 text-right">{perSf(total)}</td><td className="px-2 py-1.5 text-right">{perUnit(total)}</td><td /><td className="px-2 py-1.5 text-left text-[12px] font-normal text-gray-500">Land, closing, fees, carry and financing are in Project uses</td></tr>
-        </tbody>
+        </tbody>}
       </table>
       <p className="mt-2 text-[11.5px] text-gray-500">
         Template: {tpl.source.project} ({tpl.source.units} units, {Math.round(tpl.source.gsf).toLocaleString('en-US')} GSF{tpl.source.contractor ? `, ${tpl.source.contractor}` : ''}), {tpl.source.document}. Hard-cost shares exclude its change orders (this model carries contingency separately).{sitePriced ? ' Its site work lines are left out: the building cost here is vertical only, and site work for this plan is on its own line, Separate site construction.' : ''} Editing a line keeps the other lines at their original shares. Changing or resetting an overall rate clears its line edits for this case.
