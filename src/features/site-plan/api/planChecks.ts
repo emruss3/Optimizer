@@ -293,7 +293,10 @@ export function sectionVerdict(own: ReadonlyArray<{ pass: boolean; notEvaluated?
     subject ? subject.result : null,
     noAccess ? (noAccess.id === 'access.street' ? `no street access: ${noAccess.result}` : `no parking a car can reach: ${noAccess.result}`) : null,
   ].filter(Boolean);
+  // A skipped utility check is still visible in the table. Count it in the heading too.
   const text = parts.length ? parts.join(' · ')
+    : group === 'utilities' && graded.length > 0 && graded.length < own.length
+      ? `${graded.length} passed · ${own.length - graded.length} not evaluated`
     : graded.length === 1 ? `the 1 ${group} check passes`
     : graded.length ? `all ${graded.length} ${group} checks pass`
     : 'not evaluated';

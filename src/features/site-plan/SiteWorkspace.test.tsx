@@ -21,6 +21,9 @@ import { ChunkLoadError } from '../../lib/staleBuild';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
 import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
 import { thV3ToElements } from './api/thV3Plan';
+import * as pricing from './api/planFinancials';
+import * as sources from './finance/sources';
+import { HEIMAN_SRC } from './finance/__fixtures__/heimanForSale';
 import { planRevision } from './scene/buildScene';
 import delk from './api/__fixtures__/delk-675423.json';
 import podium from './render3d/__fixtures__/21st-ave-n-553602-podium.json';
@@ -200,11 +203,6 @@ vi.mock('./ui/ParametersPanel', () => ({
       {savedPlansFixture.plans.map(plan => <button key={plan.id} type="button" onClick={() => props.onLoadPlan(plan)}>Open {plan.name}</button>)}
       {savedPlansFixture.plans.length > 0 && <button type="button" onClick={() => props.onSavePlan('copy')}>Save a copy</button>}
     </>
-  ),
-}));
-vi.mock('./ui/ResultsPanel', () => ({
-  default: (props: { violations?: Array<{ code: string }> }) => (
-    <div data-testid="violations">{(props.violations ?? []).map(v => v.code).join(',')}</div>
   ),
 }));
 vi.mock('../../hooks/useSitePlans', () => ({
@@ -916,6 +914,37 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
 
   beforeEach(() => {
     compileMock.mockImplementation(async (_fid, use) => ctxResp(use, `ctx-${use}`));
+  });
+
+  it('LIVE-5: opening Results first shows the priced townhome area and Financials reuses that answer', async ({ onTestFinished }) => {
+    // Ponder's two areas on c1b9152c with synthetic dollars and the test parcel's generated footprints.
+    sfV1CandMock.mockResolvedValue({ data: cand(58), error: null });
+    thV3Mock.mockResolvedValue({ data: { ...thPlan(58).data, site_acres: 4 }, error: null });
+    const price = vi.spyOn(pricing, 'fetchPlanFinancials').mockResolvedValue({
+      available: true, product: 'th', units: 58, uses: { sitework: 2000000 }, revenue: { gross_sales: 34800000 },
+      budget: [{ line: 'Vertical construction', qty: 119828 }],
+    });
+    const land = vi.spyOn(pricing, 'fetchPlanLandValue').mockResolvedValue({ available: false, reason: 'not in this test' });
+    const pending = deferred<sources.ProformaSources>();
+    const source = vi.spyOn(sources, 'fetchProformaSources').mockReturnValue(pending.promise);
+    onTestFinished(() => { price.mockRestore(); land.mockRestore(); source.mockRestore(); });
+
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(price).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(price.mock.calls[0]?.[1]).toMatchObject({ product: 'th', metrics: { units: 58 } });
+    expect(source).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('dock-tab-results'));
+    expect(await screen.findByTestId('results-built-sf')).toHaveTextContent('139,200');
+    expect(screen.getByTestId('results-heated-sf')).toHaveTextContent('Loading');
+    expect(source).toHaveBeenCalledWith(669046);
+    await act(async () => pending.resolve(HEIMAN_SRC));
+    expect(screen.getByTestId('results-heated-sf')).toHaveTextContent('119,828');
+    expect(screen.getByTestId('results-built-basis')).toHaveTextContent('58 homes averaging 2,066 heated sq ft');
+
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(await screen.findByTestId('fs-basis')).toHaveTextContent('58 townhomes · 2,066 modeled heated SF per home');
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(price).toHaveBeenCalledTimes(1);
   });
 
   it('LIVE-5: reopening a townhome layout recounts parking from that version and restores missing gross SF', async () => {

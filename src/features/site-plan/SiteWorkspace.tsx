@@ -5185,7 +5185,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     })();
     return () => { live = false; };
   }, [gradingWanted, viewMode, scene, topo, readPlanGrade, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, allInHardCost, frontageLocal]);
-  const sourcesWanted = proformaSourcesWanted({ projectTab, dockOpen, dockTab });
+  const sourcesWanted = proformaSourcesWanted({ projectTab, dockOpen, dockTab, townhome: financialsSheet?.kind === 'th' && !!thParking });
   useEffect(() => {
     if (!sourcesWanted || contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -7840,6 +7840,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   // the panel works out costs and returns from the metrics: a first layout is not priced (firstLayout.ts)
                   metrics={placeholderOnSheet ? null : metrics}
                   townhomeParking={thParking}
+                  townhomeAreaPending={sourcesWanted && !!pricedFin && (!sourcesForParcel || sourcesForParcel.status === 'loading')}
                   townhomeValues={financialsSheet?.kind === 'th' && selectedModel?.kind === 'sale' && !saleBlockReason ? selectedModel.values : null}
                   detailed={detailed}
                   onOpenFinancials={() => setProjectTab('financials')}
