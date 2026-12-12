@@ -25,9 +25,9 @@ export type FillAllLotsOptions = {
   houseIds?: readonly string[] | null;
   /** Include lots that already have a suggested/chosen home (replace). Default: empty pads only. */
   replaceExisting?: boolean;
-  maxHeightFt?: number | null;
-  maxStories?: number | null;
-  siteBoundary?: Element['geometry'] | null;
+  maxHeightFt?: number | null | undefined;
+  maxStories?: number | null | undefined;
+  siteBoundary?: Element['geometry'] | null | undefined;
 };
 
 export type FillLotReport = {

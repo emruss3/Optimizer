@@ -111,10 +111,10 @@ export default function FillAllLotsPanel({
               const planned = planFillAllLots(elements, designs, {
                 targets,
                 noAdjacentRepeat: noAdjacent,
-                houseIds: scope === 'selection' && selectedHouseIds.length ? selectedHouseIds : null,
-                siteBoundary,
-                maxHeightFt,
-                maxStories,
+                ...(scope === 'selection' && selectedHouseIds.length ? { houseIds: selectedHouseIds } : {}),
+                ...(siteBoundary != null ? { siteBoundary } : {}),
+                ...(maxHeightFt != null ? { maxHeightFt } : {}),
+                ...(maxStories != null ? { maxStories } : {}),
               });
               setLastCounts(planned.counts);
               if (!planned.requests.length) {
