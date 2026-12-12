@@ -2603,6 +2603,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         const parts = lobes.map(([x, y, z, r], k) => {
           const g = new THREE.IcosahedronGeometry(r, detail);
           const p = g.getAttribute('position') as THREE.BufferAttribute;
+          // Three gives unsubdivided faces flat normals. Keep the round shading of the
+          // original sphere before the noise and offsets change the crown's outline.
+          if (detail === 0) {
+            g.setAttribute('normal', p.clone());
+            g.normalizeNormals();
+          }
           for (let i = 0; i < p.count; i++) {
             const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
             const f = 1 + 0.16 * Math.sin(vx * 7.1 + k * 1.7) * Math.cos(vy * 6.3 + k) + 0.1 * Math.sin(vz * 9.7 + k * 2.3);
@@ -2654,8 +2660,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         plant(nearby.filter(p => !nearSet.has(p)), 'surrounding-trees', true);
         plant(beyond, 'far-trees', false);
       } else {
-        stand(nearby.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1], [0.58, 0.2, 0.06, 0.68], [-0.46, 0.36, -0.04, 0.64], [0.05, -0.55, 0.1, 0.6]], 1), 'surrounding-trees', true);
-        stand(beyond.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1]], 1), 'far-trees', false);
+        // The viewer paints these placeholders before the tree portraits load.
+        const detail = opts.interactive && !opts.keepParts ? 0 : 1;
+        stand(nearby.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1], [0.58, 0.2, 0.06, 0.68], [-0.46, 0.36, -0.04, 0.64], [0.05, -0.55, 0.1, 0.6]], detail), 'surrounding-trees', true);
+        stand(beyond.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1]], detail), 'far-trees', false);
       }
     }
 
