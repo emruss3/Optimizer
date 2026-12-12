@@ -369,6 +369,37 @@ describe('generateMfSitePlanV2 rework-to-fit (MF-3, MAX-6: 468 Ponder Pl, 101 ho
     expect(reworkToFitWarning(plan, 117)).toBeNull();
   });
 
+  it('does not queue a redraw for an obsolete solve or a drag preview', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    const onRework = vi.fn();
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { canRework: () => false, onRework });
+    expect(plan).toEqual(pending);
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(onRework).not.toHaveBeenCalled();
+  });
+
+  it('stops before leveling if another solve takes over during the redraw', async () => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { ...updated, leveling: { pending: true } } } });
+    const canRework = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    expect(await generateMfSitePlanV2(659461, 'ctx-1', { canRework })).toEqual(pending);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the first layout and count when the sheet rejects the leveled redraw geometry', async () => {
+    rpcMock.mockResolvedValueOnce({ data: pending, error: null }).mockResolvedValueOnce({ data: updated, error: null });
+    invokeMock.mockReset().mockResolvedValueOnce({ data: { data: { ...updated, leveling: { pending: true } } } });
+    const acceptRework = vi.fn(() => false);
+    const plan = await generateMfSitePlanV2(659461, 'ctx-1', { acceptRework });
+    expect(acceptRework).toHaveBeenCalledWith(updated);
+    expect(plan?.buildings).toEqual(pending.buildings);
+    expect(plan?.metrics?.units).toBe(117);
+    expect(reworkToFitWarning(plan, 117)?.state).toBe('failed');
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['transport error', { data: null, error: { message: 'timeout' } }],
     ['missing plan', { data: { data: null }, error: null }],
@@ -376,6 +407,7 @@ describe('generateMfSitePlanV2 rework-to-fit (MF-3, MAX-6: 468 Ponder Pl, 101 ho
     ['reduced homes', { data: { data: { ...updated, metrics: { units: 113 } } }, error: null }],
     ['wrong parcel', { data: { data: { ...updated, parcel_ogc_fid: 659512, leveling: { pending: true } } }, error: null }],
     ['wrong context', { data: { data: { ...updated, context_id: 'ctx-2', leveling: { pending: true } } }, error: null }],
+    ['wrong typology', { data: { data: { ...updated, typology: 'single_family' } }, error: null }],
     ['missing buildings', { data: { data: { ...updated, buildings: [] } }, error: null }],
   ] as const)('keeps the original layout and count with a visible warning on %s', async (_reason, answer) => {
     const onRework = vi.fn();

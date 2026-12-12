@@ -633,6 +633,22 @@ describe('SiteWorkspace: a rework-to-fit the engine did not run is said on the s
     rework_to_fit: { version: 'rework_to_fit_v2', skipped: 'no time left in this call for a redraw' },
   });
 
+  it('checks redraw footprints before replacing the original layout and cancels eligibility on close', async () => {
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    const { unmount } = render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(genV2Mock).toHaveBeenCalledTimes(1));
+    const options = genV2Mock.mock.calls[0]![2]!;
+    const canRework = options.canRework as () => boolean;
+    const accept = options.acceptRework as (plan: MfPlanResponse) => boolean;
+    const original = serverResp('ctx-mf');
+    const building = original.buildings![0]!;
+    expect(canRework()).toBe(true);
+    expect(accept({ ...original, buildings: [building, { ...building, i: 2 }] })).toBe(false);
+    expect(accept(original)).toBe(true);
+    unmount();
+    expect(canRework()).toBe(false);
+  });
+
   it('shows the rework target until the long request ends and warns when the original layout is kept', async () => {
     const response = deferred<void>();
     genV2Mock.mockImplementationOnce(async (_fid, ctxId, options) => {

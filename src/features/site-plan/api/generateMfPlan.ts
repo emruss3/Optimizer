@@ -1944,7 +1944,13 @@ export function planFailureCause(error: { code?: string | null; message?: string
 export async function generateMfSitePlanV2(
   ogcFid: number,
   contextId: string,
-  opts: MfGenerateOptions & { onRework?: (work: { homes: number | null } | null) => void } = {}
+  opts: MfGenerateOptions & {
+    onRework?: (work: { homes: number | null } | null) => void;
+    /** A superseded solve or a drag preview must not queue a long redraw. */
+    canRework?: () => boolean;
+    /** Keep the first layout if the redraw cannot be drawn safely on this sheet. */
+    acceptRework?: (plan: MfPlanResponse) => boolean;
+  } = {}
 ): Promise<MfPlanResponse | null> {
   lastPlanFailure = null;
   try {
@@ -1994,7 +2000,7 @@ export async function generateMfSitePlanV2(
     if (!data) return null;
     const first = needsRework(data) ? data : await level(data, args.p_persist);
     // Only mf_rework_pending.on produces this instruction. Never poll a second pending answer.
-    if (first.error || !needsRework(first)) return first;
+    if (first.error || !needsRework(first) || opts.canRework?.() === false) return first;
     const rework = first.rework_to_fit!;
     const minimum = Math.max(planHomesOf(first.metrics) ?? 0, rework.target_homes ?? 0);
     const failed = (): MfPlanResponse => ({
@@ -2002,9 +2008,10 @@ export async function generateMfSitePlanV2(
     });
     const validRedraw = (plan: MfPlanResponse) => {
       const homes = planHomesOf(plan.metrics);
-      return !plan.error && !!plan.buildings?.length && homes != null && homes > 0 && homes >= minimum &&
+      return !plan.error && Array.isArray(plan.buildings) && plan.buildings.length > 0 && homes != null && homes > 0 && homes >= minimum &&
         (plan.parcel_ogc_fid == null || plan.parcel_ogc_fid === ogcFid) &&
         (plan.context_id == null || plan.context_id === contextId) &&
+        (plan.typology == null || plan.typology === args.p_typology) &&
         !plan.rework_to_fit?.skipped && !needsRework(plan);
     };
     opts.onRework?.({ homes: minimum || null });
@@ -2013,12 +2020,14 @@ export async function generateMfSitePlanV2(
         p_ogc_fid: ogcFid, p_rework: rework, p_typology: args.p_typology, p_seed: args.p_seed,
         p_pins: args.p_pins, p_parent: args.p_parent, p_context_id: contextId,
       });
+      if (opts.canRework?.() === false) return first;
       if (redraw.error || !redraw.data || redraw.data.error) return failed();
       // A switch turned off mid-request returns only a skipped record, never a replacement layout.
       if (redraw.data.rework_to_fit?.skipped) return { ...first, rework_to_fit: redraw.data.rework_to_fit };
       if (!validRedraw(redraw.data)) return failed();
       const result = await level(redraw.data, false, validRedraw);
-      return validRedraw(result) && !needsLeveling(result) ? result : failed();
+      if (!validRedraw(result) || needsLeveling(result) || opts.acceptRework?.(result) === false) return failed();
+      return result;
     } catch {
       return failed();
     } finally {

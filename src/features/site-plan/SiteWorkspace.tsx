@@ -121,7 +121,7 @@ import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
 import { reworkToFitWarning } from './api/reworkToFit';
 import ReworkToFitNotice from './ui/ReworkToFitNotice';
-import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, SCHEMES_MONEY_LIMIT, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, SCHEMES_MONEY_LIMIT, type MfCandidate, type MfPin, type MfMoney, type MfAiPick, type MfPlanResponse } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -553,7 +553,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // replace the current plan).
   const mfRunSeqRef = useRef(0);
   const [mfRework, setMfRework] = useState<{ run: number; fid: number; homes: number | null } | null>(null);
-  useEffect(() => { mfRunSeqRef.current += 1; }, [contextOgcFid]);
+  useEffect(() => {
+    mfRunSeqRef.current += 1;
+    return () => { mfRunSeqRef.current += 1; };
+  }, [contextOgcFid]);
   // The single-family seed was asked for the one house and could not place it.
   const [sfSeedError, setSfSeedError] = useState<string | null>(null);
   // The compile's physical verdict when it blocks a by-right use (the floodplain).
@@ -1177,6 +1180,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const archived = opts.optionReplay?.archivedOptionNumber ? opts.optionReplay : null;
     const comparisonKey = (pins: MfPin[]) => JSON.stringify([contextOgcFid, effectiveContextId, snapshot?.context_hash ?? null, effectiveProduct, opts.seed, pins]);
     const remembered = opts.reuseLayout && lastMfLayout.current?.key === comparisonKey(opts.pins ?? []) ? lastMfLayout.current.response : null;
+    const checkLayout = (resp: MfPlanResponse, fallbackFrontage: ParcelFrontage | null = null) => {
+      // Two payload families render here: the default seed generator (native
+      // EPSG:2274 structures[], dual parking ratios) and the legacy search
+      // core at *_search (4326 geoms, full metrics). Family-aware mapping.
+      const mapped = isSeedFamilyResponse(resp)
+        ? seedFamilyPlanToElements(resp, {
+            // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
+            house: (resp as { typology?: string }).typology === 'single_family',
+            parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+            frontageLines: frontageLinesInPlanFrame(frontageRef.current ?? fallbackFrontage),
+          })
+        : mfPlanToElements(resp);
+      return { mapped, validation: validatePlanElements(mapped.elements) };
+    };
+    let checkedRedraw: ReturnType<typeof checkLayout> | undefined;
     let resp = remembered ?? (archived ? await readMfCandidateArchive(contextOgcFid, archived)
       : effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
       ? await (async () => {
@@ -1209,6 +1227,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             ...(opts.parentId !== undefined ? { parentId: opts.parentId } : {}),
             ...(opts.persist !== undefined ? { persist: opts.persist } : {}),
             ...(snapshot?.context.typology !== undefined ? { typology: snapshot.context.typology } : {}),
+            canRework: () => !opts.preview && !stale(),
+            acceptRework: plan => {
+              const checked = checkLayout(plan);
+              if (!checked.validation.ok || !checked.mapped.elements.some(el => el.type === 'building')) return false;
+              checkedRedraw = checked;
+              return true;
+            },
             onRework: work => {
               if (!stale()) setMfRework(work ? { run, fid: contextOgcFid, homes: work.homes } : null);
             },
@@ -1298,22 +1323,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     const recoveredFrontage=archived && !frontageRef.current ? await fetchParcelFrontage(contextOgcFid) : null;
     if (stale()) return false;
-    // Two payload families render here: the default seed generator (native
-    // EPSG:2274 structures[], dual parking ratios) and the legacy search
-    // core at *_search (4326 geoms, full metrics). Family-aware mapping.
-    const mapped = isSeedFamilyResponse(resp)
-      ? seedFamilyPlanToElements(resp, {
-          // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
-          house: (resp as { typology?: string }).typology === 'single_family',
-          parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
-          frontageLines: frontageLinesInPlanFrame(frontageRef.current ?? recoveredFrontage),
-        })
-      : mfPlanToElements(resp);
-
-    // Zero-overlap invariant: server plans are validated before they can
-    // render, same as the worker path. An invalid candidate is re-solved once
-    // with a different seed; if that also fails it is REJECTED, not rendered.
-    const validation = validatePlanElements(mapped.elements);
+    // The redraw already passed this same gate before replacing the first layout.
+    const { mapped, validation } = checkedRedraw ?? checkLayout(resp, recoveredFrontage);
     if (!validation.ok) {
       // An archived option cannot be replayed with a different seed after a rejection.
       if (opts.optionReplay) {
