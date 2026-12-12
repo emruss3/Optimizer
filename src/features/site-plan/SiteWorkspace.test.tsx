@@ -16,10 +16,11 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
-import { seedFamilyPlanToElements, type MfCandidate, type MfPlanResponse } from './api/generateMfPlan';
+import { mfPlanToElements, seedFamilyPlanToElements, type MfCandidate, type MfPlanResponse } from './api/generateMfPlan';
 import { ChunkLoadError } from '../../lib/staleBuild';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
 import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
+import { thV3ToElements } from './api/thV3Plan';
 import delk from './api/__fixtures__/delk-675423.json';
 
 // ── controllable async seams ────────────────────────────────────────────────
@@ -909,6 +910,164 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
     fireEvent.click(screen.getByTestId('layout-auto-back'));
     await waitFor(() => expect(screen.getByTestId('layout-choice').getAttribute('data-shown')).toBe('multifamily'));
     expect(screen.queryByTestId('layout-auto')).toBeNull();
+  });
+
+  describe('opening a saved layout during startup', () => {
+    beforeEach(() => {
+      const { elements, summary } = thV3ToElements(thPlan(3).data);
+      savedPlansFixture.plans = [{
+        id: 'saved', parcel_id: '669046', name: 'Saved row', elements, investment: null, violations: [],
+        is_favorite: false, created_at: '2026-12-12', updated_at: '2026-12-12', created_by: null,
+        metrics: { siteCoveragePct: 0, achievedFAR: 0, openSpacePct: 0, zoningCompliant: true,
+          totalUnits: 3, parkingRatio: 0, totalBuiltSF: 7200, stallsProvided: 0, violations: [], warnings: [] },
+        config: {
+          parcelId: '669046', buildableArea: RECT_3857,
+          zoning: { frontSetbackFt: 20, sideSetbackFt: 5, rearSetbackFt: 20 },
+          designParameters: { buildingTypology: 'bar', targetFAR: 1.5,
+            parking: { targetRatio: 1.5, stallWidthFt: 9, stallDepthFt: 18, aisleWidthFt: 24, adaPct: 2, evPct: 0 } },
+          homePlanner: { version: 1, assignments: [], shown: 'townhome', sf: null, th: summary,
+            imperviousBaseSf: null, sfOptions: {}, thOptions: {}, basis: summary.basisLine, lineage: null },
+        },
+      }];
+    });
+
+    const openDuringCompile = async () => {
+      const context = deferred<PlannerContextResponse | null>();
+      compileMock.mockImplementationOnce(() => context.promise);
+      const view = render(<SiteWorkspace parcel={PARCEL} />);
+      await waitFor(() => expect(compileMock).toHaveBeenCalledWith(669046, 'multi_family'));
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      return { context, view };
+    };
+    const saveRow = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+      expect(savedPlansFixture.save.mock.lastCall?.[0]).toMatchObject({
+        parcel_id: '669046', elements: savedPlansFixture.plans[0]!.elements,
+        metrics: { totalUnits: 3, totalBuiltSF: 7200 }, config: { homePlanner: { shown: 'townhome' } },
+      });
+    };
+
+    it('keeps the chosen drawing and both saves across every tab, then honors Generate', async () => {
+      const { context } = await openDuringCompile();
+      saveRow();
+      const revision = screen.getByTestId('project-revision-chip').getAttribute('title');
+      expect(revision).toBeTruthy();
+      fireEvent.click(screen.getByTestId('project-tab-compliance'));
+      await act(async () => context.resolve(ctxResp('multi_family', 'ctx-mf')));
+      expect(genV2Mock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('compliance-parking')).not.toHaveTextContent('60 required');
+      for (const tab of ['compliance', 'overview', 'financials', 'renders', 'documents', 'planner']) {
+        fireEvent.click(screen.getByTestId(`project-tab-${tab}`));
+        expect(window.location.search).toContain(`projectTab=${tab}`);
+        expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+      }
+      saveRow();
+      expect(savedPlansFixture.save).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByText('Run generate'));
+      await waitFor(() => expect(genV2Mock).toHaveBeenCalledWith(669046, 'ctx-mf', expect.anything()));
+      await waitFor(() => expect(screen.getByTestId('project-revision-chip').getAttribute('title')).not.toBe(revision));
+      fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+      expect(savedPlansFixture.save.mock.lastCall?.[0].metrics).toMatchObject({ totalUnits: 40, totalBuiltSF: 38430 });
+    });
+
+    it('ignores an earlier solve that finishes after Open', async () => {
+      const solve = deferred<MfPlanResponse>();
+      genV2Mock.mockReturnValueOnce(solve.promise);
+      render(<SiteWorkspace parcel={PARCEL} />);
+      await waitFor(() => expect(genV2Mock).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      await act(async () => solve.resolve(serverResp('ctx-multi_family')));
+      saveRow();
+    });
+
+    it('keeps an opened apartment plan when an earlier layout comparison favors townhomes', async () => {
+      const comparison = deferred<Awaited<ReturnType<typeof sfV1CandMock>>>();
+      sfV1CandMock.mockReturnValueOnce(comparison.promise);
+      const saved = savedPlansFixture.plans[0]!;
+      const { elements, metrics } = mfPlanToElements(serverResp('ctx-saved'));
+      const config = { ...saved.config };
+      delete config.homePlanner;
+      savedPlansFixture.plans = [{ ...saved, elements, metrics, config }];
+      render(<SiteWorkspace parcel={PARCEL} />);
+      await waitFor(() => expect(sfV1CandMock).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      await act(async () => comparison.resolve({ data: cand(44), error: null }));
+      expect(thV3Mock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+      expect(savedPlansFixture.save.mock.lastCall?.[0].elements).toEqual(elements);
+    });
+
+    it('still draws the next parcel automatically', async () => {
+      const { context, view } = await openDuringCompile();
+      await act(async () => context.resolve(ctxResp('multi_family', 'ctx-mf')));
+      const next = ctxResp('multi_family', 'ctx-next');
+      next.context.parcel_ogc_fid = 669047;
+      next.solver_brief.parcel_ogc_fid = 669047;
+      compileMock.mockResolvedValue(next);
+      genV2Mock.mockResolvedValueOnce({ ...serverResp('ctx-next'), parcel_ogc_fid: 669047 });
+      view.rerender(<SiteWorkspace parcel={{ ...(PARCEL as object), ogc_fid: 669047, id: '669047' } as never} />);
+      await waitFor(() => expect(genV2Mock).toHaveBeenCalledWith(669047, 'ctx-next', expect.anything()));
+    });
+
+    it('ignores Open for another parcel without suppressing the default', async () => {
+      savedPlansFixture.plans[0]!.parcel_id = '669047';
+      const { context } = await openDuringCompile();
+      expect(screen.queryByTestId('project-revision-chip')).toBeNull();
+      await act(async () => context.resolve(ctxResp('multi_family', 'ctx-mf')));
+      expect(genV2Mock).toHaveBeenCalledWith(669046, 'ctx-mf', expect.anything());
+    });
+
+    it('still blocks a rejected use and draws after an explicit use switch', async () => {
+      const { context } = await openDuringCompile();
+      await act(async () => context.resolve(ctxResp('multi_family', 'ctx-blocked', { generation_allowed: false })));
+      expect(screen.getByText('Generation blocked by legal or physical constraints')).toBeTruthy();
+      fireEvent.click(screen.getByText('Run generate'));
+      expect(genV2Mock).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'single_family' } });
+      await waitFor(() => expect(genSfMock).toHaveBeenCalled());
+    });
+
+    it('shows the failed-context warning without replacing a saved house plan with a fallback', async () => {
+      const context = deferred<PlannerContextResponse | null>();
+      compileMock.mockImplementationOnce(() => context.promise);
+      permittedUsesMock.mockResolvedValue(['single_family']);
+      const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+      const saved = savedPlansFixture.plans[0]!;
+      savedPlansFixture.plans = [{ ...saved, elements, metrics: null, config: { ...saved.config,
+        homePlanner: { ...saved.config.homePlanner!, sf: summary, th: null, shown: 'deep search' } } }];
+      render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS5' } as never} />);
+      await waitFor(() => expect(compileMock).toHaveBeenCalledWith(669046, 'single_family'));
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      await act(async () => context.resolve(null));
+      expect(screen.getByTestId('compile-blocked-banner')).toHaveTextContent('The zoning context compile failed');
+      expect(sfV1PlanMock).not.toHaveBeenCalled();
+      const retry = ctxResp('single_family', 'ctx-retry');
+      retry.context.legal.zoning_base = 'RS5';
+      compileMock.mockResolvedValue(retry);
+      fireEvent.click(screen.getByText('Retry context'));
+      await waitFor(() => expect(compileMock).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(sfV1PlanMock).toHaveBeenCalled());
+    });
+
+    it('retains the timeout warning and lifts it on late success without redrawing', async () => {
+      vi.useFakeTimers();
+      try {
+        const context = deferred<PlannerContextResponse | null>();
+        compileMock.mockImplementationOnce(() => context.promise);
+        render(<SiteWorkspace parcel={PARCEL} />);
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(compileMock).toHaveBeenCalledWith(669046, 'multi_family');
+        fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+        await act(async () => vi.advanceTimersByTimeAsync(12000));
+        expect(screen.getByText(/Retry context|Retry now/)).toBeTruthy();
+        await act(async () => context.resolve(ctxResp('multi_family', 'ctx-late')));
+        expect(screen.queryByText(/Retry context|Retry now/)).toBeNull();
+        expect(genV2Mock).not.toHaveBeenCalled();
+        saveRow();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('0 Todd Preis Dr: the competition skipped for the floodplain; the hold goes on the sheet beside the apartments and the panel says so', async () => {
