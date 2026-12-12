@@ -1,8 +1,7 @@
 // Highest and Best Use Analysis Service
 import { RegridZoningData } from '../types/zoning';
 import { SelectedParcel } from '../types/parcel';
-import { supabase } from '../lib/supabase';
-import { shareCall } from '../lib/shareCall';
+import { fetchPermittedUses } from '../features/site-plan/api/designContext';
 
 export interface HBUAlternative {
   use: string;
@@ -182,13 +181,9 @@ export class HBUAnalyzer {
    */
   private async fetchPermittedUsesFromZoningEngine(parcel: SelectedParcel): Promise<string[] | null> {
     const ogcFid = Number(parcel.ogc_fid);
-    if (!supabase || !Number.isFinite(ogcFid) || ogcFid <= 0) return null;
+    if (!Number.isFinite(ogcFid) || ogcFid <= 0) return null;
     try {
-      const data = await shareCall(`rpc:fn_resolve_permitted_uses:${JSON.stringify({ p_ogc_fid: ogcFid })}`, async () => {
-        const { data: row, error } = await supabase!.rpc('fn_resolve_permitted_uses', { p_ogc_fid: ogcFid });
-        if (error || row == null) return null;
-        return row;
-      });
+      const data = await fetchPermittedUses(ogcFid);
       if (data == null) return null;
       const asOfRight = (data as { feasible_uses_as_of_right?: unknown }).feasible_uses_as_of_right;
       if (!Array.isArray(asOfRight)) return null;

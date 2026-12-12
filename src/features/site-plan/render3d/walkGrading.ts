@@ -136,14 +136,18 @@ export function sectionWalk(id: string, kind: FinishedWalk['kind'], raw: Sample[
   const at=lookup(triangles,t=>t.bounds);
   const along=lookup(stations.slice(1).map((b,i)=>({a:stations[i]!,b})),q=>bounds([q.a.at,q.b.at]),widthM/2+3);
   const edge=(x:number,y:number, reach:number)=>{
-    let best=reach*reach,result: {z:number;distanceM:number;at:XY}|null=null;
-    for(const {a,b} of along(x,y)){
-      const dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1],ll=dx*dx+dy*dy;
+    let best=reach*reach,bk=-1,bt=0;
+    const list=along(x,y);
+    for(let k=0;k<list.length;k++){
+      const {a,b}=list[k]!,dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1],ll=dx*dx+dy*dy;
       const t=clamp(((x-a.at[0])*dx+(y-a.at[1])*dy)/ll);
       const dd=(x-a.at[0]-t*dx)**2+(y-a.at[1]-t*dy)**2;
-      if(dd<best){best=dd;result={z:a.z+(b.z-a.z)*t,distanceM:Math.sqrt(dd),at:[a.at[0]+t*dx,a.at[1]+t*dy]};}
+      if(dd<best){best=dd;bk=k;bt=t;}
     }
-    return result;
+    if(bk<0)return null;
+    // (the nearest worked out once, at the end: it was made anew for each nearer one found)
+    const {a,b}=list[bk]!,dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1];
+    return {z:a.z+(b.z-a.z)*bt,distanceM:Math.sqrt(best),at:[a.at[0]+bt*dx,a.at[1]+bt*dy] as XY};
   };
   return {id,kind,widthM,stations,sections:section,triangles,bounds:box,maxRunningPct,maxCrossPct,
     maxAdjustmentM:baseline?Math.max(...stations.map(p=>Math.abs(p.z-baseline(...p.at)))):0,
@@ -151,8 +155,11 @@ export function sectionWalk(id: string, kind: FinishedWalk['kind'], raw: Sample[
     heightAt(x,y){
       const [xmin,xmax,ymin,ymax]=box;
       if(x<xmin-.001||x>xmax+.001||y<ymin-.001||y>ymax+.001)return null;
-      for(const {pts:[p,q,r],bounds:[a,b,c,d]} of at(x,y)){
-        if(x<a-.001||x>b+.001||y<c-.001||y>d+.001)continue;
+      // (indexed, not destructured: the ground reads this a hundred thousand times a model)
+      const list=at(x,y);
+      for(let k=0;k<list.length;k++){
+        const t=list[k]!,bb=t.bounds,p=t.pts[0],q=t.pts[1],r=t.pts[2];
+        if(x<bb[0]-.001||x>bb[1]+.001||y<bb[2]-.001||y>bb[3]+.001)continue;
         const dx=q[0]-p[0],dy=q[1]-p[1],ex=r[0]-p[0],ey=r[1]-p[1],det=dx*ey-dy*ex;
         const u=((x-p[0])*ey-(y-p[1])*ex)/det, v=(dx*(y-p[1])-dy*(x-p[0]))/det;
         if(u>=-1e-7&&v>=-1e-7&&u+v<=1+1e-7) return p[2]+u*(q[2]-p[2])+v*(r[2]-p[2]);
@@ -163,12 +170,14 @@ export function sectionWalk(id: string, kind: FinishedWalk['kind'], raw: Sample[
 
 /** Extend only the local cut/fill around a finished walk. Vehicle pavement
  * and buildings are callers' exclusions, with no changed data off-site. */
-export function walkGround(walks: FinishedWalk[], x: number, y: number, base: number, tie: boolean) {
+export function walkGround(walks: FinishedWalk[], x: number, y: number, base: number, tie: boolean,
+  /** the walks were asked already with tie false and none has a top here: a walk whose bounds hold the point is not asked again */
+  noTop=false) {
   let result: number | null=null, nearest=Infinity, topZ: number | null=null;
   for(const w of walks){
     const [a,b,c,d]=w.bounds,fade=tie?3:0;
     if(x<a-fade||x>b+fade||y<c-fade||y>d+fade)continue;
-    const top=w.heightAt(x,y);
+    const top=noTop&&x>=a&&x<=b&&y>=c&&y<=d?null:w.heightAt(x,y);
     if(top!=null){topZ=topZ==null?top:Math.max(topZ,top);continue;}
     if(!tie)continue;
     const q=w.near(x,y);

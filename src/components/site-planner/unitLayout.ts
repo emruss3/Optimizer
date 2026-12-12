@@ -91,7 +91,7 @@ export const UNIT_COLORS: Record<string, string> = {
   townhome: '#A7D8B9', // sage — party-wall dwellings, distinct from flat types
 };
 
-const UNIT_LABELS: Record<string, string> = {
+export const UNIT_LABELS: Record<string, string> = {
   studio: 'Studio',
   '1br': '1 Bed',
   '2br': '2 Bed',

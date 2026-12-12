@@ -36,8 +36,12 @@ function fitFloorLine(floor: LedgerFloor, schedule: FloorScheduleCheck | null | 
     ? (floor.fitted === floor.outlines ? `all ${n2(floor.fitted)} pass the room fit` : `${n2(floor.fitted)} of them pass the room fit`)
     : `the room fit reads ${n2(floor.outlines)} home${floor.outlines === 1 ? '' : 's'} on ${own ? 'this floor' : `${floor.building}'s part`}, ${n2(floor.fitted)} pass`;
   const homes = `${said} · ${fitWords}`;
-  const ground = floor.basis === 'ground-floor' && givesHomes ? ' · ground floor: lobby and resident spaces in place of the homes nearest the elevators' : '';
-  return `${homes} · ${n(floor.fittedModuleSf)} SF modules of ${n(floor.footprintSf)} SF floor${ground}`;
+  // Read the rooms assigned by the plate. A walk-up can have a leasing office without an elevator lobby.
+  const rooms = floor.basis === 'ground-floor' && givesHomes
+    ? schedule?.buildings.find(b => b.building === floor.building)?.groundRooms : undefined;
+  const names = Object.keys(rooms ?? {}).filter(name => (rooms?.[name] ?? 0) > 0);
+  const ground = names.length ? ` · ${names.join(' and ')} in place of the homes on the typical floor` : '';
+  return `${homes} · ${n(floor.fittedModuleSf)} sq ft of modules on a ${n(floor.footprintSf)} sq ft floor${ground}`;
 }
 
 export const ApartmentFitLedger: React.FC<{ fit: Fit; countSaid?: boolean; schedule?: FloorScheduleCheck | null }> = ({ fit, countSaid = false, schedule = null }) => (

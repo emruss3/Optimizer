@@ -1,0 +1,34 @@
+-- Engine change: handoff C (mf_court_drive_tie) finds the drive mouth when the drive ends a few feet short of the line.
+-- Owner, 2026-12-12: "Make the drive reach the parcel line, or have C treat a drive end within about 5 ft of the line
+-- as the mouth." Chosen: the tolerance. Fresh app plans (Mt View 660125, 468 Ponder 659461, 1023 21st Ave N 553602)
+-- end the access drive 3.0 ft inside the parcel line; C looked for drives within 2 ft and returned no_street_mouth.
+-- The 2 ft became training.ai_config mf_court_drive_tie.mouth_tol_ft (absent = 2, the old behaviour; set to 5).
+-- The step at the mouth is still measured against the ground on the parcel line (st_closestpoint), and the street test
+-- (a TIGER street within street_max_ft) still applies, so a drive near a side lot line with no street is not a mouth.
+-- Migration 1 (eng_c_court_mouth_tol_2026_12_12): the patch, md5-guarded, anchors counted once each.
+do $patch$
+declare src text; a text[]; r text[]; i int; n int;
+begin
+  src := pg_get_functiondef('public.fn_mf_court_drive_tie(integer,jsonb)'::regprocedure);
+  if md5(src) <> 'fb83e6787a34c31b2bc8e1c956f1cd20' then raise exception 'fn_mf_court_drive_tie changed: %', md5(src); end if;
+  if position('mouth_tol_ft' in src) > 0 then raise exception 'already patched'; end if;
+  a := array[
+    $a$if not st_dwithin(m.g, st_boundary(pg), 2) then continue; end if;$a$,
+    $a$mc := st_centroid(st_intersection(st_boundary(m.g), st_buffer(st_boundary(pg), 2)));$a$];
+  r := array[
+    $r$if not st_dwithin(m.g, st_boundary(pg), coalesce((cfg->>'mouth_tol_ft')::float8, 2)) then continue; end if;$r$,
+    $r$mc := st_centroid(st_intersection(st_boundary(m.g), st_buffer(st_boundary(pg), coalesce((cfg->>'mouth_tol_ft')::float8, 2))));$r$];
+  for i in 1..array_length(a, 1) loop
+    n := (length(src) - length(replace(src, a[i], ''))) / length(a[i]);
+    if n <> 1 then raise exception 'anchor % found % times', i, n; end if;
+    src := replace(src, a[i], r[i]);
+  end loop;
+  execute src;
+end
+$patch$;
+-- Migration 2 (eng_c_court_mouth_tol_5ft_2026_12_12), switch still off:
+-- update training.ai_config set value = jsonb_set(value || '{"mouth_tol_ft": 5}'::jsonb, '{sources,mouth_tol_ft}',
+--   to_jsonb('owner 2026-12-12: a drive end within about 5 ft of the parcel line is the mouth (fresh app plans stop 3.0 ft short)'::text), true)
+--  where key = 'mf_court_drive_tie';
+-- Migration 3 (mf_court_drive_tie_on_2026_12_12), owner go-ahead 2026-12-12:
+-- update training.ai_config set value = value || '{"on": true}'::jsonb where key = 'mf_court_drive_tie';

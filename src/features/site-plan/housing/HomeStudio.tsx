@@ -586,7 +586,8 @@ export default function HomeStudio({
                   : `${fitsHere} of ${diagnosticRows.length} homes fit`}
               </span>
             )}
-            {!browsing && onFillAllLots && emptyLots > 0 && (
+            {/* Keep Fill mounted when empties hit 0 so All-lots / status stay visible after a fill. */}
+            {!browsing && onFillAllLots && houses.some(h => !h.properties.townhome) && (
               <FillAllLotsPanel
                 elements={elements}
                 designs={designs}

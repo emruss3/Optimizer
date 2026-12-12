@@ -315,7 +315,13 @@ const INDEX_MIN_VERTICES = 32, INDEX_BAND_M = 4, INDEX_CELL_M = 4;
 /** The distance the grading reads exactly, metres: beyond the street's 3:1 tie-in reach (about 41 m) a point is only ever
  *  "far". A point farther than this from every edge reads at least this. */
 export const RING_DISTANCE_EXACT_M = 64;
-interface RingIndex { x0: number; y0: number; x1: number; y1: number; bands: number[][]; gx0: number; gy0: number; nx: number; ny: number; cells: Map<number, number[] | number> }
+interface RingIndex { x0: number; y0: number; x1: number; y1: number; bands: number[][]; gx0: number; gy0: number; nx: number; ny: number; cells: Map<number, number[] | number>;
+  /** the cells by i * ny + j, where the grid is no more than 4 million cells (a Map lookup each read was a fifth of it) */
+  grid: Array<number[] | number | undefined> | null;
+  /** each 16 m square's edges (INDEX_BLOCK cells a side), by block key: those that can be nearest to some point in it */
+  blocks: Map<number, Int32Array> }
+/** cells a side of the squares whose edge lists the cells' own lists are taken from */
+const INDEX_BLOCK = 4;
 const ringIndexes = new WeakMap<object, RingIndex>();
 type AnyRing = ReadonlyArray<readonly [number, number] | [number, number]>;
 const edgeFrom = (r: AnyRing, e: number) => r[e === 0 ? r.length - 1 : e - 1]!;
@@ -324,8 +330,8 @@ const segmentDistance = (x: number, y: number, a: readonly [number, number], b: 
   const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
   return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
 };
-function ringIndex(r: AnyRing): RingIndex | null {
-  if (r.length < INDEX_MIN_VERTICES) return null;
+function ringIndex(r: AnyRing, min = INDEX_MIN_VERTICES): RingIndex | null {
+  if (r.length < min) return null;
   const known = ringIndexes.get(r);
   if (known) return known;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -337,7 +343,8 @@ function ringIndex(r: AnyRing): RingIndex | null {
     for (let k = Math.floor((Math.min(a[1], b[1]) - y0) / INDEX_BAND_M); k <= Math.floor((Math.max(a[1], b[1]) - y0) / INDEX_BAND_M); k++) bands[k]!.push(e);
   }
   const gx0 = x0 - RING_DISTANCE_EXACT_M, gy0 = y0 - RING_DISTANCE_EXACT_M;
-  const index = { x0, y0, x1, y1, bands, gx0, gy0, nx: Math.ceil((x1 + RING_DISTANCE_EXACT_M - gx0) / INDEX_CELL_M), ny: Math.ceil((y1 + RING_DISTANCE_EXACT_M - gy0) / INDEX_CELL_M), cells: new Map() };
+  const nx = Math.ceil((x1 + RING_DISTANCE_EXACT_M - gx0) / INDEX_CELL_M), ny = Math.ceil((y1 + RING_DISTANCE_EXACT_M - gy0) / INDEX_CELL_M);
+  const index: RingIndex = { x0, y0, x1, y1, bands, gx0, gy0, nx, ny, cells: new Map(), grid: nx * ny <= 4_000_000 ? new Array<number[] | number | undefined>(nx * ny) : null, blocks: new Map() };
   ringIndexes.set(r, index);
   return index;
 }
@@ -348,53 +355,119 @@ function crossingEdges(r: AnyRing, y: number): number[] | null {
   if (y < ix.y0 || y > ix.y1) return [];
   return ix.bands[Math.min(ix.bands.length - 1, Math.floor((y - ix.y0) / INDEX_BAND_M))]!;
 }
+/** The distances from a point to the ring's edges listed in `from` (every edge, in order, for null), as segmentDistance
+ *  measures them; the array is reused by the next call. */
+let edgeDist = new Float64Array(256);
+function edgeDistances(x: number, y: number, r: AnyRing, from: Int32Array | null): Float64Array {
+  const m = from ? from.length : r.length;
+  if (edgeDist.length < m) edgeDist = new Float64Array(m * 2);
+  for (let q = 0; q < m; q++) { const e = from ? from[q]! : q; edgeDist[q] = segmentDistance(x, y, edgeFrom(r, e), r[e]!); }
+  return edgeDist;
+}
+/** The edges of `from` (every edge, for null) no farther from a point than the nearest of them plus `reach`, in order. */
+function edgesNear(x: number, y: number, r: AnyRing, from: Int32Array | null, reach: number): Int32Array {
+  const m = from ? from.length : r.length, d = edgeDistances(x, y, r, from);
+  let nearest = Infinity;
+  for (let q = 0; q < m; q++) if (d[q]! < nearest) nearest = d[q]!;
+  let n = 0;
+  for (let q = 0; q < m; q++) if (d[q]! <= nearest + reach) n++;
+  const out = new Int32Array(n);
+  n = 0;
+  for (let q = 0; q < m; q++) if (d[q]! <= nearest + reach) out[n++] = from ? from[q]! : q;
+  return out;
+}
 /** The shortest distance from a point to a ring's edges through its index: exact within RING_DISTANCE_EXACT_M, and at
  *  least that beyond it. */
 function indexedEdgeDistance(x: number, y: number, r: AnyRing, ix: RingIndex): number {
   const i = Math.floor((x - ix.gx0) / INDEX_CELL_M), j = Math.floor((y - ix.gy0) / INDEX_CELL_M);
   // outside the grid, a margin of RING_DISTANCE_EXACT_M round the ring, every edge is at least that far
   if (i < 0 || j < 0 || i >= ix.nx || j >= ix.ny) return RING_DISTANCE_EXACT_M;
-  const key = i * 100_003 + j;
-  let cell = ix.cells.get(key);
+  const key = i * 100_003 + j, g = i * ix.ny + j;
+  let cell = ix.grid ? ix.grid[g] : ix.cells.get(key);
   if (cell === undefined) {
     const cx = ix.gx0 + (i + 0.5) * INDEX_CELL_M, cy = ix.gy0 + (j + 0.5) * INDEX_CELL_M, diag = INDEX_CELL_M * Math.SQRT2;
-    const d = Array.from({ length: r.length }, (_, e) => segmentDistance(cx, cy, edgeFrom(r, e), r[e]!));
-    const nearest = Math.min(...d);
+    // (measured over the edges of the 16 m square the cell lies in, which hold every edge that can be nearest to some point
+    // of it: the cell's nearest edge, and every edge within its diagonal of that, are among them, so the cell's list is the
+    // one a scan of every edge gives, in the same order. Scanned whole, each cell measured every edge of the street: the
+    // ground of 4701 Bowfield Dr asks some ten thousand cells.)
+    const bi = Math.floor(i / INDEX_BLOCK), bj = Math.floor(j / INDEX_BLOCK), bk = bi * 100_003 + bj;
+    let block = ix.blocks.get(bk);
+    if (!block) {
+      const bx = ix.gx0 + (bi + 0.5) * INDEX_BLOCK * INDEX_CELL_M, by = ix.gy0 + (bj + 0.5) * INDEX_BLOCK * INDEX_CELL_M;
+      // (a millimetre more than the square's reach: what a rounding of the distances could leave out)
+      block = edgesNear(bx, by, r, null, INDEX_BLOCK * INDEX_CELL_M * Math.SQRT2 + 1e-3);
+      ix.blocks.set(bk, block);
+    }
+    const d = edgeDistances(cx, cy, r, block);
+    let nearest = Infinity;
+    for (let q = 0; q < block.length; q++) if (d[q]! < nearest) nearest = d[q]!;
     // a cell whose every point is farther than the exact range reads that range
-    cell = nearest - diag / 2 > RING_DISTANCE_EXACT_M ? nearest - diag / 2 : d.flatMap((v, e) => (v <= nearest + diag + 1e-9 ? [e] : []));
-    ix.cells.set(key, cell);
+    if (nearest - diag / 2 > RING_DISTANCE_EXACT_M) cell = nearest - diag / 2;
+    else { const keep: number[] = []; for (let q = 0; q < block.length; q++) if (d[q]! <= nearest + diag + 1e-9) keep.push(block[q]!); cell = keep; }
+    if (ix.grid) ix.grid[g] = cell; else ix.cells.set(key, cell);
   }
   if (typeof cell === 'number') return cell;
-  let best = Infinity;
-  for (const e of cell) best = Math.min(best, segmentDistance(x, y, edgeFrom(r, e), r[e]!));
+  let best = Infinity, best2 = Infinity;
+  for (let q = 0; q < cell.length; q++) {
+    const e = cell[q]!, a = edgeFrom(r, e), b = r[e]!;
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    const ex = x - (a[0] + dx * t), ey = y - (a[1] + dy * t), e2 = ex * ex + ey * ey;
+    if (e2 > best2 * NEAR_SQ) continue;
+    if (e2 < best2) best2 = e2;
+    best = Math.min(best, Math.hypot(ex, ey));
+  }
   return best;
 }
 const ringInside = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
   let c = false;
   const edges = crossingEdges(r, y);
   if (edges) {
-    for (const i of edges) {
-      const j = i === 0 ? r.length - 1 : i - 1, [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    for (let q = 0; q < edges.length; q++) {
+      const i = edges[q]!, j = i === 0 ? r.length - 1 : i - 1, a = r[i]!, b = r[j]!, xi = a[0], yi = a[1], xj = b[0], yj = b[1];
       if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
     }
     return c;
   }
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    const a = r[i]!, b = r[j]!, xi = a[0], yi = a[1], xj = b[0], yj = b[1];
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
 };
+/** A squared distance more than this factor past the nearest squared distance found is plainly farther: its distance,
+ *  measured, cannot be the least (a measured distance and the root of its square agree to a few parts in 10^16), so it is
+ *  not measured, and every nearest distance is the one the full scan gives. */
+const NEAR_SQ = 1 + 1e-9;
+/** How far a point is from a box [x0, x1, y0, y1], less a hair: no edge in the box is nearer. */
+const boxAtLeast = (x: number, y: number, b: readonly [number, number, number, number]): number => {
+  const ex = Math.max(b[0] - x, 0, x - b[1]), ey = Math.max(b[2] - y, 0, y - b[3]);
+  return Math.sqrt(ex * ex + ey * ey) * (1 - 1e-9) - 1e-9;
+};
+/** Whether every point of a box [x0, x1, y0, y1] is more than `d` from a point (by more than a hair): then no edge in the
+ *  box is within `d` of it. */
+const boxBeyond = (x: number, y: number, b: readonly [number, number, number, number], d: number): boolean => {
+  const ex = Math.max(b[0] - x, 0, x - b[1]), ey = Math.max(b[2] - y, 0, y - b[3]), r = d * (1 + 1e-9) + 1e-9;
+  return ex * ex + ey * ey > r * r;
+};
+/** The nearest of a ring's edges (or a path's segments, `closed` false) to a point: exactly the least Math.hypot of the
+ *  scans that measure every edge, measuring only those that can be it. */
+function nearestEdge(x: number, y: number, r: ReadonlyArray<readonly [number, number] | [number, number]>, closed = true): number {
+  let best = Infinity, best2 = Infinity;
+  for (let i = closed ? 0 : 1, j = closed ? r.length - 1 : 0; i < r.length; j = i++) {
+    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    const ex = x - (a[0] + dx * t), ey = y - (a[1] + dy * t), e2 = ex * ex + ey * ey;
+    if (e2 > best2 * NEAR_SQ) continue;
+    if (e2 < best2) best2 = e2;
+    best = Math.min(best, Math.hypot(ex, ey));
+  }
+  return best;
+}
 export const ringEdgeDistance = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
   const ix = ringIndex(r);
   if (ix) return indexedEdgeDistance(x, y, r, ix);
-  let best = Infinity;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
-    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
-  }
-  return best;
+  return nearestEdge(x, y, r);
 };
 /** How much of the rough grading a point may take, 0 to 1: 0 off the property or inside a held-out area, 1 once it is
  *  LIMIT_BLEND_M inside the line. */
@@ -777,23 +850,43 @@ function stepWalls(
   // stays a slope, reported by the grading check, not a band of wall pieces a metre apart
   const c = 1, limit = Math.max(c / run + 0.03, 0.6);
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
-  const cells = new Set<number>();
+  // every metre square of the boxes, once, in the order the boxes list them; and each square's ground and whether it is
+  // on the work, read once. (Held in arrays over the boxes' extent: the Maps keyed by a number too large for a small
+  // integer took 1 1/2 s of each grading at 2400 W Heiman St. A plan whose boxes span more than 16 million squares keeps
+  // the Maps.)
+  let gi0 = Infinity, gi1 = -Infinity, gj0 = Infinity, gj1 = -Infinity;
+  for (const [x0, x1, y0, y1] of around) { gi0 = Math.min(gi0, Math.floor(x0)); gi1 = Math.max(gi1, Math.ceil(x1)); gj0 = Math.min(gj0, Math.floor(y0)); gj1 = Math.max(gj1, Math.ceil(y1)); }
+  const GN = gi1 - gi0 + 1, GM = gj1 - gj0 + 1, dense = around.length > 0 && GN * GM <= 16_000_000;
   const key = (i: number, j: number) => (i + 50_000) * 100_003 + (j + 50_000);
-  for (const [x0, x1, y0, y1] of around) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) cells.add(key(i, j));
+  const order: number[] = [];
+  const inSet = dense ? new Uint8Array(GN * GM) : null, cellSet = dense ? null : new Set<number>();
+  for (const [x0, x1, y0, y1] of around) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) {
+    if (inSet) { const g = (i - gi0) * GM + (j - gj0); if (!inSet[g]) { inSet[g] = 1; order.push(i, j); } }
+    else { const k = key(i, j); if (!cellSet!.has(k)) { cellSet!.add(k); order.push(i, j); } }
+  }
+  const has = (i: number, j: number) => inSet ? i >= gi0 && i <= gi1 && j >= gj0 && j <= gj1 && inSet[(i - gi0) * GM + (j - gj0)] === 1 : cellSet!.has(key(i, j));
+  const zG = inSet ? new Float64Array(GN * GM) : null, zR = inSet ? new Uint8Array(GN * GM) : null, wG = inSet ? new Int8Array(GN * GM).fill(-1) : null;
   const z = new Map<number, number>(), work = new Map<number, boolean>();
-  const at = (i: number, j: number) => { const k = key(i, j); let v = z.get(k); if (v === undefined) { v = shaped(i + 0.5, j + 0.5); z.set(k, v); } return v; };
-  const paved = (i: number, j: number) => { const k = key(i, j); let v = work.get(k); if (v === undefined) { v = onWork(i + 0.5, j + 0.5); work.set(k, v); } return v; };
+  // (only squares of the boxes are read)
+  const at = (i: number, j: number) => {
+    if (zG) { const g = (i - gi0) * GM + (j - gj0); if (!zR![g]) { zG[g] = shaped(i + 0.5, j + 0.5); zR![g] = 1; } return zG[g]!; }
+    const k = key(i, j); let v = z.get(k); if (v === undefined) { v = shaped(i + 0.5, j + 0.5); z.set(k, v); } return v;
+  };
+  const paved = (i: number, j: number) => {
+    if (wG) { const g = (i - gi0) * GM + (j - gj0); if (wG[g]! < 0) wG[g] = onWork(i + 0.5, j + 0.5) ? 1 : 0; return wG[g] === 1; }
+    const k = key(i, j); let v = work.get(k); if (v === undefined) { v = onWork(i + 0.5, j + 0.5); work.set(k, v); } return v;
+  };
   const segs = existing.flatMap(w => w.path.slice(1).map((b, n) => [w.path[n]!, b] as const));
   const walled = (x: number, y: number) => segs.some(([a, b]) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 1.2;
   });
   const pieces: Array<{ a: [number, number]; b: [number, number]; lo: number; hi: number }> = [];
-  for (const k of cells) {
-    const i = Math.floor(k / 100_003) - 50_000, j = (k % 100_003) - 50_000;
+  for (let o = 0; o < order.length; o += 2) {
+    const i = order[o]!, j = order[o + 1]!;
     if (paved(i, j)) continue;
     for (const [di, dj] of [[1, 0], [0, 1]] as const) {
-      if (!cells.has(key(i + di, j + dj)) || paved(i + di, j + dj)) continue;
+      if (!has(i + di, j + dj) || paved(i + di, j + dj)) continue;
       const z1 = at(i, j), z2 = at(i + di, j + dj);
       // at the property line a tie-in cut off by the line is a step there: anything steeper than the tie-in slope is a
       // short wall at the line, not over-steep ground (4255 Brick Church read 4.2% steeper than 3:1)
@@ -1163,22 +1256,62 @@ export function gradeDesigned(
   const nearestStation = ((near) => (_p: StreetProfile[], x: number, y: number) => near(x, y))(stationIndex(profiles));
   const sbox = streets.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const);
   const edgeDist = (x: number, y: number, r: Array<[number, number]>) => ringEdgeDistance(x, y, r);
+  // A hole's edges are indexed however few: the island of a loop is read some 20,000 times for the 3D ground. (Its
+  // distance is exact within RING_DISTANCE_EXACT_M, as the street's own; farther, the street's edge distance is only
+  // ever "far".)
+  const holeDist = (x: number, y: number, r: Array<[number, number]>) => { const ix = ringIndex(r, 4); return ix ? indexedEdgeDistance(x, y, r, ix) : nearestEdge(x, y, r); };
   /** inside the pavement: the crowned section; d to its edge from inside (negative) or outside (positive) */
   const holeBoxes = streetHoles.map(hs => hs.map(h => [Math.min(...h.map(q => q[0])), Math.max(...h.map(q => q[0])), Math.min(...h.map(q => q[1])), Math.max(...h.map(q => q[1]))] as const));
+  const streetReach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
+  /** one street's part of street(x, y): its edge distance (holes included); edgeIn says whether the point is on its pavement */
+  let edgeIn = false;
+  const streetEdge = (i: number, x: number, y: number, mayBeIn: boolean): number => {
+    const r = streets[i]!, holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
+    let edge = edgeDist(x, y, r), inHole = false;
+    // a hole whose box is farther than the nearest edge found holds no nearer edge, and a point outside it is not in it
+    for (let k = 0; k < holes.length; k++) {
+      // (squared, and measured a hair beyond: a hole a hair farther than the edge found is measured, as before)
+      const bb = hb[k]!, ex = Math.max(bb[0] - x, 0, x - bb[1]), ey = Math.max(bb[2] - y, 0, y - bb[3]);
+      if (ex * ex + ey * ey < edge * edge * (1 + 1e-9)) edge = Math.min(edge, holeDist(x, y, holes[k]!));
+      if (mayBeIn && !inHole && ex === 0 && ey === 0 && within(x, y, holes[k]!)) inHole = true;
+    }
+    edgeIn = mayBeIn && !inHole && within(x, y, r);
+    return edgeIn ? -edge : edge;
+  };
+  const farI: number[] = [], farD: number[] = [];
+  // (the last point asked, and its answer: off the property the surface asks first whether a point is in the street's
+  // section, and the plan then asks the same point again)
+  let lastX = NaN, lastY = NaN, lastIn = false, lastOut = Infinity;
   const street = (x: number, y: number): { inside: boolean; dOut: number } => {
+    if (x === lastX && y === lastY) return { inside: lastIn, dOut: lastOut };
+    const st = streetAt(x, y);
+    lastX = x; lastY = y; lastIn = st.inside; lastOut = st.dOut;
+    return st;
+  };
+  const streetAt = (x: number, y: number): { inside: boolean; dOut: number } => {
     let dOut = Infinity, inside = false;
+    // the streets whose box holds the point first; then the others nearest box first, each only while its box is nearer
+    // than the nearest edge found (its edges are no nearer than its box; within RING_DISTANCE_EXACT_M every distance is
+    // exact, and beyond it at least that), so dOut is the minimum over every street in reach, as it was
+    farI.length = 0; farD.length = 0;
     for (let i = 0; i < streets.length; i++) {
-      const b = sbox[i]!, reach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
-      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const r = streets[i]!, holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
-      let edge = edgeDist(x, y, r), inHole = false;
-      // a hole whose box is farther than the nearest edge found holds no nearer edge, and a point outside it is not in it
-      for (let k = 0; k < holes.length; k++) {
-        const bb = hb[k]!, away = Math.hypot(Math.max(bb[0] - x, 0, x - bb[1]), Math.max(bb[2] - y, 0, y - bb[3]));
-        if (away < edge) edge = Math.min(edge, edgeDist(x, y, holes[k]!));
-        if (!inHole && away === 0 && within(x, y, holes[k]!)) inHole = true;
+      const b = sbox[i]!;
+      if (x < b[0] - streetReach || x > b[1] + streetReach || y < b[2] - streetReach || y > b[3] + streetReach) continue;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3]) {
+        const e = streetEdge(i, x, y, true);
+        if (edgeIn) inside = true;
+        dOut = Math.min(dOut, e);
+      } else {
+        const bd = Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[2] - y, 0, y - b[3]));
+        let k = farI.length;
+        farI.push(i); farD.push(bd);
+        while (k > 0 && farD[k - 1]! > bd) { farI[k] = farI[k - 1]!; farD[k] = farD[k - 1]!; k--; }
+        farI[k] = i; farD[k] = bd;
       }
-      if (!inHole && within(x, y, r)) { inside = true; dOut = Math.min(dOut, -edge); } else dOut = Math.min(dOut, edge);
+    }
+    for (let k = 0; k < farI.length; k++) {
+      if (farD[k]! >= dOut && dOut <= RING_DISTANCE_EXACT_M) break;
+      dOut = Math.min(dOut, streetEdge(farI[k]!, x, y, false));
     }
     return { inside, dOut };
   };
@@ -1291,71 +1424,115 @@ export function gradeDesigned(
     }
     return gutter + (top - gutter) * Math.min(1, dOut / Math.max(back, 1e-6));
   };
-  const designed = (x: number, y: number): number => {
-    const e = ground(x, y);
-    const st = street(x, y);
-    // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used)
-    const ns = Number.isFinite(st.dOut) && (st.inside || st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM) ? nearestStation(profiles, x, y) : null;
-    if (st.inside && ns) {
-      const toEdge = -st.dOut, half = toEdge + ns.d;
-      return ns.z + std.crownM * Math.max(0, Math.min(1, half > 0 ? toEdge / half : 0));
+  // What can hold or take a point, by 8 m square of the graded window: the houses, drives and paved lots within the tie-in
+  // reach of the square, and the walks within 3 m of it, each list in the order the full scans take them. The plan is
+  // read about 230,000 times for the 3D ground; each read scanned every house, drive, lot and walk (4701 Bowfield Dr). A
+  // point outside the window scans them all, as before.
+  const CELL = 8, cx0 = wx0, cy0 = wy0, cnx = Math.max(1, Math.ceil((wx1 - wx0) / CELL)), cny = Math.max(1, Math.ceil((wy1 - wy0) / CELL));
+  const gridded = allWork.length > 0 && cnx * cny <= 1_000_000;
+  const near = <T,>(items: T[], box: (t: T) => readonly [number, number, number, number] | null, pad: number): T[][] => {
+    const cells: T[][] = gridded ? Array.from({ length: cnx * cny }, () => []) : [];
+    if (!gridded) return cells;
+    for (const t of items) {
+      const bb = box(t);
+      if (!bb) continue;
+      const i0 = Math.max(0, Math.floor((bb[0] - pad - cx0) / CELL)), i1 = Math.min(cnx - 1, Math.floor((bb[1] + pad - cx0) / CELL));
+      const j0 = Math.max(0, Math.floor((bb[2] - pad - cy0) / CELL)), j1 = Math.min(cny - 1, Math.floor((bb[3] + pad - cy0) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cells[j * cnx + i]!.push(t);
     }
-    for (let i = 0; i < buildings.length; i++) {
-      const b = bboxes[i]!;
+    return cells;
+  };
+  const cellAt = (x: number, y: number): number => {
+    if (!gridded || !(x >= cx0 && y >= cy0)) return -1;
+    const i = Math.floor((x - cx0) / CELL), j = Math.floor((y - cy0) / CELL);
+    return i < cnx && j < cny ? j * cnx + i : -1;
+  };
+  const allHouses = buildings.map((_, i) => i), allRamps = ramps.filter(r => r.z);
+  const allLots = lots.flatMap(g => g.rings.map((ring, i) => ({ ring, box: g.boxes[i]!, z: g.z })));
+  const housesNear = near(allHouses, i => bboxes[i]!, reach + 0.01), rampsNear = near(allRamps, r => r.box, reach + 0.01), lotsNear = near(allLots, l => l.box, reach + 0.01);
+  const walksNear = near(finishedWalks, w => [w.bounds[0], w.bounds[1], w.bounds[2], w.bounds[3]] as const, 3.01);
+  const designed = (x: number, y: number): number => {
+    const st = street(x, y);
+    // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used); it is
+    // looked up only where it is used
+    const stationNear = Number.isFinite(st.dOut) && (st.inside || st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM);
+    // (the station is looked up once, where it is first used: `ns` undefined until then)
+    let ns: { z: number; d: number } | null | undefined;
+    if (st.inside && (ns = stationNear ? nearestStation(profiles, x, y) : null)) {
+      const toEdge = -st.dOut, half = toEdge + ns!.d;
+      return ns!.z + std.crownM * Math.max(0, Math.min(1, half > 0 ? toEdge / half : 0));
+    }
+    const c = cellAt(x, y);
+    const houses = c >= 0 ? housesNear[c]! : allHouses, near2 = c >= 0 ? rampsNear[c]! : allRamps, paved2 = c >= 0 ? lotsNear[c]! : allLots;
+    const walksHere = c >= 0 ? walksNear[c]! : finishedWalks;
+    for (let k = 0; k < houses.length; k++) {
+      const i = houses[k]!, b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
     // the sidewalk holds its grade through every driveway that crosses it; a public sidewalk ramps through a corner
     // where the street's level jumps from one leg to the other
-    const through = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
+    const through = finishedWalks.length ? walkGround(walksHere, x, y, NaN, false) : NaN;
     if (Number.isFinite(through)) return through;
-    if (ns && st.dOut <= std.verge.widthM) {
+    if (st.dOut <= std.verge.widthM && (ns !== undefined ? ns : (ns = stationNear ? nearestStation(profiles, x, y) : null))) {
       // the curb is dropped at a driveway: from the gutter the apron ramps across the planting strip up to the walk. The
       // plan carried the 6 in curb and the strip through every driveway, a 6 1/2 in step at each driveway mouth that the
       // 3D hid by lifting the drive (owner, 12-10: "If the grading plan doesn't align with somethign, we need to fix it")
-      const apron = driveApron(x, y, ns.z, st.dOut);
+      const apron = driveApron(x, y, ns!.z, st.dOut);
       if (apron != null) return apron;
-      return walkGround(finishedWalks, x, y, verge(ns, st.dOut)!, true);
+      return walkGround(walksHere, x, y, verge(ns!, st.dOut)!, true, finishedWalks.length > 0);
     }
-    for (const d of ramps) {
-      const b = d.box;
-      if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);
+    for (let k = 0; k < near2.length; k++) {
+      const d = near2[k]!, b = d.box;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z!(x, y);
     }
-    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
-      const b = g.boxes[i]!;
-      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, g.rings[i]!)) return g.z(x, y);
+    for (let k = 0; k < paved2.length; k++) {
+      const l = paved2[k]!, b = l.box;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, l.ring)) return l.z(x, y);
     }
     const apron = onApron(x, y);
     if (apron != null) return level[apron]!;
     // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
+    const e = ground(x, y);
     let lo = -Infinity, hi = Infinity, nearD = Infinity, nearLo = e, nearHi = e;
-    const holdBand = (zl: number, zh: number, d: number) => { lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } };
-    const hold = (z: number, d: number) => holdBand(z - d / run, z + d / run, d);
-
-    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
-      const b = g.boxes[i]!;
-      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const d = awayFrom(x, y, g.rings[i]!);
-      if (d <= reach) hold(g.z(x, y), d);
+    // (the point is in none of the houses, drives and lots listed here: each was asked above. So each is as far as its
+    // nearest edge, and one whose box is farther than the reach is out of it. One whose box is farther than the nearest
+    // surface found, and whose tie-in at its box's distance already takes in the range [lo, hi] found, is not measured:
+    // nearer it would be no nearest, and farther its range is only wider, so lo and hi stay as they are.)
+    for (let k = 0; k < paved2.length; k++) {
+      const l = paved2[k]!, b = l.box;
+      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach || boxBeyond(x, y, b, reach)) continue;
+      if (hi - lo < Infinity) { const m = boxAtLeast(x, y, b); if (m > nearD + 1e-9) { const z = l.z(x, y); if (z - m / run <= lo - 1e-9 && z + m / run >= hi + 1e-9) continue; } }
+      const d = nearestEdge(x, y, l.ring);
+      if (d <= reach) { const z = l.z(x, y), zl = z - d / run, zh = z + d / run; lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
-    for (const r of ramps) {
-      const b = r.box;
-      if (!r.z || x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const d = awayFrom(x, y, r.ring);
-      if (d <= reach) hold(r.z(x, y), d);
+    for (let k = 0; k < near2.length; k++) {
+      const r = near2[k]!, b = r.box;
+      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach || boxBeyond(x, y, b, reach)) continue;
+      if (hi - lo < Infinity) { const m = boxAtLeast(x, y, b); if (m > nearD + 1e-9) { const z = r.z!(x, y); if (z - m / run <= lo - 1e-9 && z + m / run >= hi + 1e-9) continue; } }
+      const d = nearestEdge(x, y, r.ring);
+      if (d <= reach) { const z = r.z!(x, y), zl = z - d / run, zh = z + d / run; lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
     // a street's cut or fill slope runs out at 3:1 until it meets the ground, up to twice the lot tie-in reach (a 23-ft
     // street fill needs 69 ft; the 60-ft reach stopped it short in a strip far steeper than 3:1)
-    if (ns && st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach) hold(ns.z + std.curbM + std.verge.slope * std.verge.widthM, st.dOut - std.verge.widthM);
-    for (let i = 0; i < buildings.length; i++) {
-      const b = bboxes[i]!;
-      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
-      if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); holdBand(zl, zh, d); }
+    if (st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach && (ns !== undefined ? ns : (ns = stationNear ? nearestStation(profiles, x, y) : null))) {
+      const z = ns!.z + std.curbM + std.verge.slope * std.verge.widthM, d = st.dOut - std.verge.widthM, zl = z - d / run, zh = z + d / run;
+      lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; }
+    }
+    for (let k = 0; k < houses.length; k++) {
+      const i = houses[k]!, b = bboxes[i]!;
+      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach || boxBeyond(x, y, b, reach + (buildings[i]!.apronM ?? 0))) continue;
+      // (a house's tie-in widens with distance only past its slope-away band)
+      if (hi - lo < Infinity) {
+        const m = boxAtLeast(x, y, b) - (buildings[i]!.apronM ?? 0);
+        if (m > nearD + 1e-9 && m > SLOPE_AWAY_M + 1e-6) { const [ml, mh] = padTieIn(level[i]!, m, run); if (ml <= lo - 1e-9 && mh >= hi + 1e-9) continue; }
+      }
+      const d = Math.max(0, nearestEdge(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
+      if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } }
     }
     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
     // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
     if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
-    return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
+    return walkGround(walksHere, x, y, Math.min(hi, Math.max(lo, e)), true, finishedWalks.length > 0);
   };
   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
   const all = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
@@ -1370,8 +1547,11 @@ export function gradeDesigned(
     const x = gx0 + i * step, y = gy0 + j * step, h = designed(x, y), e = survey.heightAt(x, y);
     cut = Math.max(cut, e - h); fill = Math.max(fill, h - e);
   }
-  // exact at each point (a lattice would blend the curb into the gutter), remembered once asked
-  const memo = new Map<number, number>();
+  // exact at each point (a lattice would blend the curb into the gutter), remembered once asked. (The table starts at
+  // about eight slots a square metre of the graded window, up to a million: the 3D ground of a street subdivision puts
+  // some 400,000 points in it, and growing places every point again. At four, 4701 Bowfield Dr's grew fourfold while its
+  // ground was drawn.)
+  const memo = new CentimetreMemo(undefined, 1 << Math.max(18, Math.min(20, Math.ceil(Math.log2(Math.max(1, (gx1 - gx0) * (gy1 - gy0) * 8))))));
   // no grading off the property (owner, 12-08: "If you have to grade off the property, that means the site doesn't
   // balance"): beyond the line the ground is the survey, except the street section where it runs out to the public road; a
   // tie-in cut off at the line is a step there, and the step becomes a wall
@@ -1380,10 +1560,7 @@ export function gradeDesigned(
     if (x < gx0 || y < gy0 || x > gx1 || y > gy1) return survey.heightAt(x, y);
     // the street runs out to the public road with its curb, walk and planting strip: the whole section is built
     if (siteRing && !ringInside(x, y, siteRing)) { const st = street(x, y); if (!st.inside && st.dOut > std.verge.widthM + 0.05) return survey.heightAt(x, y); }
-    const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
-    let h = memo.get(key);
-    if (h === undefined) { h = designed(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
-    return h;
+    return memo.get(x, y, designed);
   };
   const terrain: Terrain = { ...survey, heightAt: shaped, elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT };
   const padList = buildings.map((bd, i) => ({
@@ -1393,7 +1570,19 @@ export function gradeDesigned(
   const steepest = Math.max(0, ...profiles.map(p => p.maxGrade));
   const engineWalls = wallsOnGround(shaped, engine?.walls);
   // the finished ground's own steps get walls too, around every house and drive
-  const onWork = (x: number, y: number) => street(x, y).inside || buildings.some((b, i) => { const bb = bboxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, b.ring); })
+  // (inside a street's pavement and in none of its holes: what street(x, y).inside answers, without the distances)
+  const inStreet = (x: number, y: number): boolean => {
+    for (let i = 0; i < streets.length; i++) {
+      const b = sbox[i]!;
+      if (x < b[0] || x > b[1] || y < b[2] || y > b[3] || !within(x, y, streets[i]!)) continue;
+      const holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
+      let inHole = false;
+      for (let k = 0; k < holes.length && !inHole; k++) { const bb = hb[k]!; if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, holes[k]!)) inHole = true; }
+      if (!inHole) return true;
+    }
+    return false;
+  };
+  const onWork = (x: number, y: number) => inStreet(x, y) || buildings.some((b, i) => { const bb = bboxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, b.ring); })
     || ramps.some(r => r.z && x >= r.box[0] && x <= r.box[1] && y >= r.box[2] && y <= r.box[3] && within(x, y, r.ring))
     || lots.some(g => g.rings.some((r, i) => { const bb = g.boxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); }));
   // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
@@ -1411,6 +1600,74 @@ export function gradeDesigned(
     },
   };
 }
+
+/**
+ * The finished ground at each point the grading has been asked for, to the centimetre: the key is the point's x and y
+ * rounded to 1 cm, as it always was, and the table stops taking new points at `limit`. Open addressing on the two whole
+ * centimetres (the Map it replaces hashed a key too large for a small integer, a heap number per read).
+ */
+export class CentimetreMemo {
+  // slot h: the point's key at t[2h] (its two whole centimetres, x * 2^26 + y, plus KEY_BIAS: 0 for a free slot) and its
+  // reading at t[2h + 1]: one array, the key beside its reading, so a read finds both in one line of memory. (Three
+  // arrays, then two, cost a miss each a read: 1 in 8 of the 3D ground's time at 4701 Bowfield Dr went to finding slots.)
+  // (A free slot is 0, as a new array is: the table is not filled before use. Filled with NaN, it was written through
+  // once when made and again each time it grew, 32 MB at 4701 Bowfield Dr while its ground was drawn.)
+  private t: Float64Array;
+  private mask: number; size = 0;
+  constructor(private readonly limit = 3_000_000, capacity = 1 << 18) {
+    this.t = new Float64Array(capacity * 2);
+    this.mask = capacity - 1;
+  }
+  /** The value remembered for the point's centimetre, else `f(x, y)`, remembered while there is room. */
+  get(x: number, y: number, f: (x: number, y: number) => number): number {
+    const a = Math.round(x * 100), b = Math.round(y * 100);
+    // (a point beyond 335 km of whole centimetres, or not a number, is worked out each time)
+    if (!(a >= -KEY_MAX && a < KEY_MAX && b >= -KEY_MAX && b < KEY_MAX)) return f(x, y);
+    const key = a * KEY_SPAN + b + KEY_BIAS, t = this.t;
+    let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
+    for (let k = t[2 * h]!; k !== 0; k = t[2 * h]!) {
+      if (k === key) return t[2 * h + 1]!;
+      h = (h + 1) & this.mask;
+    }
+    const size = this.size, z = f(x, y);
+    if (this.size < this.limit) {
+      // (f may read this table itself and put points in it, the slot found free among them, or this very point: where it
+      // did (the table holds more than before f), the slot is looked for again, and a point f put is given this reading,
+      // as the Map's set gave it. Where it did not, the slot found free is free still.)
+      if (this.size !== size) {
+        h = this.find(a, b, key);
+        if (this.t[2 * h] === key) { this.t[2 * h + 1] = z; return z; }
+      }
+      // (grown fourfold at half full: the ground of a street subdivision puts some 400,000 points in it, and each growth
+      // places every point again)
+      if ((this.size + 1) * 2 > this.mask + 1) { this.grow(); h = this.find(a, b, key); }
+      this.t[2 * h] = key; this.t[2 * h + 1] = z; this.size++;
+    }
+    return z;
+  }
+  /** the point's slot, or the free slot it would take */
+  private find(a: number, b: number, key: number): number {
+    const t = this.t;
+    let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
+    for (let k = t[2 * h]!; k !== 0 && k !== key; k = t[2 * h]!) h = (h + 1) & this.mask;
+    return h;
+  }
+  private grow(): void {
+    const old = this.t, n = (this.mask + 1) * 4;
+    this.t = new Float64Array(n * 2); this.mask = n - 1;
+    for (let i = 0; i < old.length; i += 2) {
+      const key = old[i]!;
+      if (key === 0) continue;
+      const a = Math.round((key - KEY_BIAS) / KEY_SPAN), h = this.find(a, key - KEY_BIAS - a * KEY_SPAN, key);
+      this.t[2 * h] = key; this.t[2 * h + 1] = old[i + 1]!;
+    }
+  }
+}
+/** CentimetreMemo's keys: x and y each a whole number of centimetres in [-KEY_MAX, KEY_MAX), x * KEY_SPAN + y, exact in a
+ *  double (under 2^52) */
+const KEY_MAX = 1 << 25, KEY_SPAN = 1 << 26;
+/** added to every key kept, so a kept key is at least 1 (and under 2^53, exact) and 0 marks a free slot */
+const KEY_BIAS = KEY_MAX * KEY_SPAN + KEY_MAX + 1;
 
 /** Whether a point lies inside a ring. */
 export function within(x: number, y: number, ring: Array<[number, number]>): boolean {
@@ -1433,14 +1690,7 @@ export function within(x: number, y: number, ring: Array<[number, number]>): boo
 /** How far a point is outside a ring, metres; 0 inside it. */
 export function awayFrom(x: number, y: number, ring: Array<[number, number]>): number {
   if (within(x, y, ring)) return 0;
-  let best = Infinity;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[j]!, b = ring[i]!;
-    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
-    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
-  }
-  return best;
+  return nearestEdge(x, y, ring);
 }
 
 /**
@@ -1783,15 +2033,10 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     }
   }
 
-  const memo = new Map<number, number>();
+  const memo = new CentimetreMemo();
   const terrain: Terrain = {
     ...survey,
-    heightAt: (x, y) => {
-      const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
-      let h = memo.get(key);
-      if (h === undefined) { h = shaped(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
-      return h;
-    },
+    heightAt: (x, y) => memo.get(x, y, shaped),
     elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT,
   };
   const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
