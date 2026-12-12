@@ -25,12 +25,32 @@ function nearestOn(lines: P[][], p: P): { at: P; d: number; line: number } | nul
   return best;
 }
 
-/** The longest centreline of a driveway polygon (metres). */
-export function drivewayCentreline(ring: P[]): P[] | null {
+/** The grid used for a pavement's centreline stops inside both ends of a driveway.
+ *  Continue the last segment to its first intersection with the pavement edge. */
+function pavementEnd(ring: P[], previous: P, end: P): P {
+  const dx = end[0] - previous[0], dy = end[1] - previous[1];
+  let nearest = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    const ex = b[0] - a[0], ey = b[1] - a[1], cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-9) continue;
+    const x = a[0] - end[0], y = a[1] - end[1];
+    const t = (x * ey - y * ex) / cross, u = (x * dy - y * dx) / cross;
+    if (t >= 0 && u >= -1e-9 && u <= 1 + 1e-9) nearest = Math.min(nearest, t);
+  }
+  return Number.isFinite(nearest) ? [end[0] + nearest * dx, end[1] + nearest * dy] : end;
+}
+
+/** The longest centreline of a driveway polygon (metres). Only a single, unbranched infill drive
+ *  has two terminal ends. Keep every interior bend and leave shared runs and junctions alone. */
+export function drivewayCentreline(ring: P[], endToEnd = false): P[] | null {
   if (ring.length < 3) return null;
   const lines = centrelines([ring]);
   if (!lines.length) return null;
-  return lines.map(l => l.path).sort((a, b) => pathLengthM(b) - pathLengthM(a))[0] ?? null;
+  const { path, ends } = lines.sort((a, b) => pathLengthM(b.path) - pathLengthM(a.path))[0]!;
+  if (!endToEnd || lines.length !== 1 || !ends[0] || !ends[1]) return path;
+  const last = path.length - 1;
+  return [pavementEnd(ring, path[1]!, path[0]!), ...path.slice(1, last), pavementEnd(ring, path[last - 1]!, path[last]!)];
 }
 
 /**
@@ -49,7 +69,7 @@ export function accessAlongDrive(input: {
   const houseEdge = (p: P) => Math.min(...input.home.ring.map(q => dist(q, p)));
   let best: { path: P[]; lengthFt: number } | null = null;
   for (const drive of input.driveways) {
-    const centre = drivewayCentreline(drive);
+    const centre = drivewayCentreline(drive, input.drawnLengthOnly && input.driveways.length === 1);
     if (!centre || centre.length < 2) continue;
     // orient: end nearer the house first, end nearer the street last
     const houseAtStart = houseEdge(centre[0]!) <= houseEdge(centre[centre.length - 1]!);

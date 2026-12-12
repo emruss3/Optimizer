@@ -18,6 +18,8 @@ export interface GradingInput {
   existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
   grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt' | 'entries' | 'finishedWalks' | 'frontageWalkGaps'> & Partial<Pick<Grade, 'grading' | 'parcelLineTies'>>;
   polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] }>;
+  /** A subdivision with only one placed house still has multiple lots. */
+  lotCount?: number;
   /** walk ribbons: street sidewalks and walks around buildings (local metres) */
   walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
   /** the engine's finished pad elevations, feet, by building id */
@@ -315,13 +317,16 @@ export function gradingReport(input: GradingInput): GradingReport {
       riseFt: round1(stations[n]!.finishedFt - stations[0]!.finishedFt), maxGradePct: round1((t.ramped ? Math.max(worst, t.maxGrade) : t.maxGrade) * 100), worstFromFt: from, worstToFt: to,
       stations: stations.map(s => ({ ...s, finishedFt: round1(s.finishedFt) })), basis: 'parcel-line' });
   }
-  work.filter(p => !p.building && (p.kind === 'driveway' || p.kind === 'drive') && !String(p.id ?? '').startsWith('illustration:')).forEach(p => {
+  const driveways = work.filter(p => !p.building && (p.kind === 'driveway' || p.kind === 'drive') && !String(p.id ?? '').startsWith('illustration:'));
+  const infill = driveways.length === 1 && !input.grade.profiles?.length && (input.lotCount ?? 0) <= 1
+    && buildings.length === 1 && /^sfv1-pad-\d+$/.test(buildings[0]!.id);
+  driveways.forEach(p => {
     const r = ringOf(p);
     const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
     const house = buildings.map(b => ({ b, d: Math.min(...b.ring.map(q => Math.hypot(q[0] - cx, q[1] - cy))) })).sort((a, b) => a.d - b.d)[0];
     if (!house) return;
     // LIVE-8: prefer the driveway centreline so a bent or long drive reports the same length Utilities uses
-    const centre = drivewayCentreline(r);
+    const centre = drivewayCentreline(r, infill);
     if (centre && centre.length >= 2 && pathLengthM(centre) >= 2) {
       const total = pathLengthM(centre);
       const n = Math.max(2, Math.ceil(total / .25));
