@@ -238,6 +238,13 @@ export interface SiteMetrics {
    *  e.g. parking_land): named where the plan stops below the code's floor area (1011 21st Ave N, 12-11). */
   targetMaxGsf?: number;
   sizedBy?: string;
+  /** Apartment program totals before the floor-plate test fit. Efficiency is a fraction. */
+  apartmentProgram?: {
+    netSqFt: number | null;
+    efficiency: number | null;
+    avgNetSqFt: number | null;
+    monthlyRentPerSqFt: Record<string, number>;
+  };
 }
 
 export interface FeasibilityViolation {

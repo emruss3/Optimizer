@@ -21,6 +21,7 @@ export interface TabulationRow {
   pct: number;
   avgSqft: number;
   pkgReq: number;
+  monthlyRentPerSqFt?: number;
   /** homes the plan counts that the unit mix gives no type */
   untyped?: boolean;
 }
@@ -61,6 +62,7 @@ export function tabulationRows(buildings: Element[], metrics: SiteMetrics | null
         pct: (v.units / total) * 100,
         avgSqft: v.units ? v.sf / v.units : 0,
         pkgReq: Math.ceil(v.units * ratio),
+        monthlyRentPerSqFt: metrics?.apartmentProgram?.monthlyRentPerSqFt?.[t],
       } as TabulationRow;
     });
   if (residual > 0) {

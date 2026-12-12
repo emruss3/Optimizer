@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { corridorEfficiency } from '../../../engine/model';
 import type { PlannerContextResponse } from '../api/plannerContext';
+import { BuildingSummary, type BuildingSummaryProps } from './BuildingSummary';
 import { lotSchedule, lotScheduleCells } from './lotSchedule';
 import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
 import { parkingReceipt, tabulationRatio, tabulationRows, tabulationStalls } from './tabulationRows';
@@ -25,7 +26,7 @@ function plateDepthM(el: Element): number {
  * the computed plan facts (efficiency from corridor geometry — never a
  * hardcoded 85%), with a receipts line that says where the numbers came from.
  */
-const TabulationPanel: React.FC<{
+const TabulationPanel: React.FC<Pick<BuildingSummaryProps, 'scene' | 'floorSchedule'> & {
   elements: Element[];
   metrics: SiteMetrics | null;
   plannerCtx: PlannerContextResponse | null;
@@ -33,7 +34,7 @@ const TabulationPanel: React.FC<{
   acres?: number | null;
   /** For-sale price per heated sq ft when Financials has priced the plan (lot schedule price column). */
   pricePerHeatedSf?: number | null;
-}> = ({ elements, metrics, plannerCtx, acres, pricePerHeatedSf }) => {
+}> = ({ elements, metrics, plannerCtx, acres, pricePerHeatedSf, scene, floorSchedule }) => {
   const buildings = useMemo(
     () => elements.filter(e => e.type === 'building' && (e.properties?.use ?? 'residential') === 'residential'),
     [elements]
@@ -96,6 +97,11 @@ const TabulationPanel: React.FC<{
   const num = (v: number, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d });
   // an unknown requirement is shown as unknown, never as a typology guess (1289 Currey Rd)
   const notEvaluated = metrics?.parkingStatus === 'not_evaluated';
+  const apartments = metrics && buildings.length > 0 && buildings.every(b => (metrics.apartmentProgram || b.properties.planUnits != null)
+    && b.properties.unitMix?.some(m => m.type !== 'townhome'));
+  const counts = parkingCounts(metrics);
+  const parkingDetails = parkingCountsDisagree(counts);
+  const showRent = rows.some(row => Number.isFinite(row.monthlyRentPerSqFt));
   const unverified = metrics?.parkingStatus === 'needs_verification';
 
   if (rows.length === 0 && lots.length === 0) return null;
@@ -140,13 +146,16 @@ const TabulationPanel: React.FC<{
 
   return (
     <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+      {apartments && <BuildingSummary elements={elements} buildings={buildings} metrics={metrics}
+        scene={scene ?? null} floorSchedule={floorSchedule ?? null} />}
       <table className="w-full text-xs tabular-nums">
         <thead>
           <tr className="text-[10px] uppercase tracking-wide text-gray-500">
             <th className="text-left font-medium py-0.5">Type</th>
             <th className="text-right font-medium">Units</th>
             <th className="text-right font-medium">%</th>
-            <th className="text-right font-medium">Avg SF</th>
+            <th className="text-right font-medium">Avg sq ft</th>
+            {showRent && <th className="text-right font-medium">Rent/sq ft/mo</th>}
             <th className="text-right font-medium" title="Per-type parking requirement">Pkg req</th>
           </tr>
         </thead>
@@ -158,6 +167,7 @@ const TabulationPanel: React.FC<{
               <td className="text-right">{num(r.units)}</td>
               <td className="text-right">{num(r.pct)}%</td>
               <td className="text-right">{r.untyped ? '—' : num(r.avgSqft)}</td>
+              {showRent && <td className="text-right">{r.monthlyRentPerSqFt == null || !Number.isFinite(r.monthlyRentPerSqFt) ? '—' : `$${r.monthlyRentPerSqFt.toFixed(2)}`}</td>}
               <td className="text-right">{notEvaluated ? '—' : num(r.pkgReq)}</td>
             </tr>
           ))}
@@ -166,13 +176,14 @@ const TabulationPanel: React.FC<{
             <td className="text-right">{num(totals.units)}</td>
             <td className="text-right">100%</td>
             <td className="text-right">{num(totals.avgSqft)}</td>
+            {showRent && <td />}
             <td className="text-right" data-testid="tab-pkg-total">{notEvaluated ? '—' : num(totals.pkg)}</td>
           </tr>
         </tbody>
       </table>
       {mixOverNote && <p data-testid="tab-mix-over" className="mt-1 text-[11px] text-amber-800">{mixOverNote}</p>}
       <div className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5 text-[11px] text-gray-700 tabular-nums">
-        {efficiency != null && (
+        {!apartments && efficiency != null && (
           <span title="Corridor-only geometry estimate. Does not represent the weighted rent roll or a full net-to-gross takeoff.">
             Corridor-only ratio <b>{efficiency.toFixed(0)}%</b>
           </span>
@@ -184,26 +195,27 @@ const TabulationPanel: React.FC<{
           FAR <b>{(metrics?.achievedFAR ?? 0) > 0 ? (metrics?.achievedFAR ?? 0).toFixed(2) : 'not reported'}</b>
         </span>
         <span data-testid="tab-coverage" title={(metrics?.siteCoveragePct ?? 0) > 0 ? undefined : 'The engine that drew this plan did not report building coverage.'}>
-          Coverage <b>{(metrics?.siteCoveragePct ?? 0) > 0 ? `${(metrics?.siteCoveragePct ?? 0).toFixed(0)}%` : 'not reported'}</b>
+          Coverage <b>{(metrics?.siteCoveragePct ?? 0) > 0 ? `${num(metrics?.siteCoveragePct ?? 0, 1)}%` : 'not reported'}</b>
         </span>
         {duAc != null && <span>Density <b>{duAc.toFixed(1)} DU/ac</b></span>}
-        <span
+        {(!apartments || parkingDetails) && <div className={parkingDetails ? 'col-span-3' : undefined}
           title={
             typeof metrics?.stallsDrawn === 'number' && typeof metrics?.stallsReported === 'number' && metrics.stallsDrawn !== metrics.stallsReported
               ? `The drawn bays hold ${metrics.stallsDrawn} stalls; the engine's summary said ${metrics.stallsReported}. The sheet counts the drawn bays.${metrics.parkingCountNote ? ` Accounted for: ${metrics.parkingCountNote}.` : ''}`
               : undefined
           }
         >
-          {parkingCountsDisagree(parkingCounts(metrics)) ? (
-            <>
-              Stalls <b data-testid="tab-stalls-line">{parkingCountsLine(parkingCounts(metrics))}</b>
+          {parkingDetails ? (
+            <details>
+              <summary className="cursor-pointer">Parking details</summary>
+              Stalls <b data-testid="tab-stalls-line">{parkingCountsLine(counts)}</b>
               <span data-testid="tab-stalls-reported" className="ml-1 text-[10px] text-amber-700">({metrics?.parkingCountNote ? 'difference accounted for · ' : ''}{unverified ? 'needs verification' : 'counts differ'})</span>
-            </>
+            </details>
           ) : (
             <>Stalls <b data-testid="tab-stalls-line">{tabulationStalls(metrics)}</b></>
           )}
-        </span>
-        {metrics?.totalUnits ? (
+        </div>}
+        {!apartments && metrics?.totalUnits ? (
           <span>
             Ratio <b data-testid="tab-ratio">{tabulationRatio(metrics)}/u</b>
           </span>
