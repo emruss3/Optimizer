@@ -114,6 +114,13 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="utilities-error">The utilities could not be laid out: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="utilities-loading">Laying out the utilities…</p>;
   const { report: r, plan, rates, sitework, priced, allInHardCost } = state;
+  if (plan.singleDriveFt === null) return (
+    <section data-testid="utilities-panel" className="space-y-3 p-4 text-sm text-slate-800">
+      <h3 className="font-semibold">Utilities · {sheet?.address}{sheet?.revision && ` · Revision ${sheet.revision}`}</h3>
+      <p data-testid="utilities-drive-note">{sheet?.driveNote ?? 'No continuous driveway could be traced from the house to the street. Service lengths are unknown.'}</p>
+      <p>Confirm the driveway and utility connections before relying on site costs. No measured service quantities were sent for pricing.</p>
+    </section>
+  );
   const q = plan.quantities;
   const costs = utilityCosts(q, rates);
   const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
@@ -142,6 +149,7 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
           <div className="mt-1 text-[11px] text-slate-500">Utility providers and an engineer set the real alignments</div>
         </div>
       </header>
+      {sheet?.driveNote && <p data-testid="utilities-drive-note">{sheet.driveNote}</p>}
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="utilities-totals">
         {tiles.map(([k, v, sub]) => (
           <div key={k} className="rounded-md border border-slate-200 bg-white px-3 py-2">

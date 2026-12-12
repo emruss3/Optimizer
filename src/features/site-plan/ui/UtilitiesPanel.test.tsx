@@ -15,6 +15,15 @@ const report = {
 } as unknown as GradingReport;
 
 describe('the Utilities view', () => {
+  it('reports unknown services without a zero cost or a gravity verdict for an untraced driveway', () => {
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: { ...plan, singleDriveFt: null }, rates: null }}
+      sheet={{ address: '0 Martingale Dr', revision: '477ff91a', driveNote: 'Driveway length unknown.' }} />);
+    expect(screen.getByTestId('utilities-drive-note').textContent).toContain('Driveway length unknown');
+    expect(screen.getByTestId('utilities-panel').textContent).toContain('477ff91a');
+    expect(screen.queryByTestId('utilities-costs')).toBeNull();
+    expect(screen.queryByText(/every home drains/)).toBeNull();
+  });
+
   it('shows the takeoff, the gravity check, the costs at the cost set prices, and the per-lot allowance when the pro forma uses one', () => {
     render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: { sewer_main_lf: { value: 125 } }, sitework: { perLot: 39097, lots: 24 } }} sheet={{ address: '2601 OSAGE ST', revision: 'd555fc98' }} />);
     expect(screen.getByTestId('utilities-totals').textContent).toMatch(/Sewer main.*328 LF/);
