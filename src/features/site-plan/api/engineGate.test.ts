@@ -73,6 +73,38 @@ describe('the engine gate (owner, 12-10: "isn\'t ths an issue if we can\'t have 
     expect(rpcMock.mock.calls[2]![1]).toEqual({ p_ogc_fid: 8, p_opt: {} });
   });
 
+  it.each([
+    [500, '57014', 'canceling statement due to statement timeout in fn_engine_call'],
+    [503, 'PGRST003', 'Timed out acquiring a connection for fn_engine_call'],
+    [403, '42501', 'permission denied for function fn_engine_call'],
+    [404, '', 'Not Found'],
+    [404, 'PGRST202', 'Could not find the function public.fn_engine_call_v2'],
+    [404, 'PGRST202', 'Could not find the function public.fn_profile called by fn_engine_call'],
+    [500, 'PGRST202', 'Could not find the function public.fn_engine_call'],
+  ])('preserves %i %s (%s) without retrying directly or disabling the queue', async (status, code, message) => {
+    const error = { code, message };
+    rpcMock.mockResolvedValueOnce({ data: null, error, status }).mockResolvedValue({ data: { lots: 8 }, error: null });
+    expect(await engineRpc('fn_sf_v1_plan_app', { p_ogc_fid: 7 })).toEqual({ data: null, error });
+    expect((await engineRpc('fn_sf_v1_plan_app', { p_ogc_fid: 8 })).data).toEqual({ lots: 8 });
+    expect(rpcMock.mock.calls.map(c => c[0])).toEqual(['fn_engine_call', 'fn_engine_call']);
+  });
+
+  it('does not double a burst of 12 overloaded requests', async () => {
+    const error = { code: '53300', message: 'too many connections in fn_engine_call' };
+    rpcMock.mockResolvedValue({ data: null, error, status: 503 });
+    const replies = await Promise.all(Array.from({ length: 12 }, (_, i) => engineRpc('fn_sf_v1_plan_app', { p_ogc_fid: i })));
+    expect(replies.every(r => r.error === error)).toBe(true);
+    expect(rpcMock.mock.calls.map(c => c[0])).toEqual(Array(12).fill('fn_engine_call'));
+    expect(engineQueue.waiting()).toBe(0);
+  });
+
+  it('still recognizes the PostgREST missing wrapper signature', async () => {
+    const error = { code: 'PGRST202', message: 'Could not find the function public.fn_engine_call(p_args, p_fn) in the schema cache' };
+    rpcMock.mockResolvedValueOnce({ data: null, error, status: 404 }).mockResolvedValueOnce({ data: { lots: 3 }, error: null });
+    expect((await engineRpc('fn_sf_v1_plan_app', { p_ogc_fid: 7 })).data).toEqual({ lots: 3 });
+    expect(rpcMock.mock.calls.map(c => c[0])).toEqual(['fn_engine_call', 'fn_sf_v1_plan_app']);
+  });
+
   it('an engine error or a statement timeout comes back unchanged, so the long path can still take over', async () => {
     rpcMock.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 });
     const r = await engineRpc('fn_generate_mf_site_plan_v2_app', { p_ogc_fid: 7 });
