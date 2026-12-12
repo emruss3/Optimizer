@@ -5,7 +5,9 @@ import { OFFERED_HOME_IDS } from '../housing/originalDesigns';
 import { placedArchitecture } from '../housing/architecture';
 import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
 import { planCurbLines, type CurbLine } from '../render3d/curbLines';
-import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
+import {
+  chooseEntryFace, clearAlongNormal, ENTRY_FACE_CLEAR_OVERRIDE_M, ENTRY_FACE_SEAL_MIN_M, type EntrySite,
+} from '../render3d/entryWalk';
 import { entryStepSlabs } from '../render3d/entrySteps';
 import { isEntryRouteKind } from '../scene/entryRoute';
 import { on, wallsOf, type ModeledEntry } from './architecture/kit';
@@ -560,18 +562,40 @@ export function buildMassingData(
     const face=chooseEntryFace(faces,parcelLocal,mappedFrontage,[...builtPolys,...hazardPolys,...vehiclePolys]);
     return face==null?[]:[[el.id,face] as const];
   }):[]);
-  // the engine's door (fn_mf_entry_grading_core: the first point of the structure's entrance route) wins: the facade puts
-  // its door on that wall, in the bay at that point, so the 3D door, the entry walk, the sheet's entry marker and the
-  // engine's ramp or stairs all start at one place (owner, 12-09: "The 3d, 2D, grading and Proforma always need to work
-  // in tangent")
+  // The engine's door (fn_mf_entry_grading_core: first point of the entrance route) usually wins so the 3D door,
+  // entry walk, sheet marker and engine ramp/stairs share one place (owner, 12-09: work in tangent). Exception:
+  // when chooseEntryFace found a long clear corridor (≥ ENTRY_FACE_CLEAR_OVERRIDE_M) and the engine wall is
+  // shorter — live 451 Ponder Bldg 3: engine ~8 m then a parking seal, face 2 has 24 m clear and connects —
+  // keep that face instead of pinning the sealed engine door. Shorter facade wins stay engine (Bldg 1/2 soft-drive).
   const entryAlong = new Map<string, number>();
+  const entryObstacles = [...builtPolys, ...hazardPolys, ...vehiclePolys];
   for (const el of buildings) {
     const route = el.properties?.entryRoute3857;
     if (buildingUse(el)!=='apartments'||garageOf(el)||deckUnder(el)||!Array.isArray(route)||!Array.isArray(route[0])) continue;
     const r=el.geometry.coordinates[0]?.map(m);
     if(!r)continue;
-    const hit=engineDoorWall(wallsOf([r]), asXY(m(route[0] as number[])));
-    if(hit){ entryFaces.set(el.id,hit.index); entryAlong.set(el.id,hit.along); }
+    const wallList = wallsOf([r]);
+    const hit=engineDoorWall(wallList, asXY(m(route[0] as number[])));
+    if(!hit)continue;
+    const chosen = entryFaces.get(el.id);
+    const openOf = (index: number) => {
+      const w = wallList[index];
+      if (!w) return 0;
+      return clearAlongNormal(on(w, w.len / 2), w.n, parcelLocal, entryObstacles);
+    };
+    const openHit = openOf(hit.index);
+    const openChosen = chosen != null ? openOf(chosen) : 0;
+    // Only when the engine wall clears the landing but is still short of a long corridor
+    // (parking-sealed), and chooseEntryFace found a ≥20 m clear face — 451 Bldg 3 face 2.
+    const keepClearerFace = chosen != null && chosen !== hit.index
+      && openChosen >= ENTRY_FACE_CLEAR_OVERRIDE_M
+      && openHit >= ENTRY_FACE_SEAL_MIN_M
+      && openHit < ENTRY_FACE_CLEAR_OVERRIDE_M
+      && openChosen > openHit;
+    if (!keepClearerFace) {
+      entryFaces.set(el.id, hit.index);
+      entryAlong.set(el.id, hit.along);
+    }
   }
   const draw = (scale: number) => {
     const slabs: RenderSlab[] = [], windows: RenderWindow[] = [], roofs: RenderWindow[] = [];

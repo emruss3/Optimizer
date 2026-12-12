@@ -97,6 +97,16 @@ export const DRIVEWAY_MOUTH_MAX_M = 12;
  * Bldg 2); still rejects the old ~46 m lengthwise aisle ride. */
 export const ENTRY_DRIVE_CROSS_MAX_M = 24;
 
+/** Facade may keep chooseEntryFace over the engine door only when that face opens at least
+ * this far past parking/buildings. Live 451 Ponder Bldg 3 face 2 is ~24 m clear; shorter
+ * facade wins must not steal working engine doors (Bldg 1/2 soft-drive paths). */
+export const ENTRY_FACE_CLEAR_OVERRIDE_M = 20;
+
+/** Lower bound for the "landing fits, parking seals" engine-face band. Below this the
+ * engine door is too tight for a corridor start and soft-drive may still connect it;
+ * do not replace it with a long-open facade that burns the search budget (Bldg 1). */
+export const ENTRY_FACE_SEAL_MIN_M = 2.5;
+
 /** Vehicle kinds a door walk may cross (drive aisle / driveway), matching the frontage
  * strip's mouth policy. Parking stalls stay hard barriers — a protected corridor does not
  * run through a stall. Live 451 Ponder plan 823c9300: treating the single drive as a hard
