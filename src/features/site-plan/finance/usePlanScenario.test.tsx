@@ -40,3 +40,12 @@ it('requires explicit selection before applying a legacy parcel scenario', async
   act(() => result.current.restoreLegacy!());
   expect(result.current.sale.land).toBe(150000);
 });
+
+it('associates legacy budget lines with the saved case only and retains the saved aggregate rate', async () => {
+  rows.set('splitmf', { current_case: 'Downside', overrides: { Downside: { soft_pct: 0.15 }, budgetLines: { 'soft:Title': 875000 } } });
+  const { result } = renderHook(() => usePlanScenario(1, 'split', true));
+  await waitFor(() => expect(result.current.current).toBe('Downside'));
+  expect(result.current.rental).toEqual({
+    Downside: { soft_pct: 0.15 }, budgetLinesByCase: { Downside: { 'soft:Title': { amount: 875000 } } },
+  });
+});

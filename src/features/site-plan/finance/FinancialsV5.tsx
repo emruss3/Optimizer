@@ -28,12 +28,13 @@ export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
 import { returnsLandBasis, type LandTerms } from './supportedLand';
-import { BudgetDetail } from './BudgetDetail';
+import { BudgetDetail, type EditLine } from './BudgetDetail';
+import { activeBudgetLines, budgetAmounts, editBudgetLine, editCaseInput, hasLineEdits, type BudgetEdits } from './budgetEdits';
 import { sitePricedSeparately } from './costLedger';
 import { exportRentalWorkbook } from './exportWorkbook';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
-export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits; budgetLines?: Record<string, number> };
+export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & BudgetEdits & { program?: ProgramEdits };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 // Negatives in accounting parentheses (owner, 12-02: "negative numbers should be () so it's easier to follow"); a value
@@ -120,9 +121,10 @@ export const FinancialsV5: React.FC<{
   }) : []), [basis, overrides, current, model, ctl.selected]);
 
   const flash = (m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3500); };
-  const setValue = (k: ModelKey, v: number) => k === 'land' ? setDealPrice(v) : setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
-  const resetValue = (k: ModelKey) => k === 'land' ? setDealPrice() : setOverrides(o => { const c = { ...(o[current] ?? {}) }; delete c[k]; return { ...o, [current]: c }; });
-  const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined || (k === 'land' && (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined);
+  const setValue = (k: ModelKey, v: number) => k === 'land' ? setDealPrice(v) : setOverrides(o => editCaseInput(o, current, k, v));
+  const resetValue = (k: ModelKey) => k === 'land' ? setDealPrice() : setOverrides(o => editCaseInput(o, current, k));
+  const lineEdits = basis ? activeBudgetLines(overrides, current, basis.costLedger) : {};
+  const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined || hasLineEdits(lineEdits, k) || (k === 'land' && (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined);
   function setDealPrice(price?: number) {
     setOverrides(o => {
       const next = { ...o, purchasePrice: price };
@@ -132,7 +134,8 @@ export const FinancialsV5: React.FC<{
       return next;
     });
   }
-  const overrideCount = Object.keys(overrides[current] ?? {}).length + programEditCount(overrides.program);
+  const budgetEdits = model ? budgetAmounts(lineEdits, model) : {};
+  const overrideCount = Object.keys(overrides[current] ?? {}).length + Object.keys(lineEdits).length + programEditCount(overrides.program);
   const setProgram = (part: 'units' | 'netSf', t: UnitType, v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; const m = { ...(pr[part] ?? {}) }; if (v == null) delete m[t]; else m[t] = v; pr[part] = m; return { ...o, program: pr }; });
   const setGsf = (v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; if (v == null) delete pr.gsf; else pr.gsf = v; return { ...o, program: pr }; });
 
@@ -250,13 +253,8 @@ export const FinancialsV5: React.FC<{
       {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
-      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={overrides.budgetLines ?? {}} onBudgetEdit={(kind, id, amount, newTotal) => setOverrides(o => {
-        const lines = { ...(o.budgetLines ?? {}) };
-        if (amount == null) delete lines[id]; else lines[id] = amount;
-        const gsf = model.program.gsf, hard = model.budget.hard;
-        const patch = kind === 'hard' ? { hard_cost_psf: gsf > 0 ? newTotal / gsf : 0 } : { soft_pct: hard > 0 ? newTotal / hard : 0 };
-        return { ...o, budgetLines: lines, [current]: { ...(o[current] ?? {}), ...patch } };
-      })} />}
+      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={budgetEdits}
+        onBudgetEdit={change => setOverrides(o => editBudgetLine(o, current, change))} />}
       {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
       {tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
@@ -565,7 +563,7 @@ const GarageCard: React.FC<{ ledger: FinanceBasis['costLedger'] }> = ({ ledger }
   );
 };
 
-const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl; budgetEdits: Record<string, number>; onBudgetEdit: (kind: 'hard' | 'soft', id: string, amount: number | null, newTotal: number) => void }> = ({ basis, r, values, rows, prog, budgetEdits, onBudgetEdit }) => {
+const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl; budgetEdits: Record<string, number>; onBudgetEdit: EditLine }> = ({ basis, r, values, rows, prog, budgetEdits, onBudgetEdit }) => {
   const b = r.budget;
   const pc_ = prog();
   return (
@@ -581,7 +579,7 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">{basis.costLedger.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>
       </Card>}
       <Card title="Budget detail" subtitle="The building and soft-cost templates are editable allocations. A separate site takeoff is shown below." testid="fin5-budget-detail-card">
-        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
+        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitework={b.sitework} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">

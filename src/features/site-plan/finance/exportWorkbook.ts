@@ -9,6 +9,7 @@ import { selectedRentalScenario } from './publishScenario';
 import { landBasisLabel, returnsLandClause, type LandTerms } from './supportedLand';
 import { fetchBudgetTemplate, allocate, lineId, type BudgetTemplate } from './BudgetDetail';
 import { sitePricedSeparately, verticalLines } from './costLedger';
+import { activeBudgetLines, budgetAmounts } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
 import type { ForSaleResult, ForSaleValues } from './forSaleModel';
 import type { ForSaleSpecLike } from './forSaleExcel';
@@ -55,7 +56,7 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
   const budgetDetail = await fetchBudgetTemplate()
-    .then(t => workbookBudgetDetail(t, model.budget.hard, model.budget.soft, overrides.budgetLines ?? {}, sitePricedSeparately(basis.costLedger)))
+    .then(t => workbookBudgetDetail(t, model.budget.hard, model.budget.soft, budgetAmounts(activeBudgetLines(overrides, current, basis.costLedger), model), sitePricedSeparately(basis.costLedger)))
     .catch(() => undefined);
   const wb = await buildWorkbook({
     budgetDetail, basis, landBasis: `${landEdited || overrides.askingPrice != null || cases[current].land > 0 ? landBasisLabel(landEdited, overrides.askingPrice) : 'No supported bid'}${returnsLandClause(cases[current].land)}`, askingPrice: overrides.askingPrice,

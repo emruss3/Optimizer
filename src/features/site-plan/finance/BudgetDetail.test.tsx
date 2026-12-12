@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { BudgetDetail, allocate, resetAmount, lineId, type BudgetTemplate } from './BudgetDetail';
+import { BudgetDetail, allocate, lineId, type BudgetTemplate } from './BudgetDetail';
 
 const TPL: BudgetTemplate = {
   source: { project: 'DELUX WeHo (Three Points)', units: 134, gsf: 115803, contractor: 'Certified Construction Services', document: 'Final draw' },
@@ -27,14 +27,13 @@ describe('development budget line items (owner, 12-02: dig into soft and hard co
     expect(Math.round(a.reduce((s, x) => s + x, 0))).toBe(2_000_000);
   });
 
-  it('resets a line to the proportion the unedited lines carry', () => {
-    const edits = { [hIds[1]!]: 1_500_000 };
-    const rows = TPL.hard.map((line, i) => ({ id: hIds[i]!, line, amount: allocate(2_000_000, TPL.hard, hIds, edits)[i]! }));
-    // free lines: 500k over shares 0.4 → framing at 0.6 returns to 750k
-    expect(Math.round(resetAmount(rows, hIds[1]!, edits))).toBe(750_000);
+  it('keeps legacy splits inside the available total when the master cost falls', () => {
+    expect(allocate(500, TPL.hard, hIds, { [hIds[0]!]: 600, [hIds[1]!]: 400 })).toEqual([300, 200, 0, 0]);
+    expect(allocate(500, TPL.hard, hIds, Object.fromEntries(hIds.map(id => [id, 100])))).toEqual([125, 125, 125, 125]);
+    expect(allocate(500, TPL.hard, hIds, Object.fromEntries(hIds.map(id => [id, 0]))).map(Math.round)).toEqual([50, 300, 100, 50]);
   });
 
-  it('opens a group, shows each line with its source, and an edit moves the group total', () => {
+  it('opens a group, shows each source, and sends the original share and new amount', () => {
     const onEdit = vi.fn();
     render(<BudgetDetail hardTotal={2_000_000} softTotal={300_000} contingency={100_000} devFee={80_000} gsf={10_000} units={20} edits={{}} onEdit={onEdit} initial={TPL} />);
     const building = screen.getByTestId('fin5-bd-building');
@@ -44,7 +43,7 @@ describe('development budget line items (owner, 12-02: dig into soft and hard co
     expect(input.value).toBe('400,000');
     fireEvent.change(input, { target: { value: '500000' } });
     fireEvent.blur(input);
-    expect(onEdit).toHaveBeenCalledWith('hard', hIds[2], 500_000, 2_100_000);
+    expect(onEdit).toHaveBeenCalledWith({ id: hIds[2], amount: expect.closeTo(500_000, 6), previous: expect.closeTo(400_000, 6), total: 2_000_000, share: expect.closeTo(0.2), editedAmounts: {} });
     fireEvent.click(screen.getByTestId('fin5-bd-soft-toggle'));
     expect(within(screen.getByTestId('fin5-bd-soft')).getByText('Chosen')).toBeTruthy();
     expect(screen.getByTestId('fin5-bd-total').textContent).toContain('$2,480,000');

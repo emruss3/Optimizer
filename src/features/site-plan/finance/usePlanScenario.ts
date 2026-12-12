@@ -1,6 +1,7 @@
 import { useEffect, useState, type SetStateAction } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { CASES, type CaseName } from './inputs';
+import { scopeBudgetLines } from './budgetEdits';
 import type { Overrides } from './FinancialsV5';
 import type { ForSaleEdits } from './ForSaleFinancials';
 
@@ -27,7 +28,8 @@ export function usePlanScenario(fid: number | null | undefined, revision: string
         if (error) throw error;
         const row = data?.[0];
         if (!row) return undefined;
-        return rental ? { ...empty, rental: row.overrides ?? {}, current: CASES.includes(row.current_case) ? row.current_case : empty.current }
+        const current = CASES.includes(row.current_case) ? row.current_case : empty.current;
+        return rental ? { ...empty, rental: scopeBudgetLines(row.overrides ?? {}, current), current }
           : { ...empty, sale: row.overrides?.forSale ?? {} };
       }
       const saved = await latest(revision);
