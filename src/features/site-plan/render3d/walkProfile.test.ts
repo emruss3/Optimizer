@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chooseEntryFace, clearAlongNormal, designEntryWalking, type EntrySite } from './entryWalk';
+import { chooseEntryFace, clearAlongNormal, designEntryWalking, DRIVEWAY_MOUTH_MAX_M, type EntrySite } from './entryWalk';
 import { fitAnchoredWalk, finishedWalkRings, sectionWalk, type XY } from './walkGrading';
 
 it('keeps the landing and turn level and follows grade between fixed elevation ties', () => {
@@ -99,16 +99,14 @@ it('timeout fallback stays blocked when every path to frontage is sealed (GRD-8)
   const flat = () => 0, noCrossing = () => null;
   const entry = designEntryWalking(site, new Map([['door', 0]]), flat, flat, noCrossing, 1).entries[0]!;
   expect(entry.state).toBe('blocked');
-  // Frontage strip is built before the door-search clock; a 1 ms budget may finish the
-  // (empty) search as "no corridor" or as a Partial timeout — never "Not evaluated".
-  expect(entry.reason).toMatch(/Partial|No protected corridor/);
+  expect(entry.reason).toMatch(/Partial/);
   expect(entry.reason).not.toMatch(/Not evaluated/);
   expect(entry.walk).toBeUndefined();
   expect(entry.landing).toBeDefined();
 });
 
 it('mapped frontage sidewalk continues across a thin driveway mouth at the public baseline (GRD-8)', () => {
-  // Drive cuts the frontage strip; the strip still grades across it on the baseline so a door can tie.
+  // ~6 m drive cuts the strip — under DRIVEWAY_MOUTH_MAX_M, so the strip carries through.
   const site: EntrySite = {
     parcel: [[0,0],[40,0],[40,24],[0,24],[0,0]],
     frontage: [[1,0],[39,0]],
@@ -117,6 +115,7 @@ it('mapped frontage sidewalk continues across a thin driveway mouth at the publi
     hazards: [],
     vehicles: [{ polygon: [[[17,0],[23,0],[23,10],[17,10],[17,0]]] }],
   };
+  expect(DRIVEWAY_MOUTH_MAX_M).toBeGreaterThanOrEqual(6);
   const flat = () => 0;
   const tied = designEntryWalking(site, new Map([['door', 0]]), flat, flat, () => null);
   expect(tied.frontageGaps).toBe(0);
@@ -124,11 +123,27 @@ it('mapped frontage sidewalk continues across a thin driveway mouth at the publi
   expect(tied.walks.some(w => w.kind === 'frontage' && w.stations.length > 10)).toBe(true);
 });
 
-it('chooseEntryFace skips a closer street wall that opens into parking', () => {
+it('mapped frontage sidewalk still gaps along a long parking edge without an apron (GRD-8)', () => {
+  // ~30 m of parking along the frontage — longer than a driveway mouth — must gap.
+  const site: EntrySite = {
+    parcel: [[0,0],[50,0],[50,24],[0,24],[0,0]],
+    frontage: [[1,0],[49,0]],
+    entries: [{ id: 'door', door: { at: [25, 16], normal: [0, -1], z: 0 } }],
+    buildings: [{ polygon: [[[20,16],[30,16],[30,22],[20,22],[20,16]]] }],
+    hazards: [],
+    vehicles: [{ polygon: [[[5,0],[35,0],[35,8],[5,8],[5,0]]] }],
+  };
+  const flat = () => 0;
+  const plan = designEntryWalking(site, new Map([['door', 0]]), flat, flat, () => null);
+  expect(plan.frontageGaps).toBeGreaterThan(0);
+});
+
+it('chooseEntryFace prefers a farther face with a clear corridor over a nearer face into parking', () => {
+  // open-first sort: face 0 is farther from frontage but has a long clear run; face 1 is
+  // nearer but opens into parking within the landing+corridor start.
   const parcel: XY[] = [[0,0],[60,0],[60,40],[0,40],[0,0]];
   const frontage: XY[] = [[1,0],[59,0]];
   const parking = { polygon: [[[10,2],[50,2],[50,28],[10,28],[10,2]]] as XY[][] };
-  // Face 0: short end wall, clear lawn to the street. Face 1: long wall facing street through parking.
   const walls = [
     { index: 0, at: [5, 20] as XY, normal: [0, -1] as XY, length: 12 },
     { index: 1, at: [30, 30] as XY, normal: [0, -1] as XY, length: 40 },

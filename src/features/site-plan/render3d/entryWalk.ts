@@ -88,6 +88,10 @@ export function chooseEntryFace(
   }).sort((a,b)=>b.open-a.open||a.distance-b.distance)[0]?.index;
 }
 
+/** Contiguous vehicle run along the frontage strip that may still carry the sidewalk
+ * without a modeled apron: a driveway mouth, not a drive aisle or parking edge (~40 ft). */
+export const DRIVEWAY_MOUTH_MAX_M = 12;
+
 function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
   crossing:(x:number,y:number)=>number|null):{walks:FinishedWalk[];gaps:number}{
   const {parcel,frontage,vehicles,buildings,hazards}=site;
@@ -103,19 +107,30 @@ function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
     return contours.find(q=>pointInPolygon(...q,[parcel]))??null;
   };
   const line=points.map((p,i)=>doc(p.at,i));
+  // Classify each strip sample: ok (lawn or apron-tied vehicle), mouth (short
+  // driveway without apron), or gap (building/hazard/off-parcel/long aisle).
+  type Kind = 'ok' | 'mouth' | 'gap';
+  const kind: Kind[] = line.map(q=>{
+    if(!q||!pointInPolygon(...q,[parcel])||contains(q,[...buildings,...hazards]))return 'gap';
+    if(!contains(q,vehicles)||crossing(...q)!=null)return 'ok';
+    return 'mouth';
+  });
+  for(let i=0;i<kind.length;){
+    if(kind[i]!=='mouth'){i++;continue;}
+    let j=i, runM=0;
+    while(j<kind.length&&kind[j]==='mouth'){
+      if(j>i&&line[j-1]&&line[j])runM+=distance(line[j-1]!,line[j]!);
+      j++;
+    }
+    // A run longer than a driveway mouth is a drive aisle / parking edge: gap it.
+    if(runM>DRIVEWAY_MOUTH_MAX_M)for(let k=i;k<j;k++)kind[k]='gap';
+    i=j;
+  }
   const groups:XY[][]=[];let group:XY[]=[];
-  // A thin driveway mouth may carry the frontage strip: grade those cells to the
-  // public baseline (survey) so door corridors match. A finished apron crossing,
-  // when present, still wins for height. Large incompatible vehicle ties are
-  // chopped later by the supported() height check against the apron/crossing.
-  const accepted=(q:XY)=>{
-    if(!pointInPolygon(...q,[parcel])||contains(q,[...buildings,...hazards]))return false;
-    return true;
-  };
   const emit=()=>{if(group.length>1)groups.push(group);group=[];};
   for(let i=0;i<line.length;i++){
     const q=line[i];
-    if(!q||!accepted(q)){emit();continue;}
+    if(!q||kind[i]==='gap'){emit();continue;}
     group.push(q);
   }
   emit();
@@ -135,13 +150,10 @@ function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
       if([...hazards,...buildings].some(o=>overlaps(shape,o.polygon)))return false;
       return !vehicles.some(v=>polygonClipping.intersection(shape,v.polygon).some(poly=>area(poly)>.005&&
         poly[0]!.some(p=>{
-          // Modeled apron/drive crossing must match the strip. A thin driveway
-          // mouth with no apron (crossing null) keeps the public baseline — do
-          // not gap the frontage there (451 Ponder GRD-8 follow-up).
-          const cross=crossing(...p);
-          if(cross==null)return false;
-          const proposed=deck.heightAt(...p);
-          return proposed==null||Math.abs(cross-proposed)>.022;
+          // Apron when present; else baseline on a short driveway mouth only
+          // (long aisles were already gapped in kind[]).
+          const old=crossing(...p)??baseline(...p), proposed=deck.heightAt(...p);
+          return proposed==null||Math.abs(old-proposed)>.022;
         })));
     };
     const segments:boolean[]=[];
@@ -217,13 +229,10 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
   publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
+  // Count strip build and search against the budget (SPD-9 / #560): setup must not
+  // run unbounded while doors wait. Nearest-door order + mouth-bounded strip keep
+  // a usable door result inside the same clock.
   const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
-  // Frontage strip first (not on the door-search clock): a long strip must not starve doors.
-  // The per-door search budget still bounds grid free tests and corridor search (SPD-9).
-  const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
-  const walks=[...front], entries:EntryCheck[]=[];
-  const {parcel,buildings,hazards,vehicles,frontage}=site;
-  if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
   const started=now();
   const deadline=started+budgetMs;
   const fallbackDeadline=deadline+ENTRY_WALK_FALLBACK_GRACE_MS;
@@ -231,6 +240,11 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
   /** Fallback runs after the search clock; do not reuse `over()` or every try exits immediately. */
   const fallbackOver=()=>now()>fallbackDeadline;
+
+  const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
+  const walks=[...front], entries:EntryCheck[]=[];
+  const {parcel,buildings,hazards,vehicles,frontage}=site;
+  if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
   // Nearest door to mapped frontage first so a long far-door search cannot burn the
   // shared budget before a nearby door that can connect (451 Ponder Bldg 3).
   const doorOrder=[...site.entries].sort((a,b)=>{
