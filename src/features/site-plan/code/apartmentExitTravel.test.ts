@@ -67,4 +67,23 @@ describe('measureCorridorExitTravel', () => {
     expect(measured!.connectedDoors).toBe(3);
     expect(measured!.worstTravelFt).toBeGreaterThan(100);
   });
+
+  it('joins a U spine T-junction so arm-end stairs serve the spine', () => {
+    // Spine full height; arms meet mid-span (not at spine endpoints).
+    const corridors = [
+      [[0, 0], [0, 400]] as const,
+      [[0, 40], [300, 40]] as const,
+      [[0, 360], [300, 360]] as const,
+    ];
+    const measured = measureCorridorExitTravel({
+      corridors,
+      unitDoors: [[3, 200], [150, 40], [290, 40]],
+      stairApproaches: [[5, 40], [5, 360], [295, 40], [295, 360]],
+      limits,
+    });
+    expect(measured!.connectedDoors).toBe(3);
+    expect(measured!.stairCount).toBe(4);
+    expect(measured!.worstTravelFt!).toBeLessThanOrEqual(250);
+    expect(measured!.withinTravel).toBe(true);
+  });
 });

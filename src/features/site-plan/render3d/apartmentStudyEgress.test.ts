@@ -28,6 +28,8 @@ describe('apartmentStudyEgress (MF-6 network travel)', () => {
     expect(egress).not.toBeNull();
     expect(egress!.limits.exitTravelFt).toBe(250);
     expect(egress!.networkTravel).not.toBeNull();
+    expect(plate.exitTravel?.measure?.withinTravel).toBe(true);
+    expect(egress!.networkTravel!.withinTravel).toBe(true);
     expect(egress!.longestDoorToStairReservationFt).not.toBeNull();
     expect(egress!.longestDoorToStairReservationFt!).toBeLessThanOrEqual(250);
   });
