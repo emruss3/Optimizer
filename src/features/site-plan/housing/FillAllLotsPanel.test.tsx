@@ -17,7 +17,7 @@ function house(id: string, designId: string | null): Element {
       house: true,
       ...(designId ? { housingDesignId: designId } : {}),
     },
-  } as Element;
+  } as unknown as Element;
 }
 
 describe('FillAllLotsPanel empty-only scope', () => {
