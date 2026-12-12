@@ -7,6 +7,7 @@
  * evenly over L months; the sale closes at month X = C + 12 × hold on the following 12 months' NOI.
  */
 
+import { rentalLimitIssue } from './inputLimits';
 import { solveLand } from './supportedLand';
 
 export const UNIT_TYPES = ['studio', '1br', '2br', '3br'] as const;
@@ -70,6 +71,10 @@ export function fundingIssue(v: FundingInputs): { key: keyof FundingInputs; mess
   if (!Number.isFinite(v.land) || v.land < 0) return { key: 'land', message: 'Enter a land purchase price of $0 or more' };
   if (!Number.isFinite(v.sitework) || v.sitework < 0) return { key: 'sitework', message: 'Enter a sitework budget of $0 or more' };
   return null;
+}
+
+export function rentalCaseIssue(v: ModelValues) {
+  return fundingIssue(v) ?? rentalLimitIssue(v);
 }
 
 export const FIXED_OPEX_KEYS: ModelKey[] = ['utilities_per_unit', 'repairs_per_unit', 'contract_services_per_unit', 'marketing_per_unit', 'ga_per_unit', 'insurance_per_unit', 'replacement_reserve_per_unit'];
@@ -243,7 +248,9 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   const invalid = fundingIssue(v);
   const loanIssue = invalid?.key === 'loan_ltc' ? invalid.message : null;
   const costIssue = invalid?.key !== 'loan_ltc' ? invalid?.message : null;
+  const limit = rentalLimitIssue(v);
   const checks = [
+    ...(limit ? [{ label: 'Rental assumptions are in range', ok: false, detail: limit.message }] : []),
     { label: 'Rentable area fits the building', ok: !areaIssue, detail: areaIssue ?? 'Net area is positive and within gross area.' },
     { label: 'Direct cost equals the sum of its lines', ok: !costIssue && Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + v.sitework + b.contingency + b.soft + b.devFee)) < 1, detail: costIssue ?? 'land, closing, acquisition fee, city fees, building, separate site construction, contingency, soft costs and developer fee' },
     { label: 'Every month of spend is funded', ok: months.every(r => r.spend + r.loanFee + r.carry <= r.draw + Math.max(0, -r.cf) + Math.max(0, r.noi) + 1e-6 || r.m === X), detail: 'loan draw plus equity covers each month' },
@@ -324,7 +331,7 @@ export function byYear(r: ModelResult): Array<{ year: number; spend: number; dra
 
 /** The land price at which stabilized value over total cost meets the target (secant on the model) */
 export function residualLand(p: Program, v: ModelValues): { land: number; supported: boolean; vtcAtZero: number } {
-  if (fundingIssue(v)) return { land: 0, supported: false, vtcAtZero: NaN };
+  if (rentalCaseIssue(v)) return { land: 0, supported: false, vtcAtZero: NaN };
   const free = runModel(p, { ...v, land: 0 });
   const vtcAtZero = free.returns.valueToCost;
   const limit = v.target_value_to_cost > 0 && v.exit_cap > 0 && free.program.totalUnits > 0

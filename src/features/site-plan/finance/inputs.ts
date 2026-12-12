@@ -11,7 +11,7 @@ import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
 import type { LandTerms } from './supportedLand';
 import { activeBudgetLines, budgetRates, type BudgetEdits } from './budgetEdits';
-import { fundingIssue, residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
+import { rentalCaseIssue, residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
 
 export type SourceKind = 'Database' | 'Plan' | 'Market data' | 'Engine' | 'Rent comps';
 export interface Source {
@@ -56,7 +56,7 @@ export type CaseName = (typeof CASES)[number];
 /** The comparison table and workbook carry all three cases, including the ones not selected. */
 export function rentalInputIssue(cases: Record<CaseName, ModelValues>): string | null {
   for (const name of CASES) {
-    const issue = fundingIssue(cases[name])?.message;
+    const issue = rentalCaseIssue(cases[name])?.message;
     if (issue) return `${name} · ${issue}`;
   }
   return null;
