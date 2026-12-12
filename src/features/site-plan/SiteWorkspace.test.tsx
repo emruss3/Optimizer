@@ -997,6 +997,36 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
       expect(savedPlansFixture.save.mock.lastCall?.[0].elements).toEqual(elements);
     });
 
+    it.each(['comparison', 'site geometry'])('ignores a flood hold when the earlier %s arrives after Open', async pending => {
+      const comparison = deferred<Awaited<ReturnType<typeof sfV1CandMock>>>();
+      const site = deferred<Awaited<ReturnType<typeof sfV1SiteMock>>>();
+      sfV1CandMock.mockReturnValueOnce(comparison.promise);
+      sfV1SiteMock.mockReturnValue(site.promise);
+      const reason = 'floodplain leaves no buildable piece';
+      const skipped = { data: { status: 'skipped', reason, ogc_fid: 669046 }, error: null };
+      render(<SiteWorkspace parcel={PARCEL} />);
+      await waitFor(() => expect(sfV1CandMock).toHaveBeenCalled());
+      if (pending === 'site geometry') {
+        await act(async () => comparison.resolve(skipped));
+        expect(sfV1SiteMock).toHaveBeenCalledWith(669046, null);
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      const chip = () => screen.getByTestId('project-revision-chip');
+      const revision = chip().getAttribute('title');
+      expect(chip()).toHaveTextContent('Saved revision');
+      if (pending === 'comparison') await act(async () => comparison.resolve(skipped));
+      await act(async () => site.resolve({
+        nobuildWkt: null, heldAcres: 9.98, siteAcres: 0, floodHold: 'sfha', reason,
+        holdWkt: 'POLYGON((1727000 670000,1727300 670000,1727300 670300,1727000 670300,1727000 670000))',
+      }));
+      expect(chip().getAttribute('title')).toBe(revision);
+      expect(chip()).toHaveTextContent('Saved revision');
+      expect(screen.queryByTestId('engine-working')).toBeNull();
+      expect(screen.queryByTestId('layout-choice')).toBeNull();
+      if (pending === 'comparison') expect(sfV1SiteMock).not.toHaveBeenCalled();
+      saveRow();
+    });
+
     it('still draws the next parcel automatically', async () => {
       const { context, view } = await openDuringCompile();
       await act(async () => context.resolve(ctxResp('multi_family', 'ctx-mf')));
@@ -1027,15 +1057,37 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
       await waitFor(() => expect(genSfMock).toHaveBeenCalled());
     });
 
-    it('shows the failed-context warning without replacing a saved house plan with a fallback', async () => {
-      const context = deferred<PlannerContextResponse | null>();
-      compileMock.mockImplementationOnce(() => context.promise);
+    const renderHouseParcel = () => {
       permittedUsesMock.mockResolvedValue(['single_family']);
       const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
       const saved = savedPlansFixture.plans[0]!;
       savedPlansFixture.plans = [{ ...saved, elements, metrics: null, config: { ...saved.config,
         homePlanner: { ...saved.config.homePlanner!, sf: summary, th: null, shown: 'deep search' } } }];
       render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS5' } as never} />);
+    };
+
+    it('retires a by-right draw awaiting its site layers before Open', async () => {
+      const site = deferred<Awaited<ReturnType<typeof sfV1SiteMock>>>();
+      const context = ctxResp('single_family', 'ctx-house');
+      context.context.legal.zoning_base = 'RS5';
+      compileMock.mockResolvedValue(context);
+      sfV1PlanMock.mockResolvedValue({ status: 'done', lots: 0, ogc_fid: 669046, basis: 'by_right' });
+      sfV1SiteMock.mockReturnValue(site.promise);
+      renderHouseParcel();
+      await waitFor(() => expect(sfV1SiteMock).toHaveBeenCalledWith(669046, null));
+      fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+      const revision = screen.getByTestId('project-revision-chip').getAttribute('title');
+      await act(async () => site.resolve(null));
+      expect(sfV1CandMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+      fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+      expect(savedPlansFixture.save.mock.lastCall?.[0].elements).toEqual(savedPlansFixture.plans[0]!.elements);
+    });
+
+    it('shows the failed-context warning without replacing a saved house plan with a fallback', async () => {
+      const context = deferred<PlannerContextResponse | null>();
+      compileMock.mockImplementationOnce(() => context.promise);
+      renderHouseParcel();
       await waitFor(() => expect(compileMock).toHaveBeenCalledWith(669046, 'single_family'));
       fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
       await act(async () => context.resolve(null));
