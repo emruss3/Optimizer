@@ -2910,6 +2910,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study', revision?: string) =>
     handleConceptAssignments([...new Set(houseIds)].map(houseId => ({ designId, houseId, ...(revision ? { revision } : {}) })), lock, intent);
 
+  /** SF-8: fill lots from a planned mix; skip lots that fail rather than rolling back the batch. */
+  const handleFillAllLots = useCallback((requests: ConceptRequest[]) => {
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) return refuseHomeEdit('Let the current plan finish, then fill again.');
+    if (!requests.length) return refuseHomeEdit('No lots to fill.');
+    if (requests.some(r => isRetiredHomeDesign(r.designId))) return refuseHomeEdit('That concept is retired. Choose another design.');
+    const targetIds = requests.map(r => r.houseId);
+    if (elements.some(e => targetIds.includes(e.id) && e.properties.housingAssignmentLocked === true))
+      return refuseHomeEdit('Unlock the selected home before replacing it.');
+    const boundary = homeStudioBoundaryRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    const res = commitConceptsWhereTheyFit(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, 'study'));
+    if (!res.applied.length) return refuseHomeEdit(res.skipped.map(x => x.reason).join('; ') || 'No home cleared the checks.');
+    setHouseStudy(null);
+    const kept = res.skipped.length
+      ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}.`
+      : '';
+    commitHomeStep(
+      res.elements,
+      res.applied.map(r => ({ houseId: r.houseId, designId: r.designId, kind: 'concept' as const, lock: false, intent: 'study' as const })),
+      `Filled ${res.applied.length} of ${requests.length} lots from the mix.${kept}`,
+    );
+    return true;
+  }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep, validateHomePlacement]);
+
   /** "View this plan" on a row of the pattern competition: `best` and
    *  `structured` arrive whole with the competition; the default is the plan
    *  already drawn; any other row is drawn on request (opt.pattern — still by
@@ -6782,6 +6807,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           pricePerHeatedSf={homePricePerHeatedSf}
           priceByHeatedSf={homePriceByHeatedSf}
           onPreviewEmptyLots={canPreviewHomes ? openHomePreview : undefined}
+          onFillAllLots={handleFillAllLots}
           session={homesSession?.parcel === parcelIdStr ? homesSession : null}
           onSessionChange={onHomesSessionChange}
           onTargetLot={id => {
