@@ -769,6 +769,60 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     expect(screen.getByTestId('plan-checks-none').textContent).toContain('readings disagree: the engine reads none; the parcel map shows 400 ft of street frontage and the plan\'s street meets it');
   });
 
+  const setupOneLotSearch = () => {
+    const plan = { status: 'done', lots: 1, pattern: 'loop', basis: 'by_right', fails: [], ogc_fid: 669046 };
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 1, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ ...plan, requested: 'loop' }], best: plan,
+    });
+    sfV1PlanMock.mockResolvedValue(plan);
+    const open = () => render(<React.StrictMode><SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} /></React.StrictMode>);
+    return { plan, open };
+  };
+
+  it.each(['plan', 'site'])('leaving during the initial %s request prevents a late comparison and allows a fresh open', async stage => {
+    const { plan, open } = setupOneLotSearch();
+    const pending = deferred<Record<string, unknown> | null>();
+    const request = stage === 'plan' ? sfV1PlanMock : sfV1SiteMock;
+    request.mockReturnValueOnce(pending.promise);
+    const workspace = open();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    workspace.unmount();
+    await act(async () => { pending.resolve(stage === 'plan' ? plan : null); });
+    expect(sfV1SiteMock).toHaveBeenCalledTimes(stage === 'plan' ? 0 : 1);
+    expect(sfV1CandMock).not.toHaveBeenCalled();
+    expect(sfV1DeepMock).not.toHaveBeenCalled();
+
+    open();
+    await waitFor(() => expect(sfV1DeepMock).toHaveBeenCalledTimes(1));
+    expect(sfV1CandMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['closed', 'open'])('a pending deep search only continues in an open workspace (planner %s)', async state => {
+    const { open } = setupOneLotSearch();
+    const pending = deferred<Awaited<ReturnType<typeof sfV1DeepMock>>>();
+    const progress = (tries: number, total: number, done = false) => ({
+      data: { search_id: 's1', tries_done: tries, tries_total: total, done, best_lots: 1 }, timedOut: false,
+    });
+    // Brightwood reached 15/15 without confirming completion. The later completion here is a control.
+    sfV1DeepMock.mockResolvedValueOnce(progress(0, 15)).mockResolvedValueOnce(progress(15, 15))
+      .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(progress(18, 18, true));
+    const workspace = open();
+    await waitFor(() => expect(sfV1DeepMock).toHaveBeenCalledTimes(3));
+    expect(screen.getByTestId('engine-working').getAttribute('data-kind')).toBe('searching');
+    if (state === 'closed') workspace.unmount();
+    else fireEvent.click(screen.getByTestId('project-tab-financials'));
+    await act(async () => { pending.resolve(progress(15, 15)); });
+    if (state === 'closed') {
+      expect(sfV1DeepMock).toHaveBeenCalledTimes(3);
+    } else {
+      expect(sfV1DeepMock).toHaveBeenCalledTimes(4);
+      fireEvent.click(screen.getByTestId('project-tab-planner'));
+      expect(screen.getByTestId('sfv1-deep-search').textContent).toContain('Checked 18 layouts.');
+      expect(screen.queryByTestId('engine-working')).toBeNull();
+    }
+  });
+
   it('a search ended by the fill scenario, which starts none of its own, no longer reads as searching (site audit 12-10, tie-out 9)', async () => {
     setup({
       status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],

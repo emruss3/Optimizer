@@ -3624,8 +3624,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     layoutCompetitionRanRef.current = false;
     setThV3Summary(null);
     setThV3Error(null);
-    return () => { cancelled = true; };
-  }, [contextOgcFid]);
+    return () => {
+      cancelled = true;
+      // A late initial plan can start a new comparison. Retire both the drawing and its search when leaving.
+      planRequests.invalidate();
+      competitionSeqRef.current += 1;
+    };
+  }, [contextOgcFid, planRequests]);
 
   // The plan pattern is not asked for with nobody signed in (the live function answers a visitor 401), so a visitor
   // who signs in on an open parcel gets it then.
