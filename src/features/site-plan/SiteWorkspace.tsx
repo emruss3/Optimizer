@@ -26,6 +26,8 @@ import { fetchProformaSources, proformaSourcesWanted, type SourcesState } from '
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car, Home as HomeIcon } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
+import PlannerStatusRail, { type PlannerStatusItem } from './ui/PlannerStatusRail';
+import { withSheetChromeForCapture } from './ui/sheetChromeCapture';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
 import type { SelectedParcel } from '../../types/parcel';
 import { createFallbackParcel, isValidParcel } from '../../types/parcel';
@@ -344,6 +346,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Edit plan (handoff mockup 02): the drawing tools, Add Building, undo/redo and the plan actions come out on request
   const [editMode, setEditMode] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  /** UI-1: title block + legend on the 2D sheet (off by default so lots stay clear). */
+  const [showSheetChrome, setShowSheetChrome] = useState(false);
   const setProjectTab = useCallback((t: ProjectTab) => { setProjectTabState(t); writeProjectTab(t); }, []);
   // the Financial impact card beside the plan: open unless the user folded it
   const [impactCollapsed, setImpactCollapsedState] = useState(() => remembered('pp:financial-impact') === false);
@@ -419,14 +423,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Exit artifact (P1-5): print-ready scheme report with a plan snapshot.
   const [exportOpen, setExportOpen] = useState(false);
   const [exportPng, setExportPng] = useState<string | null>(null);
+  // UI-1: report PNG turns sheet chrome on for one paint, then restores it.
   const openExport = useCallback(() => {
-    const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
-    try {
-      setExportPng(canvas ? canvas.toDataURL('image/png') : null);
-    } catch {
-      setExportPng(null);
-    }
-    setExportOpen(true);
+    withSheetChromeForCapture(setShowSheetChrome, () => {
+      const canvas = document.querySelector('canvas[data-export="site-plan"]') as HTMLCanvasElement | null;
+      try {
+        setExportPng(canvas ? canvas.toDataURL('image/png') : null);
+      } catch {
+        setExportPng(null);
+      }
+      setExportOpen(true);
+    });
   }, []);
   // An ERROR-severity violation is never something to hunt for in a tab —
   // surface the Flags dock the moment one lands.
@@ -6392,55 +6399,208 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         onOption={id => { const c = mfCandidates.find(x => x.id === id); if (c) handleViewCandidate(c); }}
         revision={scene && shellRevision ? { label: optionOpening ? 'Previous revision' : shellSaved ? 'Saved revision' : 'Draft revision', id: shellRevision, saved: !!shellSaved } : null}
       />
-      {(optionOpening || optionIssue || draftMode) && (
-        <div role="status" data-testid="option-replay-status" className="flex flex-wrap items-center gap-x-3 border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
-          {optionOpening ? `Opening ${shellOptions.find(o => o.id === optionOpening)?.label ?? 'selected option'}… The sheet still shows the previous drawing, if any.`
-            : optionIssue ? `${shellOptions.find(o => o.id === optionIssue.id)?.label ?? 'Selected option'}: ${optionIssue.message}`
-            : 'Unpriced study using default assumptions. This is not a saved option.'}
-          {!optionOpening && optionIssue?.retry && <button type="button" className="font-semibold underline" onClick={() => {
-            const candidate = mfCandidates.find(c => c.id === optionIssue.id);
-            if (candidate) handleViewCandidate(candidate);
-          }}>Retry option</button>}
-        </div>
-      )}
-      {(pricingCaveat || heightConflict) && designReady &&
-        <details data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
-          <summary className="cursor-pointer font-semibold">{pricingCaveat ?? 'Height needs review'} <span className="font-normal">· Known, modeled and needs verification</span></summary>
-          <dl className="mt-2 grid gap-2 md:grid-cols-3">
-            <div><dt className="font-semibold">Known</dt><dd>{parcel.address} · {parcel.zoning ?? 'district not loaded'} as displayed.
-              {mappedAcres != null && ` Mapped ${mappedAcres.toFixed(2)} ac.`}
-              {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
-            <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
-              {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
-              {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
-            <div><dt className="font-semibold">Needs verification</dt><dd>{feasibility.reasons.join(' ')}
-              {heightConflict && ` District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`}
-              <button type="button" className="ml-1 font-semibold underline" onClick={() => setProjectTab('compliance')}>Open checks</button></dd></div>
-          </dl>
-        </details>}
       {/* above every tab, not only the planner: while the engine works, the numbers on Overview, Financials and the rest can
           still change (owner, 12-09: "If you click on another tab, the engine bar should stay if it's still running") */}
       <EngineWorkingBar work={engineWorkNow} />
-      {/* the first layout is labelled for what it is, and the comparison's outcome is stated when it ends (firstLayout.ts) */}
-      {firstLayoutNow && (placeholderOnSheet ? (
-        <div role={firstLayoutNow.state === 'failed' ? 'alert' : 'status'} data-testid="first-layout-notice" data-state={firstLayoutNow.state}
-          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs ${firstLayoutNow.state === 'failed' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
-          <span><strong>{FIRST_LAYOUT_LABEL}</strong>{' '}
-            {firstLayoutNow.state === 'failed'
-              ? `The engine did not finish comparing it with its other layouts: ${firstLayoutNow.note ?? 'no cause was reported.'} It is not priced and cannot be exported.`
-              : 'The engine is still comparing it with its other layouts. It is not priced and cannot be exported until that ends.'}</span>
-          {firstLayoutNow.state === 'failed' && <span className="flex gap-3">
-            <button type="button" className="font-semibold underline" data-testid="first-layout-retry" onClick={() => firstLayoutActions.current?.retry()}>Retry</button>
-            <button type="button" className="underline" data-testid="first-layout-accept" onClick={() => firstLayoutActions.current?.accept()}>Use this layout</button>
-          </span>}
-        </div>
-      ) : firstLayoutNow.note ? (
-        <div role="status" data-testid="first-layout-outcome" data-state={firstLayoutNow.state}
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs text-emerald-950">
-          <span>{firstLayoutNow.note}</span>
-          <button type="button" className="underline" data-testid="first-layout-outcome-dismiss" onClick={() => setFirstLayout(null)}>Dismiss</button>
-        </div>
-      ) : null)}
+      {/* UI-1: one status line for amber/sky notices — expand for every body (nothing dropped). */}
+      <PlannerStatusRail items={(() => {
+        const items: PlannerStatusItem[] = [];
+        if (optionOpening || optionIssue || draftMode) {
+          items.push({
+            id: 'option-replay',
+            summary: optionOpening
+              ? `Opening ${shellOptions.find(o => o.id === optionOpening)?.label ?? 'selected option'}…`
+              : optionIssue
+                ? `${shellOptions.find(o => o.id === optionIssue.id)?.label ?? 'Selected option'}: ${optionIssue.message}`
+                : 'Unpriced study using default assumptions',
+            tone: 'amber',
+            body: (
+              <div role="status" data-testid="option-replay-status" className="text-sm">
+                {optionOpening ? `Opening ${shellOptions.find(o => o.id === optionOpening)?.label ?? 'selected option'}… The sheet still shows the previous drawing, if any.`
+                  : optionIssue ? `${shellOptions.find(o => o.id === optionIssue.id)?.label ?? 'Selected option'}: ${optionIssue.message}`
+                  : 'Unpriced study using default assumptions. This is not a saved option.'}
+                {!optionOpening && optionIssue?.retry && <button type="button" className="ml-2 font-semibold underline" onClick={() => {
+                  const candidate = mfCandidates.find(c => c.id === optionIssue.id);
+                  if (candidate) handleViewCandidate(candidate);
+                }}>Retry option</button>}
+              </div>
+            ),
+          });
+        }
+        if ((pricingCaveat || heightConflict) && designReady) {
+          items.push({
+            id: 'plan-feasibility',
+            summary: `${pricingCaveat ?? 'Height needs review'} · Known, modeled and needs verification`,
+            tone: 'amber',
+            body: (
+              <details data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} open className="text-sm">
+                <summary className="font-semibold">{pricingCaveat ?? 'Height needs review'} <span className="font-normal">· Known, modeled and needs verification</span></summary>
+                <dl className="mt-2 grid gap-2 md:grid-cols-3">
+                  <div><dt className="font-semibold">Known</dt><dd>{parcel.address} · {parcel.zoning ?? 'district not loaded'} as displayed.
+                    {mappedAcres != null && ` Mapped ${mappedAcres.toFixed(2)} ac.`}
+                    {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
+                  <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
+                    {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
+                    {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
+                  <div><dt className="font-semibold">Needs verification</dt><dd>{feasibility.reasons.join(' ')}
+                    {heightConflict && ` District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`}
+                    <button type="button" className="ml-1 font-semibold underline" onClick={() => setProjectTab('compliance')}>Open checks</button></dd></div>
+                </dl>
+              </details>
+            ),
+          });
+        }
+        if (firstLayoutNow && placeholderOnSheet) {
+          items.push({
+            id: 'first-layout',
+            summary: firstLayoutNow.state === 'failed' ? `${FIRST_LAYOUT_LABEL}: comparison failed` : `${FIRST_LAYOUT_LABEL}: still comparing`,
+            tone: firstLayoutNow.state === 'failed' ? 'red' : 'amber',
+            body: (
+              <div role={firstLayoutNow.state === 'failed' ? 'alert' : 'status'} data-testid="first-layout-notice" data-state={firstLayoutNow.state} className="text-xs">
+                <span><strong>{FIRST_LAYOUT_LABEL}</strong>{' '}
+                  {firstLayoutNow.state === 'failed'
+                    ? `The engine did not finish comparing it with its other layouts: ${firstLayoutNow.note ?? 'no cause was reported.'} It is not priced and cannot be exported.`
+                    : 'The engine is still comparing it with its other layouts. It is not priced and cannot be exported until that ends.'}</span>
+                {firstLayoutNow.state === 'failed' && <span className="ml-3 inline-flex gap-3">
+                  <button type="button" className="font-semibold underline" data-testid="first-layout-retry" onClick={() => firstLayoutActions.current?.retry()}>Retry</button>
+                  <button type="button" className="underline" data-testid="first-layout-accept" onClick={() => firstLayoutActions.current?.accept()}>Use this layout</button>
+                </span>}
+              </div>
+            ),
+          });
+        } else if (firstLayoutNow?.note) {
+          items.push({
+            id: 'first-layout-outcome',
+            summary: firstLayoutNow.note.slice(0, 80) + (firstLayoutNow.note.length > 80 ? '…' : ''),
+            tone: 'emerald',
+            body: (
+              <div role="status" data-testid="first-layout-outcome" data-state={firstLayoutNow.state} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>{firstLayoutNow.note}</span>
+                <button type="button" className="underline" data-testid="first-layout-outcome-dismiss" onClick={() => setFirstLayout(null)}>Dismiss</button>
+              </div>
+            ),
+          });
+        }
+        if (spOrdinance) {
+          items.push({
+            id: 'sp-ordinance',
+            summary: `Specific Plan${spOrdinance.district ? ` · ${spOrdinance.district}` : ''} — ordinance not loaded`,
+            tone: 'amber',
+            body: (
+              <div data-testid="sp-ordinance" className="text-sm">
+                <div className="font-semibold">
+                  Specific Plan{spOrdinance.district ? ` · ${spOrdinance.district}` : ''} — uses and standards are set by {spOrdinance.ordinance ?? 'its SP ordinance'}{spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''}, which is not loaded.
+                </div>
+                <div className="mt-1 text-xs">
+                  {spOrdinance.reason ?? 'No as-of-right use can be resolved from the district alone.'} Nothing is compiled or drawn from the base code: a plan here waits for the ordinance to be loaded into the engine.
+                </div>
+              </div>
+            ),
+          });
+        }
+        if (lanesParcel) {
+          items.push({
+            id: 'lanes-reference',
+            summary: 'The Lanes · Phase 1 recorded reference block',
+            tone: 'sky',
+            body: (
+              <div data-testid="lanes-reference" data-state={lanesRef?.fid === contextOgcFid ? lanesRef?.state ?? 'offered' : 'offered'} className="text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">The Lanes · Phase 1 recorded reference block</span>
+                  <span className="text-xs">SP {LANES_GOVERNING.sp} ({LANES_GOVERNING.ordinance}) governs; it is not loaded, so the block is drawn from the record, not generated or checked against the SP.</span>
+                  <button type="button" data-testid="lanes-reference-open" onClick={openLanesReference} disabled={lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid}
+                    className="ml-auto rounded border border-sky-400 bg-white px-2 py-0.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-60">
+                    {lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid ? 'Placing the 20 homes…' : lanesRef?.state === 'shown' && lanesRef.fid === contextOgcFid ? 'Draw it again' : 'Open the reference block'}
+                  </button>
+                </div>
+                {lanesRef?.fid === contextOgcFid && lanesRef.state === 'error' && <div className="mt-1 text-xs text-red-700">The block could not be built: {lanesRef.error}</div>}
+                {lanesRef?.fid === contextOgcFid && lanesRef.state === 'shown' && lanesRef.ref && (
+                  <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2" data-testid="lanes-reference-evidence">
+                    {lanesRef.ref.evidence.map(e => (
+                      <li key={e.layer} data-basis={e.basis}>
+                        <span className={`mr-1 rounded px-1 py-px text-[10px] font-medium ${e.basis === 'recorded' || e.basis === 'catalogue' ? 'bg-emerald-100 text-emerald-900' : e.basis === 'not loaded' ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>{e.basis}</span>
+                        {e.layer}: <span>{e.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ),
+          });
+        }
+        if (unsupportedUse && !nonResidentialOnly) {
+          const label = unsupportedUse.replace(/_/g, ' ');
+          items.push({
+            id: 'unsupported-use',
+            summary: `${label.charAt(0).toUpperCase() + label.slice(1)} is permitted, but no massing engine draws it yet`,
+            tone: 'amber',
+            body: <div data-testid="unsupported-use-note" className="text-xs">{label.charAt(0).toUpperCase() + label.slice(1)} is permitted here, but no massing engine draws {label} geometry yet. The capacity card on the planner is the ordinance arithmetic (lot area × FAR), not a plan. To draw a plan, pick a residential use the district permits{permittedUses.some(u => /multi_family|multifamily/.test(u)) ? ' (multi-family is permitted here, with conditions)' : ''} in the use selector.</div>,
+          });
+        }
+        if (serverPlanError && !compileBlocked && !unsupportedUse) {
+          items.push({
+            id: 'server-plan-error',
+            summary: 'Server plan failed',
+            tone: 'red',
+            body: (
+              <div data-testid="server-plan-error" className="text-sm">
+                <div className="font-semibold">Server plan failed</div>
+                <div className="mt-1 text-xs">{serverPlanError}</div>
+                <button
+                  type="button"
+                  data-testid="server-plan-retry"
+                  onClick={() => {
+                    setServerPlanError(null);
+                    setIsGenerating(true);
+                    runServerMfPlan({ seed: mfSeedRef.current, pins: mfPinsRef.current })
+                      .then(ok => {
+                        if (!ok) {
+                          setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.');
+                        }
+                      })
+                      .catch(() => setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.'))
+                      .finally(() => setIsGenerating(false));
+                  }}
+                  className="mt-2 rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Retry
+                </button>
+              </div>
+            ),
+          });
+        }
+        if (homeAssignmentError) {
+          items.push({
+            id: 'home-assignment-error',
+            summary: homeAssignmentError.slice(0, 80) + (homeAssignmentError.length > 80 ? '…' : ''),
+            // role=alert: red so it leads the rail and auto-opens (lead #592).
+            tone: 'red',
+            body: (
+              <div role="alert" data-testid="home-assignment-error" className="flex justify-between gap-3 text-sm">
+                <span>{homeAssignmentError}</span>
+                <button type="button" className="underline" onClick={() => setHomeAssignmentError(null)}>Dismiss</button>
+              </div>
+            ),
+          });
+        }
+        if (homeHistory && !activeHome) {
+          items.push({
+            id: 'home-change-status',
+            summary: homeHistory.message.slice(0, 80) + (homeHistory.message.length > 80 ? '…' : ''),
+            tone: 'sky',
+            body: (
+              <div role="status" data-testid="home-change-status" className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>{homeHistory.message}</span>
+                <span className="flex gap-3">
+                  <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.past.length} onClick={() => stepHomeHistory('undo')}>Undo home change</button>
+                  <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.future.length} onClick={() => stepHomeHistory('redo')}>Redo</button>
+                </span>
+              </div>
+            ),
+          });
+        }
+        return items;
+      })()} />
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -6469,46 +6629,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }
         />
       )}
-      {spOrdinance && (
-        <div data-testid="sp-ordinance" className="mx-4 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <div className="font-semibold">
-            Specific Plan{spOrdinance.district ? ` · ${spOrdinance.district}` : ''} — uses and standards are set by {spOrdinance.ordinance ?? 'its SP ordinance'}{spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''}, which is not loaded.
-          </div>
-          <div className="mt-1 text-xs text-amber-800">
-            {spOrdinance.reason ?? 'No as-of-right use can be resolved from the district alone.'} Nothing is compiled or drawn from the base code: a plan here waits for the ordinance to be loaded into the engine.
-          </div>
-        </div>
-      )}
-      {lanesParcel && (
-        <div data-testid="lanes-reference" data-state={lanesRef?.fid === contextOgcFid ? lanesRef?.state ?? 'offered' : 'offered'} className="mx-4 mt-3 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-950">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">The Lanes · Phase 1 recorded reference block</span>
-            <span className="text-xs text-sky-800">SP {LANES_GOVERNING.sp} ({LANES_GOVERNING.ordinance}) governs; it is not loaded, so the block is drawn from the record, not generated or checked against the SP.</span>
-            <button type="button" data-testid="lanes-reference-open" onClick={openLanesReference} disabled={lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid}
-              className="ml-auto rounded border border-sky-400 bg-white px-2 py-0.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-60">
-              {lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid ? 'Placing the 20 homes…' : lanesRef?.state === 'shown' && lanesRef.fid === contextOgcFid ? 'Draw it again' : 'Open the reference block'}
-            </button>
-          </div>
-          {lanesRef?.fid === contextOgcFid && lanesRef.state === 'error' && <div className="mt-1 text-xs text-red-700">The block could not be built: {lanesRef.error}</div>}
-          {lanesRef?.fid === contextOgcFid && lanesRef.state === 'shown' && lanesRef.ref && (
-            <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2" data-testid="lanes-reference-evidence">
-              {lanesRef.ref.evidence.map(e => (
-                <li key={e.layer} data-basis={e.basis}>
-                  <span className={`mr-1 rounded px-1 py-px text-[10px] font-medium ${e.basis === 'recorded' || e.basis === 'catalogue' ? 'bg-emerald-100 text-emerald-900' : e.basis === 'not loaded' ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>{e.basis}</span>
-                  {e.layer}: <span className="text-sky-800">{e.detail}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
       {unsupportedUse && !nonResidentialOnly && (() => {
-        // the ordinance caps the parcel row carries (the compiler is not asked for a use it cannot type)
+        // Capacity card stays on the planner (interactive); the notice text lives in PlannerStatusRail (UI-1).
         const row = parcel as unknown as Record<string, unknown>;
         const num = (k: string): number | null => (typeof row[k] === 'number' && Number.isFinite(row[k] as number) ? (row[k] as number) : null);
         const lotSqft = num('sqft') ?? (num('deeded_acres') != null ? Math.round((num('deeded_acres') as number) * 43560) : null);
         const maxFar = num('max_far');
-        const label = unsupportedUse.replace(/_/g, ' ');
         return (
           <div data-testid="unsupported-use">
             <CommercialCapacityCard
@@ -6523,11 +6649,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               rearSetbackFt={num('min_rear_setback_ft')}
               allowableGsf={lotSqft != null && maxFar != null ? Math.round(lotSqft * maxFar) : null}
             />
-            <div data-testid="unsupported-use-note" className="mx-4 mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <span className="font-semibold">{label.charAt(0).toUpperCase() + label.slice(1)} is permitted here, but no massing engine draws {label} geometry yet.</span>{' '}
-              The capacity card above is the ordinance arithmetic (lot area × FAR), not a plan. To draw a plan, pick a residential use the district permits
-              {permittedUses.some(u => /multi_family|multifamily/.test(u)) ? ' (multi-family is permitted here, with conditions)' : ''} in the use selector.
-            </div>
           </div>
         );
       })()}
@@ -6544,39 +6665,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : undefined
           }
         />
-      )}
-      {/* Order-6 item 5c: a failed server plan is an ERROR CARD naming its
-          cause + Retry — never an improvised worker plan. Distinct from the
-          compile-blocked Retry screen (context unknown) and the generation-
-          blocked banner (use not permitted): this is "the rules are known,
-          the massing engine failed". */}
-      {serverPlanError && !compileBlocked && !unsupportedUse && (
-        <div
-          data-testid="server-plan-error"
-          className="mx-4 mt-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900"
-        >
-          <div className="font-semibold">Server plan failed</div>
-          <div className="mt-1 text-xs text-red-800">{serverPlanError}</div>
-          <button
-            type="button"
-            data-testid="server-plan-retry"
-            onClick={() => {
-              setServerPlanError(null);
-              setIsGenerating(true);
-              runServerMfPlan({ seed: mfSeedRef.current, pins: mfPinsRef.current })
-                .then(ok => {
-                  if (!ok) {
-                    setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.');
-                  }
-                })
-                .catch(() => setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.'))
-                .finally(() => setIsGenerating(false));
-            }}
-            className="mt-2 rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
-          >
-            Retry
-          </button>
-        </div>
       )}
       {/* Live KPI bar — always visible, ticks during drags/slider moves */}
       {/* the Site Planner's toolbar (handoff mockup 02): the views on the left, the plan actions on the right. The
@@ -6709,6 +6797,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           blocked={exportBlocked}
           choices={exportChoices}
         />
+        {/* UI-1: title block + legend stay off the plan by default; exports/document package draw their own. */}
+        {viewMode === '2d' && (
+          <button
+            type="button"
+            data-testid="sheet-chrome-toggle"
+            aria-pressed={showSheetChrome}
+            onClick={() => setShowSheetChrome(v => !v)}
+            title={showSheetChrome ? 'Hide title block and legend on the plan' : 'Show title block and legend on the plan'}
+            className={`rounded-lg border px-3 py-1.5 text-sm ${showSheetChrome ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-900 hover:bg-gray-50'}`}
+          >
+            Title &amp; legend
+          </button>
+        )}
         {parcelIdStr === '660125' && (
           <button type="button" data-testid="mt-view-street-entry-draft" aria-haspopup="dialog" onClick={() => setMtViewStudyOpen(true)}
             className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50">
@@ -6867,13 +6968,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}
         />
       </React.Suspense></ErrorBoundary>}
-      {homeAssignmentError && <div role="alert" data-testid="home-assignment-error" className="flex justify-between gap-3 border-y border-amber-200 bg-amber-50 px-4 py-1.5 text-sm text-amber-950"><span>{homeAssignmentError}</span><button type="button" className="underline" onClick={() => setHomeAssignmentError(null)}>Dismiss</button></div>}
-      {homeHistory && !activeHome && <div role="status" data-testid="home-change-status" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950">
-        <span>{homeHistory.message}</span>
-        <span className="flex gap-3">
-          <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.past.length} onClick={() => stepHomeHistory('undo')}>Undo home change</button>
-          <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.future.length} onClick={() => stepHomeHistory('redo')}>Redo</button>
-        </span></div>}
+      {/* home-assignment-error and home-change-status fold into PlannerStatusRail (UI-1). */}
       {recovery && !isGenerating && !isGeneratingLots && <div role="status" data-testid="plan-recovery" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1.5 text-xs text-sky-950">
         <span><strong>A copy of this plan from before the update is kept in this browser</strong> (taken {new Date(recovery.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{recovery.revision ? `, revision ${recovery.revision.slice(0, 8)}` : ''}). The plan on screen is a fresh solve.</span>
         <span className="flex gap-3">
@@ -7349,15 +7444,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <EnterpriseSitePlanner
                 editing={editMode}
                 draftMode={draftMode}
+                showSheetChrome={showSheetChrome}
                 suppressCurbCut={noStreetAccess && !accessConflict}
                 neighbors={neighbors}
                 topo={showTopo ? topoCanvas : null}
                 grading={showGrading ? gradingLayer : null}
                 walking={currentPedestrian}
-                analysis={editMode || showGrading || showTopo}
+                analysis={editMode || showGrading || showTopo || showSheetChrome}
                 cameraView={locatedCamera?.revision === scene?.identity.planRevision ? locatedCamera : null}
                 {...(editMode || showGrading || showTopo ? { annotations: canvasAnnotations } : {})}
-                sheet={editMode || showGrading || showTopo ? sheetTitle : null}
+                sheet={editMode || showGrading || showTopo || showSheetChrome ? sheetTitle : null}
                 scene={scene}
                 initialSelectedIds={sceneSelectedIds}
                 focusRequest={homeLotFocus}

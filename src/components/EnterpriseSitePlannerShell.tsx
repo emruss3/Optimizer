@@ -124,6 +124,8 @@ interface EnterpriseSitePlannerProps {
   annotations?: import('../features/site-plan/api/sheetAnnotations').SheetAnnotation[];
   /** Title block drawn in the sheet's corner */
   sheet?: import('../features/site-plan/api/sheetAnnotations').SheetTitleBlock | null;
+  /** UI-1: title block and legend on the canvas (off by default). */
+  showSheetChrome?: boolean;
   /** The drawing scene of the plan on the sheet (see SitePlanCanvas). */
   scene?: import('../features/site-plan/scene/types').DrawingScene | null;
   /** The selection to start from: what was selected in another view of the
@@ -166,6 +168,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   cameraView = null,
   annotations,
   sheet = null,
+  showSheetChrome = false,
   scene = null,
   initialSelectedIds,
   onSelectionChange,
@@ -1456,6 +1459,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
             gridState={grid.gridState}
             hoveredElement={hoveredElement}
             showLabels={true}
+            showSheetChrome={showSheetChrome}
             parkingViz={parkingViz}
             draftMode={draftMode}
             suppressCurbCut={suppressCurbCut}

@@ -158,8 +158,9 @@ export const ProjectContextRow: React.FC<{
   const choosable = !!onOption && (options.length > 1 || (options.length === 1 && !listedActive));
   const limit = facts.find(f => f.limit)?.limit ?? null;
   return (
-    <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
-      <span className="text-xl font-semibold text-gray-900">{address}</span>
+    <div className="flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 bg-white px-4 py-1.5" data-testid="project-context">
+      {/* UI-1: compact facts row — address is already in the header; keep a short echo for tabs without the planner chrome. */}
+      <span className="truncate text-sm font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
       <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres · ${acresBasis ?? 'planner basis'}` : null].filter(Boolean).join(' · ')}</span>
       {rezone && (

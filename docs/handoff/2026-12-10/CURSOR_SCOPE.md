@@ -452,7 +452,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | SF-8 | Fill all lots with a mix | P1 | M to L | **Done** (merged #586–#588; live Heiman empty 5/5 on `193440c`, ledger #590) — verified (ledger) | 27 |
 | SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | panel session **Done** on live (#582, Heiman `b2229d4`); height fallback **Merged** only (not live-seen — needs a no-height parcel); stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions); rechecked 2026-12-12 at `193440cd`, no change | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table); rechecked 2026-12-12 at `193440cd`, no change | 26 |
-| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | in progress: Cursor (`-86be`, PR #592, branch `cursor/ui1-plan-screen-share-86be`) — verified (gh); the 3D toolbar is the main Claude session's (#554): coordinate | 28 |
+| UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | Built (PR #592, branch `cursor/ui1-plan-screen-share-86be`; live measure pending) — verified (gh); the 3D toolbar is the main Claude session's (#554): coordinate | 28 |
 | UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table); tab-switch part free (Codex handoff); rechecked 2026-12-12 at `193440cd`, no change | 29 |
 | UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row); do not reword the #589 multifamily limit lines | 34 |
 | Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger); non-ground materials free (Codex handoff), ground materials are the main Claude session's; rechecked 2026-12-12 at `193440cd`, no change | 34 |
@@ -1976,7 +1976,7 @@ When seen, change these ledger rows to Done.
 
 ### UI-1: The plan gets under a quarter of the screen (also 3D-10)
 
-- **Priority and rank:** P1. UI ranks 8th of 8; Stage 4. **Status:** No ledger row for UI-1 (not started). Ledger 3D-10 ("view size") is Not started. **Effort:** M.
+- **Priority and rank:** P1. UI ranks 8th of 8; Stage 4. **Status:** Built on branch `cursor/ui1-plan-screen-share-86be` (status rail + sheet chrome off by default). Ledger 3D-10 Built with UI-1. Live measure after merge. **Effort:** M.
 - **What is wrong:**
   - The scope says nine stacked rows sit above the drawing, and at 1280 x 800 the plan gets about 23% of the screen. The "nine rows" and "23%" figures are in the scope only; I did not find them in a report.
   - Report figures: `live_sf.md` #7 (2400 W Heiman, live): at 1280 x 800, six rows of headers take 340 px, the plan area is about 400 px tall, and the plan itself is a 200 x 330 px strip, with the title block, legend and a notice over it (`live_heiman_60_w1280_plan.png`).

@@ -173,11 +173,11 @@ vi.mock('./state/useSitePlanState', async () => {
 
 // Presentational leaves that would otherwise need canvases/maps/3D
 // the plan canvas is a stand-in: it records what the workspace asks it to frame, and lets a test select on it
-const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number } | null; onSelectionChange?: (ids: string[]) => void } }));
+const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number } | null; onSelectionChange?: (ids: string[]) => void; showSheetChrome?: boolean } }));
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
   default: (props: NonNullable<typeof shellProps.current>) => {
     shellProps.current = props;
-    return <div data-testid="planner-shell" data-focus-ids={props.focusRequest?.ids.join(',') ?? ''} data-focus-token={props.focusRequest?.token ?? ''} />;
+    return <div data-testid="planner-shell" data-sheet-chrome={props.showSheetChrome ? 'on' : 'off'} data-focus-ids={props.focusRequest?.ids.join(',') ?? ''} data-focus-token={props.focusRequest?.token ?? ''} />;
   },
 }));
 vi.mock('../../components/ErrorBoundary', async importOriginal => ({
@@ -1001,6 +1001,12 @@ describe('SiteWorkspace: failed server plan → error card, never the improvised
     const card = await screen.findByTestId('server-plan-error');
     expect(card.textContent).toContain('The massing service did not respond');
     expect(optimizeSiteMock).not.toHaveBeenCalled();
+    // UI-1: red alert leads the status rail and stays open (Retry visible without hunting).
+    const rail = await screen.findByTestId('planner-status-rail');
+    expect(rail).toHaveAttribute('data-tone', 'red');
+    expect(rail).toHaveAttribute('data-alert', 'true');
+    expect(rail).toHaveAttribute('open');
+    expect(screen.getByTestId('planner-status-summary')).toHaveTextContent('Server plan failed');
 
     // Retry with the service back → the real server plan renders.
     genV2Mock.mockResolvedValue(serverResp('ctx-mf'));
@@ -1011,6 +1017,20 @@ describe('SiteWorkspace: failed server plan → error card, never the improvised
     await waitFor(() => expect(screen.getByText('Context applied')).toBeTruthy());
     expect(optimizeSiteMock).not.toHaveBeenCalled();
   });
+});
+
+describe('SiteWorkspace: UI-1 sheet chrome toggle', () => {
+  it('passes showSheetChrome off by default and on after Title & legend', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    genV2Mock.mockResolvedValue(serverResp('ctx-mf'));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(screen.getByTestId('planner-shell')).toBeTruthy());
+    expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-sheet-chrome', 'off');
+    fireEvent.click(screen.getByTestId('sheet-chrome-toggle'));
+    await waitFor(() => expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-sheet-chrome', 'on'));
+    expect(screen.getByTestId('sheet-chrome-toggle')).toHaveAttribute('aria-pressed', 'true');
+  });
+
 });
 
 describe('SiteWorkspace: saved candidates keep their stored context', () => {
