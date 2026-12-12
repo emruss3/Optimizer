@@ -4,6 +4,7 @@ const rpcMock = vi.fn();
 vi.mock('../../../lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpcMock(...a) } }));
 
 import { engineRpc, whileEngineBusy, engineQueue, resetEngineGate, isEngineBusy, ENGINE_BUSY_CODE } from './engineGate';
+import { fetchSfV1DeepSearch } from './sfV1Plan';
 
 const BUSY = { engine_gate: 'busy', retry_after_s: 4, slots: 1 };
 
@@ -47,6 +48,39 @@ describe('the engine gate (owner, 12-10: "isn\'t ths an issue if we can\'t have 
     expect(queuedDuring).toEqual([1, 1]);      // queued while it waits
     expect(engineQueue.waiting()).toBe(0);     // and not after
     expect(seen).toEqual([1, 0]);
+  });
+
+  it('drops only the retired SF search retry and releases its queue entry', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = { search_id: 'current', done: false, tries_done: 15, tries_total: 15 };
+      rpcMock.mockResolvedValueOnce({ data: BUSY }).mockResolvedValueOnce({ data: BUSY }).mockResolvedValue({ data: answer });
+      let live = true;
+      const old = fetchSfV1DeepSearch(7, {}, 'old', () => live);
+      const current = fetchSfV1DeepSearch(9, {}, 'current', () => true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engineQueue.waiting()).toBe(2);
+      live = false;
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(rpcMock.mock.calls.map(([, args]) => args.p_args.p_search_id)).toEqual(['old', 'current', 'current']);
+      expect(await old).toEqual({ data: null, timedOut: false });
+      expect(await current).toEqual({ data: answer, timedOut: false });
+      expect(engineQueue.waiting()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves an in-flight answer but never queues an obsolete busy reply', async () => {
+    const answer = { search_id: 'old', done: true };
+    rpcMock.mockResolvedValueOnce({ data: answer }).mockResolvedValueOnce({ data: BUSY }).mockResolvedValue({ data: answer });
+    const sleep = vi.fn(async () => {});
+    const options = { sleep, retryWhile: () => false };
+    const args = { p_ogc_fid: 7, p_opt: {}, p_search_id: 'old' };
+    expect(await engineRpc('fn_sf_v1_deep_search', args, options)).toEqual({ data: answer, error: null });
+    expect(await engineRpc('fn_sf_v1_deep_search', args, options)).toEqual({ data: null, error: null });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(engineQueue.waiting()).toBe(0);
   });
 
   it('gives up with a plain message after the longest wait, and computes nothing more', async () => {

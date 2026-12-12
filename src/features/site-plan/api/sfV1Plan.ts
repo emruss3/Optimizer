@@ -2082,13 +2082,13 @@ export interface SfV1DeepProgress {
 
 /** One deep-search call. `timedOut` tells the caller to send `skip_try` next. */
 export async function fetchSfV1DeepSearch(
-  ogcFid: number, opt: SfV1Options | Record<string, unknown>, searchId: string | null,
+  ogcFid: number, opt: SfV1Options | Record<string, unknown>, searchId: string | null, retryWhile?: () => boolean,
 ): Promise<{ data: SfV1DeepResponse | null; timedOut: boolean }> {
   try {
     if (!supabase) return { data: null, timedOut: false };
     const { data, error } = await engineRpc<SfV1DeepResponse>('fn_sf_v1_deep_search', {
       p_ogc_fid: ogcFid, p_opt: opt, p_search_id: searchId,
-    });
+    }, retryWhile ? { retryWhile } : {});
     if (error) {
       const code = String((error as { code?: unknown }).code ?? '');
       const msg = String(error.message ?? '');

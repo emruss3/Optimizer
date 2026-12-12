@@ -74,7 +74,9 @@ const sfV1PlanMock = vi.fn(async (): Promise<Record<string, unknown> | null> => 
 const sfV1CandMock = vi.fn(async (_fid?: number, _opt?: Record<string, unknown>): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
 const sfV1SiteMock = vi.fn(async (_fid?: number, _flood?: string | null): Promise<Record<string, unknown> | null> => null);
 // the search after the comparison: no service in these tests, so it stops at once unless a test answers it
-const sfV1DeepMock = vi.fn(async (): Promise<{ data: Record<string, unknown> | null; timedOut: boolean }> => ({ data: null, timedOut: false }));
+const sfV1DeepMock = vi.fn<(retryWhile?: () => boolean) => Promise<{ data: Record<string, unknown> | null; timedOut: boolean }>>(
+  async () => ({ data: null, timedOut: false }),
+);
 // The plan-pattern layer is a network call; with a local stand-in running it
 // answers for the real parcel 669046 (RM40), whose zoning would outrank the
 // test parcel's. No pattern here: the parcel's own zoning decides the route.
@@ -105,7 +107,7 @@ vi.mock('./api/sfV1Plan', async importOriginal => ({
   fetchSfV1Plan: (fid: number, opt: Record<string, unknown>) => (sfV1PlanMock as unknown as (f: number, o: Record<string, unknown>) => Promise<unknown>)(fid, opt),
   fetchSfV1Site: (fid: number, flood: string | null) => sfV1SiteMock(fid, flood),
   fetchSfV1Candidates: (fid: number, opt: Record<string, unknown>) => sfV1CandMock(fid, opt),
-  fetchSfV1DeepSearch: () => sfV1DeepMock(),
+  fetchSfV1DeepSearch: (...args: Parameters<typeof import('./api/sfV1Plan').fetchSfV1DeepSearch>) => sfV1DeepMock(args[3]),
 }));
 const thV3Mock = vi.fn(async (): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
 vi.mock('./api/thV3Plan', async importOriginal => ({
@@ -810,8 +812,11 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     const workspace = open();
     await waitFor(() => expect(sfV1DeepMock).toHaveBeenCalledTimes(3));
     expect(screen.getByTestId('engine-working').getAttribute('data-kind')).toBe('searching');
+    const retryWhile = sfV1DeepMock.mock.calls[2]?.[0];
+    expect(retryWhile?.()).toBe(true);
     if (state === 'closed') workspace.unmount();
     else fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(retryWhile?.()).toBe(state === 'open');
     await act(async () => { pending.resolve(progress(15, 15)); });
     if (state === 'closed') {
       expect(sfV1DeepMock).toHaveBeenCalledTimes(3);
