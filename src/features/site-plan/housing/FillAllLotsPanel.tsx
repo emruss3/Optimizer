@@ -19,23 +19,26 @@ type Props = {
 
 const DEFAULT_PICKS = 3;
 
+/** First N fill-mix designs: starter front-load order when those are allowed. */
+export function offeredDesignsForFill(designs: readonly HomeDesign[], picks = DEFAULT_PICKS): HomeDesign[] {
+  const allowed = new Set(designs.map(d => d.id));
+  const fromStarter = STARTER_DESIGN_ORDER
+    .map(id => findHome(id) ?? SELECTABLE_HOME_DESIGNS.find(d => d.id === id) ?? designs.find(d => d.id === id))
+    .filter((d): d is HomeDesign => !!d && allowed.has(d.id));
+  const rest = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id) && !fromStarter.some(x => x.id === d.id));
+  const list = fromStarter.length ? [...fromStarter, ...rest] : (SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id)).length
+    ? SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id))
+    : [...designs]);
+  return list.slice(0, Math.max(picks, 3));
+}
+
 /** SF-8: one action that fills lots from a target mix. */
 export default function FillAllLotsPanel({
   elements, designs, siteBoundary, maxHeightFt, maxStories, selectedHouseIds = [], onCommit,
 }: Props) {
   // Prefer the starter's front-load order (Middle Tennessee), not SELECTABLE's West Heiman-first list —
   // Heiman's empty lots are front-load; rear-garage West Heiman studies clear none of them.
-  const offered = useMemo(() => {
-    const allowed = new Set(designs.map(d => d.id));
-    const fromStarter = STARTER_DESIGN_ORDER
-      .map(id => findHome(id) ?? SELECTABLE_HOME_DESIGNS.find(d => d.id === id) ?? designs.find(d => d.id === id))
-      .filter((d): d is HomeDesign => !!d && allowed.has(d.id));
-    const rest = SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id) && !fromStarter.some(x => x.id === d.id));
-    const list = fromStarter.length ? [...fromStarter, ...rest] : (SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id)).length
-      ? SELECTABLE_HOME_DESIGNS.filter(d => allowed.has(d.id))
-      : [...designs]);
-    return list.slice(0, Math.max(DEFAULT_PICKS, 3));
-  }, [designs]);
+  const offered = useMemo(() => offeredDesignsForFill(designs), [designs]);
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'all' | 'selection'>('all');
   const [noAdjacent, setNoAdjacent] = useState(true);

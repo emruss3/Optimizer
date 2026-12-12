@@ -10,6 +10,9 @@ import { fillAllLotsSummary, lotsAlongStreet, planFillAllLots } from './fillAllL
 import { residentialHomes } from './placement';
 import { commitConceptsWhereTheyFit } from './carry';
 import { parentLotOf } from './eligibility';
+import { offeredDesignsForFill } from './FillAllLotsPanel';
+import { STARTER_DESIGN_ORDER } from './starterHomes';
+import { HOME_DESIGNS } from './originalDesigns';
 
 const frame = createGroundFrame(-9679825, 4334090);
 function polygon(x1: number, y1: number, x2: number, y2: number): Element['geometry'] {
@@ -41,6 +44,13 @@ const b = designs[1]!.id;
 const c = designs[2]!.id;
 
 describe('SF-8 fill all lots', () => {
+  it('offers starter front-load designs first, not SELECTABLE West Heiman-first', () => {
+    const offered = offeredDesignsForFill(HOME_DESIGNS, 3);
+    expect(offered.map(d => d.id)).toEqual(STARTER_DESIGN_ORDER.slice(0, 3));
+    expect(offered[0]!.id.startsWith('tn-middle-')).toBe(true);
+    expect(offered.some(d => d.id.includes('west-heiman'))).toBe(false);
+  });
+
   it('orders lots along the street by lot number', () => {
     const plan = sixAlleyLots();
     expect(lotsAlongStreet(plan).map(h => h.id)).toEqual([
