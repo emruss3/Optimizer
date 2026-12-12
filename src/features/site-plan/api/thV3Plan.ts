@@ -62,7 +62,7 @@ export interface ThV3Response {
   held_acres?: number | null;
   zoning?: string | null;
   rules?: Record<string, unknown> | null;
-  buildings?: Array<{ geom?: unknown; kind?: string | null; w_ft?: number | null; d_ft?: number | null }> | null;
+  buildings?: Array<{ geom?: unknown; kind?: string | null; w_ft?: number | null; d_ft?: number | null; garage_stalls?: number | null }> | null;
   streets?: Array<{ geom?: unknown; kind?: string | null }> | null;
   right_of_way?: unknown;
   street_centerlines?: unknown;
@@ -208,6 +208,8 @@ export function thV3ToElements(resp: ThV3Response): { elements: Element[]; summa
   const m = resp.metrics && typeof resp.metrics === 'object' ? resp.metrics : {};
   const rules = resp.rules && typeof resp.rules === 'object' ? resp.rules : {};
 
+  const reportedGuests = num(resp.parking?.guest_stalls);
+  const guestStalls = reportedGuests != null && reportedGuests >= 0 && Number.isSafeInteger(reportedGuests) ? reportedGuests : null;
   let heldOutAcres: number | null = null;
   if (status === 'done') {
     const held = canvasPolygons(resp.held_out);
@@ -292,7 +294,6 @@ export function thV3ToElements(resp: ThV3Response): { elements: Element[]; summa
       [...streetPieces, ...alleyPieces, ...homePolys.filter((p): p is Polygon => p != null).map(asPoly)],
       1,
     ) as Poly[];
-    const guestStalls = num(resp.parking?.guest_stalls);
     pockets.forEach((piece, i) => {
       // the stalls are counted for the plan, not per pocket: spread them in order
       const share = guestStalls != null && pockets.length > 0
@@ -316,6 +317,7 @@ export function thV3ToElements(resp: ThV3Response): { elements: Element[]; summa
         properties: props({
           use: 'residential', townhome: true, townhomeEngine: 'th_v3',
           fronts: str(b?.kind) ?? undefined,
+          garageStalls: num(b?.garage_stalls) ?? undefined,
           widthFt: w ?? undefined, depthFt: d ?? undefined,
           footprintSqFt: w != null && d != null ? w * d : undefined,
           // the canvas draws a townhome as a party-wall dwelling (no apartment
@@ -352,7 +354,7 @@ export function thV3ToElements(resp: ThV3Response): { elements: Element[]; summa
     alleys: num(m.alleys),
     greens: elements.filter(e => e.id.startsWith(`${THV3_ID_PREFIX}green-`)).length,
     usableOpenPct: num(m.usable_open_pct),
-    guestStalls: num(resp.parking?.guest_stalls),
+    guestStalls,
     guestTarget: num(resp.parking?.guest_target),
     stormwaterSf: num(resp.stormwater?.sf),
     stormwaterNeededSf: num(resp.stormwater?.needed_sf),
@@ -409,7 +411,7 @@ export function thV3SummaryLine(s: ThV3Summary): string {
   if (s.status !== 'done') return `Townhome engine (th_v3): ${s.status}${s.reason ? ` — ${s.reason}` : ''}`;
   const parts = [
     `${s.homes} townhome${s.homes === 1 ? '' : 's'}${s.pattern ? ` (${s.pattern})` : ''} by right`,
-    s.unitWFt != null && s.unitDFt != null ? `${s.unitWFt} × ${s.unitDFt} ft homes, three stories assumed for the massing` : null,
+    s.unitWFt != null && s.unitDFt != null ? `${s.unitWFt} × ${s.unitDFt} ft footprints, three stories assumed for the gross zoning envelope` : null,
     s.homesPerAcre != null ? `${s.homesPerAcre} homes / ac` : null,
     s.requiredFails.length > 0 ? `fails ${s.requiredFails.join(', ')}` : 'every required test passes',
     // a pass says nothing about guest parking: the shortfall is said beside it

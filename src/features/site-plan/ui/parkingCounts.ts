@@ -16,6 +16,7 @@
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { garageLevelsLine, type GarageLevelStalls } from '../api/parkingRecord';
 import { requiredByCode } from '../api/parkingRequired';
+import type { TownhomeParking } from '../api/townhomeParking';
 import { screenFailuresLine } from '../api/surfaceParkingRecord';
 
 export interface ParkingCounts {
@@ -238,4 +239,21 @@ export function stallsOverRequired(m: SiteMetrics | null | undefined): string | 
   const drawn = parkingDrawnTotal(c) ?? (typeof m?.stallsProvided === 'number' ? m.stallsProvided : null);
   if (drawn == null && c.required == null) return null;
   return `${drawn ?? '—'} / ${c.required ?? '—'}`;
+}
+
+/** Results and Compliance read the same counts, coverage and per-home denominator. */
+export function townhomeParkingWords(p: TownhomeParking) {
+  const unknown = p.homes - p.garagesKnown;
+  const countText = p.provided == null ? 'Unknown' : `${p.complete ? '' : 'At least '}${p.provided.toLocaleString()}`;
+  const ratio = p.ratio == null ? 'Unknown'
+    : `${p.ratio > 0 && p.ratio < 0.005 ? '<0.01' : p.ratio.toFixed(2)}${p.complete ? '' : ' counted'} per home`;
+  const detail = [
+    p.homeCountConflict ? 'Check the home count and lot assignments' : null,
+    p.guestConflict ? 'Check conflicting guest counts' : p.guestStalls == null ? 'Guest count unknown' : `${p.guestStalls} guest`,
+    p.garagesKnown > 0 ? `${p.garageStalls} in home garages` : null,
+    unknown > 0 ? `Garage count missing for ${unknown} home${unknown === 1 ? '' : 's'}` : null,
+  ].filter(Boolean).join(' · ');
+  const code = p.required == null ? 'Requirement not evaluated' : `${p.required} required by code`;
+  const total = p.provided == null ? 'Total stalls unknown' : `${countText} stall${p.provided === 1 ? '' : 's'} · ${p.ratio == null ? 'Ratio unknown' : ratio}`;
+  return { countText, ratio, detail, code, total };
 }

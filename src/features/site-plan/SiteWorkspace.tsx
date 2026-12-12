@@ -76,7 +76,7 @@ import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip, { stallsStat } from './ui/KpiStrip';
 import { PlanStatus } from './ui/PlanStatus';
-import { parkingCounts, parkingFact, parkingStallsUntraced, stallsAgainstMarketTarget } from './ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced, stallsAgainstMarketTarget, townhomeParkingWords } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -119,7 +119,8 @@ import {
   applyStockDesignToHouses,
   designsForParcel,
 } from './housing';
-import { fetchThV3Plan, forgetThV3Plan, guestParkingLine, thBuiltSf, thV3ToElements, type ThV3Summary } from './api/thV3Plan';
+import { fetchThV3Plan, forgetThV3Plan, guestParkingLine, thV3ToElements, type ThV3Summary } from './api/thV3Plan';
+import { townhomeMetrics, townhomeParking } from './api/townhomeParking';
 import { chooseLayout, isFloodSkip, type LayoutKind } from './api/layoutChoice';
 import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
@@ -281,7 +282,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     config,
     updateConfig,
     elements,
-    metrics,
+    metrics: storedMetrics,
     setPlanOutput,
     alternatives,
     solveScores,
@@ -292,6 +293,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     normalizedGeometry,
     isValidParcel: hasValidGeometry
   } = useSitePlanState(parcel);
+  const [thV3Summary, setThV3Summary] = useState<ThV3Summary | null>(null);
+  // Recount committed homes after a choice, undo or reload. Never count a preview or a previous sheet's stalls.
+  const thParking = useMemo(() => townhomeParking(elements, thV3Summary, storedMetrics), [elements, thV3Summary, storedMetrics]);
+  const metrics = useMemo(() => thParking && thV3Summary
+    ? townhomeMetrics(thV3Summary, thParking, storedMetrics) : storedMetrics, [thV3Summary, thParking, storedMetrics]);
   // WO-1b/c: derived street frontage (fn_parcel_frontage). Brief-first: the
   // worker mapper prefers the compiled brief's front_edge once the compiler
   // maps it; until then this direct fetch powers street-edge-first massing,
@@ -641,7 +647,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [layoutAuto, setLayoutAuto] = useState(false);
   const layoutUserChoseRef = useRef(false);
   const layoutCompetitionRanRef = useRef(false);
-  const [thV3Summary, setThV3Summary] = useState<ThV3Summary | null>(null);
   const [thV3Error, setThV3Error] = useState<string | null>(null);
   const drawNeighborhoodRef = useRef<((requested: string) => Promise<boolean>) | null>(null);
   const runLayoutCompetitionRef = useRef<((fid: number) => void) | null>(null);
@@ -851,7 +856,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   } = useSitePlans(parcelIdStr);
 
   const homeRecovery = useHomeRecovery(parcelIdStr, elements, savedSchedule(metrics), homeHistory, homeAssignmentsRef);
-  const { captureSave, savedSheets } = homeRecovery;
+  const { captureSave, sheetOrigins } = homeRecovery;
   const planConfigForSave = useCallback(() => {
     const assignments = homeAssignmentsRef.current.parcel === parcelIdStr
       ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
@@ -897,7 +902,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
 
   /** Save version: keep the plan on the sheet under a name, and say whether it worked. */
   const [versionSaved, setVersionSaved] = useState<{ name: string; ok: boolean } | null>(null);
-  const [savedRenderPlan, setSavedRenderPlan] = useState<{ id: string; parcel: string; revision: string }>();
+  const [savedRenderPlan, setSavedRenderPlan] = useState<{ id: string; parcel: string; revision: string; recountedRevision?: string }>();
   // the saved-plans error belongs to this save only once a save has been asked for: the hook clears it at the start of each save
   const saveVersionAskedRef = useRef(false);
   setVersionSavedRef.current = setVersionSaved;
@@ -1023,17 +1028,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setPlanLineage(snapshot?.lineage ?? null);
     setIsGeneratingLots(false);
     planModeRef.current = snapshot?.sf || snapshot?.th || residentialHomes(next).length ? 'sf' : null;
-    setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(next, savedSchedule(plan.metrics)) });
-    // LIVE-5: a saved townhome plan that still carries totalBuiltSF 0 gets the footprint × stories figure.
-    const loaded = plan.metrics ?? null;
-    const th = snapshot?.th ?? null;
-    const metricsOut = loaded && th && !(loaded.totalBuiltSF > 0) && thBuiltSf(th) > 0
-      ? { ...loaded, totalBuiltSF: thBuiltSf(th) }
-      : loaded;
-    savedSheets.current.set(next, plan.id);
-    setPlanOutput(next, metricsOut);
+    const revision = planRevision(next, savedSchedule(plan.metrics));
+    // An older save can carry total parking where today's drawing schedule counts guest pockets only.
+    // Remember both versions of this exact drawing in memory. A subsequent save uses its own schedule.
+    const parking = snapshot?.th && townhomeParking(next, snapshot.th, plan.metrics);
+    const recounted = parking && snapshot?.th ? townhomeMetrics(snapshot.th, parking, plan.metrics) : null;
+    setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision,
+      ...(recounted ? { recountedRevision: planRevision(next, savedSchedule(recounted)) } : {}) });
+    sheetOrigins.current.set(next, { id: plan.id, schedule: savedSchedule(plan.metrics) });
+    setPlanOutput(next, plan.metrics ?? null);
     setViolations(plan.violations ?? []);
-  }, [parcelIdStr, planRequests, setPlanOutput, markDraft, savedSheets, compileNonce]);
+  }, [parcelIdStr, planRequests, setPlanOutput, markDraft, sheetOrigins, compileNonce]);
 
   const envelopeMeters = useMemo(() => {
     // Step 1: Get the parcel polygon in EPSG:3857 (needed for all paths)
@@ -3073,19 +3078,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return false;
     }
     const base = elementsRef.current.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
-    // KPI strip: homes and land, the engine's counts verbatim; its failed
-    // required tests are the warnings. Built SF is homes × footprint × the three
-    // stories the massing assumes (LIVE-5); the engine plans footprints only.
-    const thMetrics = {
-      totalBuiltSF: thBuiltSf(summary), siteCoveragePct: 0, achievedFAR: 0, parkingRatio: 0,
-      openSpacePct: summary.usableOpenPct ?? 0,
-      totalUnits: summary.homes,
-      unitMixSummary: `${summary.homes} townhomes${summary.unitWFt != null && summary.unitDFt != null ? ` · ${summary.unitWFt}×${summary.unitDFt} ft` : ''}`,
-      zoningCompliant: summary.requiredFails.length === 0,
-      violations: [] as string[],
-      warnings: [...summary.requiredFails.map(f => `fails ${f}`), ...summary.notes],
-      optimizationStatus: summary.generatorVersion,
-    } as NonNullable<typeof metrics>;
     planModeRef.current = 'sf';
     const fresh = [...base, ...drawn];
     const remembered = homeAssignmentsRef.current;
@@ -3101,8 +3093,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setHomeLockConflict(before && lost.length ? { before, lost } : null);
     }
     commitNeighborhoodBasis();
-    setPlanOutput(carried?.elements ?? fresh, thMetrics);
-    engineElementsRef.current = carried?.elements ?? fresh;
+    const next = carried?.elements ?? fresh;
+    // Preserve the original browser-draft key for generated rows, which used only the home count.
+    sheetOrigins.current.set(next, { schedule: { units: summary.homes } });
+    setPlanOutput(next, townhomeMetrics(summary, townhomeParking(next, summary, null)));
+    engineElementsRef.current = next;
     setThV3Error(null);
     setThV3Summary(summary);
     setSfV1Summary(null);
@@ -3144,7 +3139,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
     }
     return true;
-  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, commitNeighborhoodBasis, planRequests, allowStockPlacement, validateHomePlacement]);
+  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, commitNeighborhoodBasis, planRequests, allowStockPlacement, validateHomePlacement, sheetOrigins]);
   renderThV3PlanRef.current = renderThV3Plan;
 
   /** One neighborhood plan of the competition on the sheet: the townhome
@@ -4206,6 +4201,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // The layout choice on multifamily land: what the sheet shows, and which side the default is.
   const townhomeGeometryOnSheet = displayElements.some(e => e.id.startsWith('thv3-home-'));
   const thV3OnSheet = !!thV3Summary && townhomeGeometryOnSheet;
+  // Keep the saved source intact. Show the reconciled guest count on the layout and plan sheet.
+  const thParkingSummary = useMemo(() => thV3OnSheet && thV3Summary
+    ? { ...thV3Summary, guestStalls: thParking ? thParking.guestStalls : thV3Summary.guestStalls } : null,
+  [thV3OnSheet, thV3Summary, thParking]);
   // The legacy lot generator's lots (gen-lot-N): on the sheet only when the
   // by-right generator was unreachable; the strip labels them provisional.
   const legacyLotCount = displayElements.filter(e => e.id.startsWith('gen-lot-')).length;
@@ -4372,7 +4371,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   },[savedApartmentKey,savedApartmentBrief,plannerCtx,apartmentContextId,contextOgcFid]);
   const apartmentBriefLoading=!!savedApartmentKey&&savedApartmentBrief?.key!==savedApartmentKey;
   const apartmentBriefKey=apartmentBrief?JSON.stringify(apartmentBrief):'concept-default';
-  const scene = useMemo(
+  const drawingScene = useMemo(
     () => (classicDrawing || displayElements.length === 0
       ? null
       : buildDrawingScene({
@@ -4388,6 +4387,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         })),
     [classicDrawing, displayElements, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, apartmentBrief, seedViewOn, activeHome, metrics?.totalUnits, metrics?.stallsDrawn, metrics?.stallsProvided, metrics?.parkingStatus, planLineage?.generatorVersion],
   );
+  // Keep the original scenario key only while this is the exact saved drawing. The displayed
+  // parking schedule still uses the current recount, including any missing or disputed evidence.
+  const scene = useMemo(() => {
+    if (!drawingScene || !thV3OnSheet || activeHome || seedViewOn || savedRenderPlan?.parcel !== parcelIdStr
+      || savedRenderPlan.recountedRevision !== drawingScene.identity.planRevision
+      || savedRenderPlan.revision === drawingScene.identity.planRevision) return drawingScene;
+    return { ...drawingScene, identity: { ...drawingScene.identity, planRevision: savedRenderPlan.revision } };
+  }, [drawingScene, thV3OnSheet, activeHome, seedViewOn, savedRenderPlan, parcelIdStr]);
   // Home designs: SF / townhomes / neighborhood only, and only designs that fit a house lot.
   // Must sit after `scene` — the studio boundary is read from the drawing scene frame.
   const homeStudioBoundary = useMemo((): Element['geometry'] | null => {
@@ -5563,7 +5570,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       (e.type === 'parking' || e.type === 'parking-bay') && e.properties?.structured !== true && e.properties?.apron !== true);
     const over = displayElements.find(e => e.type === 'building' && e.properties?.overGarage === true);
     const mfOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
-    const guest = thV3OnSheet && thV3Summary ? guestParkingLine(thV3Summary) : null;
+    const guest = thParkingSummary ? guestParkingLine(thParkingSummary) : null;
     const apartmentInput = {
       // drawn, required by code with its basis, garage levels: the plan's one parking record (NUM-9)
       ...apartmentParkingInput(metrics),
@@ -5597,9 +5604,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       homeStudyOn: !!activeHome,
       apartmentOnSheet: mfOnSheet,
       apartment: mfOnSheet ? apartmentInput : null,
-      townhomeOnSheet: thV3OnSheet && !!thV3Summary,
-      guestStalls: thV3Summary?.guestStalls ?? null,
-      guestTarget: thV3Summary?.guestTarget ?? null,
+      townhomeOnSheet: !!thParkingSummary,
+      guestStalls: thParkingSummary?.guestStalls ?? null,
+      guestTarget: thParkingSummary?.guestTarget ?? null,
       guestGraded: guest?.graded ?? false,
       detachedSfOnSheet,
       homes: detachedSfOnSheet ? homesScheduleRows(displayElements) : undefined,
@@ -5612,7 +5619,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       builtGsf: metrics?.totalBuiltSF ?? null,
       maxGsf: maxBuildout?.max_gsf ?? null,
     });
-  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable, stallTake, usableSurface, pricingCaveat, feasibility.fingerprint, planCapture]);
+  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thParkingSummary, routeBreak, scene?.identity.planRevision, stallsUsable, stallTake, usableSurface, pricingCaveat, feasibility.fingerprint, planCapture]);
   const sheetsTitleWithAccess = useMemo(() => {
     const schedule = layoutDecision.rows;
     // the one "Parking" row gives way to the decision figures, which name each count
@@ -5977,6 +5984,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     rejected: solveRejected ? 1 : 0,
     openItems: planOpenItems,
     parking: metrics ? parkingCounts(accessAwareMetrics) : null,
+    townhomeParking: thParking,
     routeUnresolved: !!routeBreak,
     drivewayGrade: currentDrivewayScreen,
     hasTopo: !!topo,
@@ -5984,7 +5992,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ...(currentPedestrian ? { pedestrian: { total: entryCount, connected: connectedEntries, frontageGaps } } : {}),
     planDrawn: displayElements.length > 0,
     hasUpperBound: !!metrics?.totalBuiltSF && (maxBuildout?.max_gsf ?? 0) > 0,
-  }), [contextState, planCheckList, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
+  }), [contextState, planCheckList, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, thParking, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
   // the plan alone, as the site plan sheet draws it but without its title block, while a page that shows it is open
   const shellPlanSvg = useMemo(() => {
     if ((projectTab !== 'overview' && projectTab !== 'compliance' && projectTab !== 'documents') || !scene || classicDrawing) return null;
@@ -6359,11 +6367,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
     }
     // drawn against required by code, from the plan's one parking record (NUM-9)
-    const parking = parkingFact(accessAwareMetrics, units);
-    if (parking) out.push(parking);
+    if (thParking) {
+      const words = townhomeParkingWords(thParking);
+      out.push({ label: 'Parking stalls', value: words.countText, max: null, pct: null, detail: `${words.ratio} · ${words.detail}` });
+    } else {
+      const parking = parkingFact(accessAwareMetrics, units);
+      if (parking) out.push(parking);
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, planCapture, apartmentMax]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, thParking, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, planCapture, apartmentMax]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -6408,7 +6421,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const n = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString());
     const out: Partial<Record<string, FindingEvidence>> = {};
     const pk = metrics ? parkingCounts(accessAwareMetrics) : null;
-    if (pk) {
+    if (thParking) {
+      const words = townhomeParkingWords(thParking);
+      out.parking = {
+        rows: [
+          { label: 'Stalls counted', value: words.countText },
+          { label: 'Parking ratio', value: words.ratio },
+          { label: 'Source', value: words.detail },
+          { label: 'Code', value: words.code },
+        ],
+        note: 'Counts alone do not verify vehicle access. The guest target is separate from code requirements.',
+        action: { label: 'Inspect parking on the plan', onClick: goChecksOnPlan },
+      };
+    } else if (pk) {
       out.parking = {
         rows: [
           { label: 'Required', value: pk.required != null ? `${n(pk.required)}${pk.requiredBasis ? ` by code (${pk.requiredBasis})` : ''}` : pk.requiredEvaluated ? '—' : 'Not evaluated' },
@@ -6447,7 +6472,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     out.context = { rows: [{ label: 'Zoning', value: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? '—' }, { label: 'Ordinance context', value: contextStateLabel(contextState) }] };
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metrics, accessAwareMetrics, violations, planCheckList, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
+  }, [metrics, accessAwareMetrics, thParking, violations, planCheckList, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
   const packageParts: PackagePart[] = [
     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th'
@@ -7190,7 +7215,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onChoose={handleLayoutChoose}
               onViewCandidate={handleViewNeighborhood}
               onRetry={() => { if (contextOgcFid != null) runLayoutCompetition(contextOgcFid); }}
-              thV3={thV3OnSheet ? thV3Summary : null}
+              thV3={thParkingSummary}
               thV3Error={thV3Error}
               shownFacts={layoutShownFacts}
               factsRevision={layoutFactsRevision}
@@ -7786,6 +7811,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 <ResultsPanel
                   // the panel works out costs and returns from the metrics: a first layout is not priced (firstLayout.ts)
                   metrics={placeholderOnSheet ? null : metrics}
+                  townhomeParking={thParking}
+                  townhomeValues={financialsSheet?.kind === 'th' && selectedModel?.kind === 'sale' && !saleBlockReason ? selectedModel.values : null}
                   detailed={detailed}
                   onOpenFinancials={() => setProjectTab('financials')}
                   isGenerating={isGenerating}

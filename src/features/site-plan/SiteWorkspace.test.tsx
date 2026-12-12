@@ -21,6 +21,7 @@ import { ChunkLoadError } from '../../lib/staleBuild';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
 import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
 import { thV3ToElements } from './api/thV3Plan';
+import { planRevision } from './scene/buildScene';
 import delk from './api/__fixtures__/delk-675423.json';
 
 // ── controllable async seams ────────────────────────────────────────────────
@@ -872,6 +873,59 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
 
   beforeEach(() => {
     compileMock.mockImplementation(async (_fid, use) => ctxResp(use, `ctx-${use}`));
+  });
+
+  it('LIVE-5: reopening a townhome layout recounts parking from that version and restores missing gross SF', async () => {
+    const { elements, summary } = thV3ToElements({
+      ...thPlan(3).data, parking: { guest_stalls: 1, guest_target: 8 },
+      buildings: thPlan(3).data.buildings.map((b, i) => ({ ...b, garage_stalls: i === 0 ? 2 : 1 })),
+    });
+    savedPlansFixture.plans = [{
+      id: 'row', parcel_id: '669046', name: 'Saved row', elements, investment: null, violations: [],
+      is_favorite: false, created_at: '2026-12-12', updated_at: '2026-12-12', created_by: null,
+      metrics: { siteCoveragePct: 0, achievedFAR: 0, openSpacePct: 0, zoningCompliant: true,
+        totalUnits: 3, parkingRatio: 0, totalBuiltSF: 0, stallsProvided: 5, violations: [], warnings: [] },
+      config: {
+        parcelId: '669046', buildableArea: RECT_3857,
+        zoning: { frontSetbackFt: 20, sideSetbackFt: 5, rearSetbackFt: 20 },
+        designParameters: { buildingTypology: 'bar', targetFAR: 1.5,
+          parking: { targetRatio: 1.5, stallWidthFt: 9, stallDepthFt: 18, aisleWidthFt: 24, adaPct: 2, evPct: 0 } },
+        homePlanner: { version: 1, assignments: [], shown: 'townhome', sf: null, th: summary,
+        imperviousBaseSf: null, sfOptions: {}, thOptions: {}, basis: summary.basisLine, lineage: null } },
+    }];
+    sfV1CandMock.mockResolvedValue({ data: cand(32), error: null });
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(screen.getByTestId('layout-choice').getAttribute('data-shown')).toBe('multifamily'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Saved row' }));
+    const prior = planRevision(elements, { units: 3, stalls: 5 });
+    expect(screen.getByTestId('project-saved-state')).toHaveTextContent('Saved');
+    expect(screen.getByTestId('project-footer')).toHaveTextContent(prior);
+    fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+    expect(savedPlansFixture.save).toHaveBeenLastCalledWith(expect.objectContaining({
+      metrics: expect.objectContaining({ totalUnits: 3, totalBuiltSF: 7200, stallsProvided: 5, parkingRatio: 5 / 3 }),
+    }));
+    // The recounted copy has a surface-only drawing schedule and its own saved revision.
+    const copy = { ...savedPlansFixture.plans[0]!, ...savedPlansFixture.save.mock.lastCall![0], name: 'Recounted', id: 'recounted' };
+    expect(copy.metrics?.stallsDrawn).toBe(1);
+    const updated = planRevision(copy.elements, { units: 3, stalls: 1 });
+    expect(updated).not.toBe(prior);
+    savedPlansFixture.plans.push(copy);
+    savedPlansFixture.save.mockResolvedValueOnce(copy);
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    fireEvent.click(screen.getByTestId('plan-save-version'));
+    fireEvent.click(screen.getByTestId('plan-save-confirm'));
+    await waitFor(() => expect(screen.getByTestId('project-footer')).toHaveTextContent(updated));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Saved row' }));
+    expect(screen.getByTestId('project-footer')).toHaveTextContent(prior);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Recounted' }));
+    expect(screen.getByTestId('project-footer')).toHaveTextContent(updated);
+    expect(screen.getByTestId('project-saved-state')).toHaveTextContent('Saved');
+    fireEvent.click(screen.getByTestId('project-tab-compliance'));
+    const parking = await screen.findByTestId('compliance-parking');
+    expect(parking).toHaveTextContent('5 stalls · 1.67 per home · 1 guest · 4 in home garages');
+    expect(parking).toHaveTextContent('Requirement not evaluated');
+    fireEvent.click(parking);
+    expect(screen.getByTestId('compliance-evidence')).toHaveTextContent('1.67 per home');
   });
 
   it('2622 W Heiman: apartments place more homes, so they stay; the neighborhood is one tap away, and back', async () => {
