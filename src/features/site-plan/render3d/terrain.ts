@@ -1843,9 +1843,24 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const onApron = apronAt(buildings, bBoxes);
   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
   const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? driveAt(x,y) ?? plane(x, y);
+  // Soft aisle only when no parcel-line court ramp: soft corridors through that
+  // throat stepped the 468 Ponder tie (walkGround / balance). Live 451 has no tie.
+  const entryCrossing = (x: number, y: number): number | null => {
+    const apron = frontage?.apronAt(x, y);
+    if (apron) return apron.heightAt(x, y);
+    const tied = driveAt(x, y);
+    if (tied != null) return tied;
+    if (!hasPlane) return null;
+    for (let i = 0; i < pavedRings.length; i++) {
+      const bb = pBoxes[i]!;
+      if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, pavedRings[i]!)) return pavementHeightAt(x, y);
+    }
+    return null;
+  };
   const walking = entrySite ? designEntryWalking(entrySite, pads, (x,y) => survey.heightAt(x,y), (x,y) => survey.heightAt(x,y),
-    (x,y) => frontage?.apronAt(x,y)?.heightAt(x,y) ?? null, entryWalkBudgetMs, entryWalkMaxPops) : null;
+    entryCrossing, entryWalkBudgetMs, entryWalkMaxPops, !lineTie) : null;
   const finishedWalks = walking?.walks ?? [];
+  const fadeWalks = finishedWalks.filter(w => w.kind !== 'entry');
 
   const shaped = (x: number, y: number): number => {
     const tied = frontage?.apronAt(x, y);
@@ -1856,15 +1871,15 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
     // no grading off the property, except paving that runs out to the public road
     if (siteRing && !ringInside(x, y, siteRing) && !pavedRings.some((r, i) => { const bb = pBoxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); })) return survey.heightAt(x, y);
-    const walk = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
-    if (Number.isFinite(walk)) return walk;
-    // Finished surfaces first: paved plane and level pads.
+    // Paving before walks so a soft-aisle ribbon does not replace the court plane.
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {
         const bb = pBoxes[i]!;
         if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, pavedRings[i]!)) return pavementHeightAt(x, y);
       }
     }
+    const walk = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
+    if (Number.isFinite(walk)) return walk;
     for (let i = 0; i < buildings.length; i++) {
       const bb = bBoxes[i]!;
       if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
@@ -1903,7 +1918,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     const shapedGround = padLo > padHi ? Math.min(nearBand[1], Math.max(nearBand[0], e))
       : lo > hi ? hasPad ? Math.min(padHi, Math.max(padLo, e)) : e
       : !(lo > -Infinity) && !(hi < Infinity) ? e : Math.min(hi, Math.max(lo, e));
-    return walkGround(finishedWalks, x, y, shapedGround, true);
+    return walkGround(fadeWalks, x, y, shapedGround, true);
   };
 
   let cut = 0, fill = 0;

@@ -243,7 +243,9 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
  * a crossing where no drive or apron is drawn. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
   publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,
-  budgetMs=ENTRY_WALK_BUDGET_MS,maxPops=ENTRY_WALK_MAX_POPS):EntryWalkingPlan{
+  budgetMs=ENTRY_WALK_BUDGET_MS,maxPops=ENTRY_WALK_MAX_POPS,
+  /** Soft aisle crossing (GRD-8). Off when a parcel-line court tie needs an unstepped ramp (468 Ponder). */
+  softDrives=true):EntryWalkingPlan{
   // Strip first, then door search. Measured on p659512: strip ~0.8 s, connectable door ~300 pops.
   // Charging the strip against the door clock left near-zero search time on a busy live main thread
   // (all three doors reported "No protected corridor"). SPD-9 hang guard is the per-door pop cap.
@@ -262,14 +264,16 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     return da-db;
   });
 
-  // Parking (and buildings/hazards) stay hard. Drives are soft so a corridor can
-  // cross the aisle the way a sidewalk crosses a driveway mouth (live 823c9300).
-  const hardVehicles=vehicles.filter(v=>!isCrossableDrive(v.kind));
+  // Parking (and buildings/hazards) stay hard. When softDrives is on, drives are
+  // soft so a corridor can cross the aisle (live 823c9300). Grade crossings to the
+  // modeled apron/plane so the ribbon does not float at survey through pavement.
+  const hardVehicles=softDrives?vehicles.filter(v=>!isCrossableDrive(v.kind)):vehicles;
   const barriers=[...buildings,...hazards,...hardVehicles], limit=[parcel];
   const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
   const containsFast=(p:XY,list:readonly Paving[],boxes:readonly Box[])=>
     list.some((o,i)=>inBox(p,boxes[i]!,0.05)&&pointInPolygon(...p,o.polygon));
   const pointFree=(p:XY)=>pointInPolygon(...p,limit)&&!containsFast(p,barriers,barrierBoxes);
+  const routeGround=(x:number,y:number)=>crossing(x,y)??ground(x,y);
   const clearance=half+.12;
   const wideFree=(p:XY)=>pointFree(p)&&Array.from({length:8},(_,i)=>i*Math.PI/4).every(a=>
     pointFree([p[0]+clearance*Math.cos(a),p[1]+clearance*Math.sin(a)]));
@@ -314,7 +318,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     for(const t of ordered.slice(0,8)){
       if(fallbackOver())break;
       if(!spanClear(start,t.at))continue;
-      const w=designRoute(`protected-${id}-timeout`,[door.at,start,t.at],z,t.z,ground,t.receiving);
+      const w=designRoute(`protected-${id}-timeout`,[door.at,start,t.at],z,t.z,routeGround,t.receiving);
       if(w&&clearMesh(w,limit,barriers))return w;
     }
     // Perimeter fallback: walk out along the door normal then sideways to the nearest frontage station.
@@ -324,7 +328,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     for(const mid of [out, towards(start,nearest.at,.5)]){
       if(fallbackOver())break;
       if(!spanClear(start,mid)||!spanClear(mid,nearest.at))continue;
-      const w=designRoute(`protected-${id}-perimeter`,[door.at,start,mid,nearest.at],z,nearest.z,ground,nearest.receiving);
+      const w=designRoute(`protected-${id}-perimeter`,[door.at,start,mid,nearest.at],z,nearest.z,routeGround,nearest.receiving);
       if(w&&clearMesh(w,limit,barriers))return w;
     }
     return null;
@@ -433,7 +437,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
         }
         for(const p of [shortcut,path.filter((b,j)=>j===0||j===path.length-1||Math.abs(
           (b[0]-path[j-1]![0])*(path[j+1]![1]-b[1])-(b[1]-path[j-1]![1])*(path[j+1]![0]-b[0]))>.015)]){
-          const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,ground,t.receiving);
+          const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,routeGround,t.receiving);
           if(w&&clearMesh(w,limit,barriers)){found=w;break;}
         }
         if(found)break;
