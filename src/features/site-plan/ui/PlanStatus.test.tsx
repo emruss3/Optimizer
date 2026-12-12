@@ -59,3 +59,17 @@ it('reserves ready for a screened plan, keeping cautions available for review', 
   rerender(<PlanStatus {...props} checks={planChecks({})} />);
   expect(screen.getByRole('button', { name: 'Review' })).toBeTruthy();
 });
+
+it('keeps the subdivision check count accessible on the collapsed status and in its menu', () => {
+  const checks = planChecks({ engine: {
+    tests: Array.from({ length: 18 }, (_, i) => ({ id: 'check.' + i, pass: true })), fails: [],
+  } });
+  render(<PlanStatus {...props} subdivision checks={checks} />);
+  const chip = screen.getByTestId('plan-status');
+  const count = screen.getByTestId('kpi-subdivision-verdict');
+  expect(chip.getAttribute('aria-describedby')).toBe(count.id);
+  expect(count.textContent).toBe('All 18 checks pass');
+  expect(chip.title).toBe(count.textContent);
+  fireEvent.click(chip);
+  expect(screen.getByTestId('plan-feasibility').textContent).toContain(count.textContent);
+});

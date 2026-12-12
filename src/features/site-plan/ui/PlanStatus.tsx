@@ -4,6 +4,7 @@ import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility
 import { checkLine, checksCount, type PlanChecks } from '../api/planChecks';
 
 type Props = {
+  subdivision?: boolean;
   findings: ComplianceFinding[];
   feasibility: PlanFeasibility;
   checks: PlanChecks;
@@ -23,7 +24,7 @@ const tone = {
 
 /** This verdict covers the current concept. Civil verification remains a disclosure even with a screened grade.
  * A review item (for example an unverified sidewalk connection) is not a failed code check. */
-export function PlanStatus({ findings, feasibility, checks, warnings, blocked, onChecks, onFlags, onPedestrian, children }: Props) {
+export function PlanStatus({ subdivision, findings, feasibility, checks, warnings, blocked, onChecks, onFlags, onPedestrian, children }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -57,9 +58,13 @@ export function PlanStatus({ findings, feasibility, checks, warnings, blocked, o
       }
     }}>
       <button type="button" data-testid="plan-status" ref={button} aria-expanded={open} aria-controls={open ? id : undefined}
+        aria-describedby={subdivision ? id + '-checks' : undefined}
+        title={subdivision ? checksCount(checks) : undefined}
         className={`rounded-full px-3 py-1 text-sm font-semibold ${tone[status]}`} onClick={() => setOpen(!open)}>
         {status} <span aria-hidden>▾</span>
       </button>
+      {/* The graded count describes the single status control even when its menu is closed. */}
+      {subdivision && <span className="sr-only" data-testid="kpi-subdivision-verdict" id={id + '-checks'}>{checksCount(checks)}</span>}
       {open && <section id={id} aria-label="Plan status" data-testid="plan-feasibility" data-state={feasibility.state}
         data-revision={feasibility.revision}
         className="fixed right-3 top-24 lg:absolute lg:right-0 lg:top-full z-50 mt-2 max-h-[calc(100dvh-8rem)] w-[26rem] max-w-[90vw] space-y-3 overflow-y-auto rounded-lg border bg-white p-4 text-sm text-gray-800 shadow-xl">

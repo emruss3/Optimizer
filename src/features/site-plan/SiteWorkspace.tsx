@@ -6380,7 +6380,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review'));
   }
   const planStatus = statusInHeader && (
-    <PlanStatus findings={complianceList} checks={planCheckList} feasibility={feasibility}
+    <PlanStatus subdivision={sfV1OnSheet} findings={complianceList} checks={planCheckList} feasibility={feasibility}
       blocked={generationBlocked || !!solveRejected || offParcel > 0 || accessAwareMetrics?.zoningCompliant === false
         || (!!stalls?.parkingShort && !stalls.parkingUnverified && !stalls.parkingNotEvaluated)}
       warnings={[
