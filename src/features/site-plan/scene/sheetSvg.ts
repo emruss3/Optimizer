@@ -819,7 +819,7 @@ export function viewSheetLayout(size: SheetSize): { widthPt: number; heightPt: n
 }
 
 /** What a sheet says when its picture stands on ground graded for the picture. */
-export const GRADED_NOTE = 'The ground is the surveyed ground, with the paved area and each building pad graded to 4% or less: an assumption of the picture, not a grading plan. ';
+export const GRADED_NOTE = 'The ground is the surveyed ground, with the paved area and each building pad graded to 4% or less: a concept grading plan, not a construction drawing. ';
 
 /**
  * A-02 Aerial View: a rendering of the scheme filling the page, with a band

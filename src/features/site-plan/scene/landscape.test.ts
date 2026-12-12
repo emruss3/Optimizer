@@ -238,7 +238,7 @@ describe('the sheet', () => {
     const gdoc = new DOMParser().parseFromString(graded.svg, 'image/svg+xml');
     const note = gdoc.querySelector('[data-role="view-note"]');
     expect(note?.querySelectorAll('tspan').length).toBeGreaterThanOrEqual(2);
-    expect(note?.textContent).toMatch(/graded to 4% or less: an assumption of the picture, not a grading plan/);
+    expect(note?.textContent).toMatch(/graded to 4% or less: a concept grading plan, not a construction drawing/);
     expect(note?.textContent).toMatch(/are illustration, not a design/);
     const painted = renderViewSheet(scene, title, 'slide', { href: 'data:image/jpeg;base64,AAAA', ai: true, graded: true });
     expect(painted.svg).not.toContain('not a grading plan');
