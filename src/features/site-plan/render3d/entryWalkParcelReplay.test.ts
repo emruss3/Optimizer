@@ -52,8 +52,8 @@ it('moves the Mt View entry off the aisle and shows landings but never invents t
   data.trees=[];
   const grade=gradeMassingSite(data)!;
   expect(grade.entries?.map(e=>e.state)).toEqual(['blocked','blocked']);
-  // Frontage strip may be continuous across driveway mouths on the public baseline.
-  expect(grade.frontageWalkGaps ?? 0).toBeGreaterThanOrEqual(0);
+  // Mouth-bounded strip: a long parking/aisle edge along frontage still gaps (1).
+  expect(grade.frontageWalkGaps).toBe(1);
   const door=data.entrySite!.entries[0]!.door;
   expect(door.normal[1]).toBeLessThan(-.9); // actual south/frontage-facing facade, not the parking aisle
   const landing=grade.entries![0]!.landing!;
@@ -123,8 +123,8 @@ it('checks both Mt View street-entry draft walks against the same graded frontag
   data.trees=[];
   const grade=gradeMassingSite(data)!;
   expect(grade.entries?.map(e=>e.state)).toEqual(['connected','connected']);
-  // Strip may read continuous once driveway mouths use the public baseline (GRD-8 follow-up).
-  expect(grade.frontageWalkGaps ?? 0).toBeGreaterThanOrEqual(0);
+  // Mouth-bounded strip: long edge still gaps once; doors still reach a frontage segment.
+  expect(grade.frontageWalkGaps).toBe(1);
   expect(grade.conceptDrive?.maxGradePct).toBeLessThan(12);
   const approach=grade.conceptDrive!.profile[0]!;
   expect(approach.existingM).toBeCloseTo(approach.finishedM,5);
