@@ -52,11 +52,10 @@ const TabulationPanel: React.FC<Pick<BuildingSummaryProps, 'scene' | 'floorSched
 
   const totals = useMemo(() => {
     const units = rows.reduce((s, r) => s + r.units, 0);
-    const typed = rows.filter(r => !r.untyped);
-    const typedUnits = typed.reduce((s, r) => s + r.units, 0);
-    const sf = typed.reduce((s, r) => s + r.avgSqft * r.units, 0);
+    // A partial area cannot be divided by the full home count.
+    const sf = rows.reduce<number | null>((s, r) => s == null || r.avgSqft == null ? null : s + r.avgSqft * r.units, 0);
     const pkg = rows.reduce((s, r) => s + r.pkgReq, 0);
-    return { units, avgSqft: typedUnits ? sf / typedUnits : 0, pkg };
+    return { units, avgSqft: units && sf != null ? sf / units : null, pkg };
   }, [rows]);
 
   // Computed efficiency from the deepest plate on the sheet — the same
@@ -94,7 +93,7 @@ const TabulationPanel: React.FC<Pick<BuildingSummaryProps, 'scene' | 'floorSched
     return parts.join(' · ');
   }, [plannerCtx, metrics]);
 
-  const num = (v: number, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d });
+  const num = (v: number | null, d = 0) => v == null ? '—' : v.toLocaleString(undefined, { maximumFractionDigits: d });
   // an unknown requirement is shown as unknown, never as a typology guess (1289 Currey Rd)
   const notEvaluated = metrics?.parkingStatus === 'not_evaluated';
   const apartments = metrics && buildings.length > 0 && buildings.every(b => (metrics.apartmentProgram || b.properties.planUnits != null)

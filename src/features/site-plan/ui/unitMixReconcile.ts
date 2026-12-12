@@ -17,6 +17,11 @@ export interface MixRow {
   incompleteArea?: true;
 }
 
+/** The legend and Schedule use the same size, or neither quotes one for an incomplete type. */
+export function averageUnitSqft(row: MixRow): number | null {
+  return !row.incompleteArea && row.units > 0 && row.sf > 0 && Number.isFinite(row.sf) ? row.sf / row.units : null;
+}
+
 export interface UnitMixReconciliation {
   rows: MixRow[];
   /** Homes the mix lists. */

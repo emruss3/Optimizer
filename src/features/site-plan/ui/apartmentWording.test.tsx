@@ -9,6 +9,7 @@ import { apartmentFitTakeoff } from '../render3d/apartmentFitTakeoff';
 import { floorScheduleCheck } from '../render3d/floorSchedule';
 import podium from '../render3d/__fixtures__/21st-ave-n-553602-podium.json';
 import ponder from '../render3d/__fixtures__/ponder-659461-buildings.json';
+import TabulationPanel from './TabulationPanel';
 import { ApartmentFitLedger } from './ApartmentFitLedger';
 
 it('keys the 1023 21st Ave N plan to the four scheduled home sizes and the final count', () => {
@@ -35,7 +36,7 @@ it('omits absent types and weights sizes by the number of homes across buildings
   expect(apartmentLegendRows([])).toEqual([]);
 });
 
-it('keeps a type without showing a misleading average when one wing lacks sizes', () => {
+it.each([undefined, null, 0])('keeps Schedule and legend aligned when a wing reports %s for its size', missing => {
   const { elements } = seedFamilyPlanToElements(podium.plan as unknown as SeedFamilyResponse);
   const bar = elements.find(e => e.type === 'building')!;
   const sized = { ...bar, properties: { unitMix: [
@@ -43,14 +44,20 @@ it('keeps a type without showing a misleading average when one wing lacks sizes'
     { type: 'studio', count: 3, avgSqft: 520 },
   ] } };
   const historical = { ...bar, properties: { unitMix: [
-    { type: '1br', count: 2 },
+    { type: '1br', count: 2, avgSqft: missing },
     { type: 'studio', count: 0 },
+    { type: '2br', count: 0 },
   ] } } as unknown as Element; // Exercise a saved payload missing the required avgSqft field.
   for (const wings of [[sized, historical], [historical, sized]]) {
     expect(apartmentLegendRows(wings)).toEqual([
       ['1 Bed', UNIT_COLORS['1br']],
       ['Studio · 520 sq ft', UNIT_COLORS.studio],
     ]);
+    const view = render(<TabulationPanel elements={wings} metrics={null} plannerCtx={null} />);
+    const rows = [...view.container.querySelectorAll('tbody tr')].map(tr =>
+      [tr.children[0]?.textContent, tr.children[1]?.textContent, tr.children[3]?.textContent]);
+    expect(rows).toEqual([['Studio', '3', '520'], ['1 Bed', '4', '—'], ['Total', '7', '—']]);
+    view.unmount();
   }
 });
 
