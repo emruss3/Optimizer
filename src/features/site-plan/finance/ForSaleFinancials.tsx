@@ -438,9 +438,15 @@ export const ForSaleFinancials: React.FC<{
       </div>}
       {!single && show('Home Mix & Sales') && <SalePhaseEditor values={values} designs={design} onChange={phases => setOver(o => ({ ...o, phases }))} />}
       {(!single || values.facility) && show('Financing & Cadence') && <SaleFacilityEditor values={values} facility={values.facility}
-        onChange={facility => setOver(o => ({ ...o, facility }))} />}
-      {r.facility?.debtBeyondTerm && <p role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
-        Debt remains outstanding at facility maturity in month {r.facility.dueMonth}. The model assumes it remains outstanding to payoff. Do not rely on this as committed availability.
+        onChange={facility => setOver(o => {
+          const next = { ...o };
+          if (facility) next.facility = facility;
+          else delete next.facility;
+          return next;
+        })} />}
+      {r.facility && r.timeline.lastClosing > r.facility.dueMonth && <p role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
+        Loan draws stop after month {r.facility.dueMonth}. Sales and cash on hand cover later costs. Equity funds any shortfall.
+        {r.facility.debtBeyondTerm && ' The balance at maturity requires new terms. The model charges interest on that balance until payoff.'}
       </p>}
       {(show('Home Mix & Sales') || marketOpened) && <div hidden={!show('Home Mix & Sales')}><Card title="Sale comps" testid="fs-sale-comps"
         subtitle={values.phases?.length ? 'Closed sales are reference evidence only. Phase-specific prices drive this case.'

@@ -79,6 +79,27 @@ it('applies the single-house GC percentage to its direct construction scope once
   }
 });
 
+it('allows borrowing through the entered extension, charges the fee once and stops at the new maturity', () => {
+  const facility = { cap: 30000000, advance: .7, interestReserve: 0, maturityMonth: 12, extensionMonths: 2, extensionFee: 3000, basis: 'modeled' as const, reference: '' };
+  const r = runForSale({ ...HEIMAN, facility });
+  expect(r.facility?.dueMonth).toBe(14);
+  expect(r.months[13]!.facilityExtensionFee).toBe(3000);
+  expect(r.months.reduce((sum, m) => sum + m.facilityExtensionFee, 0)).toBe(3000);
+  expect(r.months[14]!.draw).toBeGreaterThan(0);
+  expect(r.months[15]!.spend).toBeGreaterThan(0);
+  expect(r.months.slice(15).every(m => m.draw === 0)).toBe(true);
+  expect(runForSale(HEIMAN).months[15]!.draw).toBeGreaterThan(0);
+});
+
+it('does not open an unused line for construction starting after maturity', () => {
+  const r = runForSale({ ...HEIMAN, land: 0, city_fees: 0, sitework: 0,
+    facility: { cap: 30000000, advance: .7, interestReserve: 0, maturityMonth: 12, extensionMonths: 0, extensionFee: 0, basis: 'modeled', reference: '' },
+  });
+  expect(r.facility?.debtBeyondTerm).toBe(false);
+  expect(r.months.every(m => m.draw === 0 && m.interest === 0)).toBe(true);
+  expect(r.months[13]!.contribution).toBeGreaterThan(0);
+});
+
 it('matches the draw count, totals and payoffs for overlapping phases with a capped facility', () => {
   const v: ForSaleValues = { ...HEIMAN, homes: 5, site_months: 0, sitework: 100000, city_fees: 15000,
     land: 50000, cost_growth: .02,
@@ -95,6 +116,7 @@ it('matches the draw count, totals and payoffs for overlapping phases with a cap
   expect(r.facility?.debtBeyondTerm).toBe(true);
   expect(r.months[4]?.facilityExtensionFee).toBe(3000);
   expect(r.months[5]?.repay).toBe(220000);
+  expect(r.months.slice(6).every(m => m.draw === 0)).toBe(true);
   expect(r.months[r.months.length - 1]?.reserveBalance).toBe(0);
   expect(r.months[r.months.length - 1]?.balance).toBe(0);
   expect(r.returns.profit).toBeCloseTo(r.totals.profit, 5);

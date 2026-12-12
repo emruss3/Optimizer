@@ -8,7 +8,7 @@
  *  - homes start at the starts pace once the site is ready, each spending its vertical cost (home SF x $/SF + GC fee,
  *    plus soft costs) evenly over the build months;
  *  - a finished home closes after the sale lag, no faster than the sales pace;
- *  - one revolving construction loan funds loan-to-cost of every month's spend and is repaid home by home at closing
+ *  - one revolving construction loan funds a share of spend through its term and is repaid home by home at closing
  *    (the release: loan-to-cost of that home's cost and its share of land and sitework), interest paid monthly;
  *  - sale proceeds recycle: each month's closings pay that month's construction before any equity is called, and cash
  *    is held back whenever a later month would otherwise need new equity. So all equity goes in before any comes out,
@@ -224,6 +224,7 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
   const starts = new Array<number>(T + 2).fill(0), unsold = new Array<number>(T + 2).fill(0);
   const loanRelease = new Array<number>(T + 1).fill(0);
   const advance = f?.advance ?? v.loan_ltc;
+  const dueMonth = f ? f.maturityMonth + f.extensionMonths : T;
   scheduled.forEach((h, i) => {
     starts[h.start]!++; starts[h.finish + 1]!--;
     if (h.close > h.finish + 1) { unsold[h.finish + 1]!++; unsold[h.close]!--; }
@@ -234,8 +235,8 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
     r.spend = r.landAndSite + r.vertical; r.netSales = r.revenue - r.sellingCosts;
     active += starts[r.m]!; inventory += unsold[r.m]!; closed += r.closings;
     r.underConstruction = active; r.finishedUnsold = inventory; r.closedToDate = closed;
-    // Draw before the month's closings. A commitment is a hard intramonth limit.
-    r.draw = f ? Math.max(0, Math.min(r.spend * advance, f.cap - bal)) : r.spend * advance;
+    // Draw before closings through the last committed month. Existing debt still accrues interest until payoff.
+    if (r.m <= dueMonth) r.draw = f ? Math.max(0, Math.min(r.spend * advance, f.cap - bal)) : r.spend * advance;
     r.interest = (bal + r.draw / 2) * rate / 12;
     if (f && r.m === f.maturityMonth + 1 && f.extensionMonths > 0 && bal > 0) r.facilityExtensionFee = f.extensionFee;
     bal += r.draw;
@@ -304,8 +305,7 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
     waterfall: { lp: wf.lp, gpCo: wf.gpCo, gp: wf.gp, promote: wf.promote, tier1: wf.tier1, tier2: wf.tier2, tier3: wf.tier3 },
     rate,
     ...(phases ? { phaseSchedule } : {}),
-    ...(f ? { facility: { terms: f, dueMonth: f.maturityMonth + f.extensionMonths,
-      debtBeyondTerm: months.some(m => m.m >= f.maturityMonth + f.extensionMonths && m.balance > 0) } } : {}),
+    ...(f ? { facility: { terms: f, dueMonth, debtBeyondTerm: months.some(m => m.m >= dueMonth && m.balance > 0) } } : {}),
   };
 }
 
