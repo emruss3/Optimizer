@@ -20,7 +20,7 @@ git checkout HEAD -- docs/SITE_AUDIT_LEDGER.md && git add docs/SITE_AUDIT_LEDGER
 
 (or resolve the conflict blocks with `../tools/ledger_merge.py.txt`). To read a series without applying it:
 `grep '^Subject:' <file>.patch`, or apply it on its base in a scratch worktree
-(`git worktree add /tmp/p <base> && cd /tmp/p && git am <file>.patch`).
+(from the repo root: `git worktree add /tmp/p <base> && git -C /tmp/p am "$PWD/docs/handoff/2026-12-12/codex/patches/<file>.patch"`).
 
 | Patch | Commits | Base (applies cleanly there) | Dates (UTC) | Onto `main` `193440cd` | Verdict |
 |---|---|---|---|---|---|

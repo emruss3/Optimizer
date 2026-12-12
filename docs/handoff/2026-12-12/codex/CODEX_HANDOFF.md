@@ -1,6 +1,6 @@
 # Handoff for ChatGPT Codex: Optimizer, 2026-12-12
 
-> **Draft, shipped at the owner's word before its fact-check finished.** An updated version replaces this file on `main` once the independent check is done. Until then, verify a PR number or status in git before acting on it.
+> Fact-checked independently on 2026-12-12 against git, the ledger, `RELEASES.md` and the live-check reports.
 
 Written 2026-12-12 at about 03:30 UTC (Friday 9:30 PM CT, 12-11) from `origin/main` at **`193440cd`** (the merge of
 PR #589). Read it top to bottom once. It assumes you have this repository, a shell and git, the `gh` CLI with REST
@@ -37,8 +37,10 @@ Status words used throughout, as in `CLAUDE.md`:
 - **Live site:** https://optimizer-omega-three.vercel.app. Vercel builds and deploys every push to `main`. The page
   shows a build stamp of the form `<7-hex commit> · YYYY-MM-DD HH:MM UTC`; after a merge, check that the stamp moved to
   your commit (or say plainly that it has not).
-- **`main` head at writing:** `193440cd` (Merge PR #589, 2026-12-12 03:17 UTC). CI on that commit when written:
-  `solver-floors` success, `git-hygiene` success, `build-test` still running.
+- **`main` head at writing:** `193440cd` (Merge PR #589, 2026-12-12 03:17 UTC). CI on that commit when checked
+  (about 03:45 UTC): `solver-floors` success (553450 at 110 homes, 98.5% capture, app plan call 17.5 s), `git-hygiene`
+  success, `build-test` still running. `fixture-gate` runs on pull requests and is not listed on the `main` push. The
+  live build stamp read `193440c · 2026-12-12 03:17 UTC` in Cursor's live look for #590, so #589 is deployed.
 - **App code:** `src/features/site-plan/` holds most of it. `SiteWorkspace.tsx` is the planner (about 7,600 lines);
   `api/` engine calls and plan mapping; `render3d/` grading and 3D; `finance/` pro forma; `housing/` home selection;
   `ui/` panels.
@@ -56,7 +58,7 @@ The owner (Eric) runs several agents at once. The split he set:
 | **Main Claude session** | `claude/eager-bell-SSYei` (plus local branches `gm-speed`, `drain`, `g487b` that are not pushed) | Ground mesh (the 3D ground built from the grading plan), street hills (off-parcel streets drawn with humps), 1011 21st Ave N (home count, parking wording, its ground), 5525 Mt View Rd, the 3D toolbar, the garage display, **drainage away from homes**, **mesh speed**, vertical circulation (stairs and elevators on the floor plates) | **No**, unless the owner says so in writing |
 | **Claude engine thread** | `claude/project-thread-4q3tn3` | Applies engine changes to the live database and records them. It has applied every engine change so far (A, B, C, CAP-4 step 6, MF-2, MAX-6, MF-1, NUM-10(c), MF-4, the garage option) | No. Codex has no database access and must not apply SQL |
 | **Claude parking thread** | `claude/project-thread-r38p64` | Engine parking: MF-7 (surface lots over-parked), LIVE-2 (468 Ponder stalls with no route), GRD-6 engine half (townhome mews walks) | No |
-| **Cursor** (several agents, suffixes `-86be`, `-17d6`, `-ebd1`, `-7445`, `-03da`) | `cursor/*` | The scope briefs in `docs/handoff/2026-12-10/CURSOR_SCOPE.md` and handoffs `docs/handoff/2026-12-11/02` to `09`. Active right now: SF-8 / SF-11 (`-86be`), GRD-8 frontage gap PR #576 (`-ebd1`) | Only items marked free in section 5 below; check open PRs first |
+| **Cursor** (several agents, suffixes `-86be`, `-17d6`, `-ebd1`, `-7445`, `-03da`) | `cursor/*` | The scope briefs in `docs/handoff/2026-12-10/CURSOR_SCOPE.md` and handoffs `docs/handoff/2026-12-11/02` to `09`. Active right now: SF-8 (`-86be`, open ledger PR #590), UI-1 plan screen share (`-86be`, branch `cursor/ui1-plan-screen-share-86be`, pushed 03:33 UTC), GRD-8 frontage gap PR #576 (`-ebd1`) | Only items marked free in section 5 below; check open PRs first |
 | **Codex (you)** | `codex/<topic>` | The items in section 5 marked "Codex: yes". Your earlier PRs #484 and #487 are still open (see 4.3) | - |
 
 **Running in the main Claude session as of writing (do not start, do not duplicate):**
@@ -67,9 +69,11 @@ The owner (Eric) runs several agents at once. The split he set:
   (GRD-15), drive mouths and curb returns (GRD-12), street-subdivision ground defects (GRD-13), off-parcel street hills
   (needs the app side of engine change B), Mt View.
 
-**What Codex may take now without asking:** the items in section 5 marked "Codex: yes" (ledger catch-up, MF-9, MF-10,
-NUM-8, NUM-12, SPD-10, UI-2 tab part, UI-4, CAP-3, the non-ground half of Look, branch hygiene for already-merged
-branches). Live looks are also free, but only one live run at a time across all agents (see 3.7), so tell the owner
+**What Codex may take now without asking:** the items in section 5 marked "Codex: yes": item 9(a) (the ninth harness
+plan), item 11 (trace the 500), item 13 app halves (CAP-4 step 6 behind its switch), and item 15 (ledger catch-up,
+MF-9, MF-10, NUM-8, NUM-12, SPD-10 bundle split, UI-2 tab part, UI-4, CAP-3, the non-ground half of Look, the MAX-6 app
+half behind its switch, branch hygiene for already-merged branches). UI-1 is not free: Cursor `-86be` started it at
+03:33 UTC. Live looks are also free, but only one live run at a time across all agents (see 3.7), so tell the owner
 before you start one.
 
 **What Codex must not start without the owner's word:** anything in the main Claude session's list above; applying or
@@ -179,7 +183,7 @@ Every home's ground falls away from it. This is GRD-16, owned by the main Claude
   `gh api repos/emruss3/Optimizer/commits/<sha>/check-runs --jq '.check_runs[]|"\(.name) \(.status) \(.conclusion)"'`
   (`docs/handoff/2026-12-12/codex/tools/waitci.sh.txt` polls this every 30 s for up to 30 minutes).
 - **Read `solver-floors`** on every PR and quote it in the PR body. It runs the live engine on parcel 553450 and checks
-  floor-area capture and homes against committed floors. Last known: 553450 at 110 homes in 17.4 s (limit 20 s). A
+  floor-area capture and homes against committed floors. Last known (on `193440cd`): 553450 at 110 homes, 98.5% capture, app plan call 17.5 s (limit 20 s). A
   failure or a change in its numbers is a max-units regression; report it, do not merge past it. If its summary says
   "did not run: the battery's secrets are not set", it checked nothing; say so.
 - `git-hygiene` also runs (no tracked symlinks or `node_modules`).
@@ -204,13 +208,14 @@ Every home's ground falls away from it. This is GRD-16, owned by the main Claude
 
 | Area | Run |
 |---|---|
-| Grading plan | `src/features/site-plan/render3d/terrain*.test.ts`, `parcelLineTie*.test.ts`, `entryWalk*.test.ts`, `walkGrading*.test.ts`, `gradingReport*.test.ts` |
-| 3D ground | `render3d/groundMesh*.test.ts`, `groundRegions*.test.ts`, `siteScene*.test.ts`, `curbLines*.test.ts`, `streetDetails*.test.ts` |
-| Floor plates | `render3d/floorSchedule*.test.ts`, `verticalCirculation*.test.ts`, `scene/buildingCodeGuard*.test.ts`, `render3d/apartment*.test.ts` |
+| Grading plan | `render3d/terrain.test.ts`, `parcelLineTie.test.ts`, `entryWalkParcelReplay.test.ts`, `frontageGrade.test.ts`, `planGrade.test.ts`, `walkProfile.test.ts`, `walkDrop.test.ts`, `streetWalk.test.ts`, `streetGrading.test.ts`, `streetDesign.test.ts`, `gradingReport.test.ts` |
+| 3D ground | `render3d/groundMesh.test.ts`, `groundMeshWalls.test.ts`, `groundRegions.test.ts`, `groundStats.test.ts`, `curbLines.test.ts`, `curbTopScene.test.ts`, `inferredStreetCurbs.test.ts`, `streetGaps.test.ts`, `streetDetails.test.ts` (there is no `siteScene.test.ts`; these import `siteScene.ts`) |
+| Floor plates | `render3d/floorSchedule.test.ts`, `scene/buildingCodeGuard.test.ts` (it also covers `verticalCirculation.ts`, which has no test of its own), `render3d/apartment*.test.ts` |
 | Counts and wording | `api/countLimits*.test.ts`, `api/planBasisText*.test.ts`, `api/parkingRecord*.test.ts`, `ui/overviewLimits*.test.ts` |
 | Finance | `finance/*.test.ts` (tie-out tests from NUM-12 included) |
 
-Use `ls src/features/site-plan/<dir> | grep test` to find the exact files; names above are patterns.
+Paths are under `src/features/site-plan/` (checked at `193440cd`). Use `ls src/features/site-plan/<dir> | grep test`
+for the rest.
 
 ### 3.6 The grade harness (any change to grading, the 3D ground, curbs, walls, walks)
 
@@ -235,7 +240,8 @@ REPO=$PWD OUT=/tmp/gh bash docs/audit/2026-12-10/grade-harness/run_mesh.sh <tag>
   1023 21st Ave N, `p659461` 468 Ponder Pl, `p659512` 451 Ponder Pl (very slow, about 75 s a look), `mf660125` 5525 Mt
   View Rd (graded by `gradeSite`). `plans/sf672526.json` exists but is not in the default list.
 - **The ninth plan** `mf487850` (1011 21st Ave N) is not in the repo yet; it comes with commit 01 of `g-487.patch`.
-  Porting that commit alone is a free small task (section 5, item 9).
+  Porting that commit alone is a free small task (section 5, item 9). It adds the plan file and two lines of
+  `tables.py` only; `run_measure.sh`'s default list stays at eight, so pass `mf487850` by name.
 - Measure **before and after in the same session**, alternating rounds (main, branch, main, branch). Timing tables
   (T10, T11 times, mesh stage times) are noise on a busy machine: earlier runs saw load up to 21 on 4 cores. Use warm
   medians of 5 with fresh plan data, and say the machine load next to any time you report.
@@ -272,8 +278,12 @@ REPO=$PWD OUT=/tmp/gh bash docs/audit/2026-12-10/grade-harness/run_mesh.sh <tag>
 - `docs/handoff/2026-12-10/CURSOR_SCOPE.md` section 5: keep the Status column current in the same PR (format: merged /
   live-seen / in progress / waiting / not started, then "verified" or "inferred", with the PR or evidence).
 - **Ledger merge conflicts are near certain** (every agent edits it). Resolve by keeping `main`'s rows and re-adding or
-  rewriting yours: `docs/handoff/2026-12-12/codex/tools/ledger_merge.py.txt` does that for conflict blocks
-  (`python3 ledger_merge.py docs/SITE_AUDIT_LEDGER.md` after copying it out as `.py`). Then reread your rows by hand.
+  rewriting yours. `docs/handoff/2026-12-12/codex/tools/ledger_merge.py.txt` (copy it out as `ledger_merge.py`, then
+  `python3 ledger_merge.py docs/SITE_AUDIT_LEDGER.md`) keeps every row of the `<<<<<<<` side of each conflict block and
+  adds the rows only the `>>>>>>>` side has. During `git rebase origin/main` or `git am`, the `<<<<<<<` side is `main`,
+  so it keeps `main`'s rows and drops your edits to rows that `main` also has. During `git merge origin/main`, the
+  `<<<<<<<` side is your branch, so it would keep your copies over `main`'s newer ones: rebase, do not merge. Either
+  way, rewrite your own rows by hand afterwards and reread them.
 
 ### 3.9 Engine rule
 
@@ -341,23 +351,30 @@ only document a live database change.
 | #579 | Plates draw the stairs and elevator the plan's stories need; engine handoff D | live-seen: 1011 Building A/B R2 shows 2 stairs and an elevator; plates draw 109 of 127 |
 | #582 | NEW-1 one empty-lot count; SF-11 height and Homes tab | live-seen (#585, build `b2229d4`) |
 | #583 | Label "Concept grading plan, not a construction drawing" | **merged, not seen** |
-| #586, #587, #588 | SF-8 Fill all lots from a target mix; starter designs; all-lots replace scope | **merged, not seen** (5 of 5 lots not yet seen) |
-| #589 | Multifamily is parked: the surface lot is the limit, said the same way on every view (1011 and 1023 21st Ave N) | **merged 03:17 UTC, not seen** |
-| #470, #512, #538, #543, #562, #566, #575, #578, #580, #584, #585 | Codex parcel-lookup bound (#470); ledger-only PRs | - |
+| #586, #587, #588 | SF-8 Fill all lots from a target mix; starter designs; all-lots replace scope | merged; Cursor's open ledger PR #590 records a live look at build `193440c`: 2400 W Heiman, Fill placed 5 of 5, 43 homes. Not in the ledger on `main` yet |
+| #589 | Multifamily is parked: the surface lot is the limit, said the same way on every view (1011 and 1023 21st Ave N) | **merged 03:17 UTC; deployed (stamp `193440c` seen in #590); the wording not seen on live** |
+| #470, #512, #528 to #534, #536, #538, #543, #562, #566, #575, #578, #580, #584, #585 | Codex parcel-lookup bound (#470); ledger-only PRs | - |
 
 Closed unmerged: #552 (Cursor ground mesh step 8; folded into #569).
 
 ### 4.2 Engine state (from `docs/handoff/2026-12-10/engine/RELEASES.md`; you cannot check it yourself)
 
-- **On:** `mf_parking_binds` (MAX-2, since 12-10; see the parked-ruling note in section 5), `mf_garage_cost` with
-  `fold_credit` (A), `planner_street_lines` (B, `merge_into_roads` false), `sale_price_by_product` (LIVE-3),
-  `th_walks.live` (GRD-6 engine half), `objective_aware` (MAX-1).
-- **On live but switched off:** `mf_court_drive_tie` (C), `parcel_open_bundle` (CAP-4 step 6), `floor_schedule`
-  (MF-2), `pending` rework (MAX-6), ring squaring (MF-1), the impervious stormwater fee (NUM-10(c)), `mf_garage_bays`
-  (MF-4), `max_buildout_garage_option` (1011 garage option).
-- **Not applied:** D (`stories_from_floors`), and p487850-max items 1, 2, 4, 5.
+Keys are `training.ai_config` key and field.
+
+- **On:** `mf_parking_binds.only_where_required` (MAX-2, since 12-10; see section 5 item 14), `mf_garage_cost.enabled`
+  (LIVE-4) and `mf_garage_cost.fold_credit` (A), `planner_street_lines.on` (B; `merge_into_roads` false),
+  `sale_price_by_product.on` (LIVE-3; `dense_then_widen` false), `th_walks.live` (GRD-6 engine half),
+  `mf_capture_basis.objective_aware` (MAX-1).
+- **On live but switched off:** `mf_court_drive_tie.on` (C), `parcel_open_bundle.on` (CAP-4 step 6),
+  `mf_floor_schedule.on` (MF-2), `mf_rework_pending.on` (MAX-6), `mf_square_ring.on` (MF-1),
+  `proforma_impervious_fee.on` (NUM-10(c)), `mf_garage_bays.on` (MF-4), `max_buildout_garage_option.on` (1011 garage
+  option).
+- **Not applied:** D (`mf_building_program.stories_from_floors`), and p487850-max items 1, 2, 4, 5.
 
 ### 4.3 Open PRs (not yours to merge)
+
+- **#590** Cursor `-86be`, "Ledger: SF-8 Done, Heiman Fill placed 5 of 5" (`cursor/sf8-fill-all-lots-86be`), opened
+  after the snapshot. **#591** is this handoff (`claude/eager-bell-SSYei`).
 
 - **#576** Cursor, GRD-8 frontage gap (`cursor/entry-walk-frontage-gap-ebd1`): conflicts with `main`, no check runs.
   It edits `render3d/entryWalk.ts`, the same area as #573 and as `g-487.patch` commit 02.
@@ -376,7 +393,7 @@ item: what is wrong (live evidence), where, what has been tried, the patch, the 
 
 ### 1. Ground mesh speed (GRD-1 stage B, SPD-5 step 2, SPD-6). Owner: main Claude session, RUNNING. Codex: no
 
-- **Wrong:** building the 3D ground is slow. On live (build `dcf9fc4`) 451 Ponder's Grading tab is ready in 0.5 s,
+- **Wrong:** building the 3D ground is slow. On live (build `45247a1`, the #579 merge) 451 Ponder's Grading tab is ready in 0.5 s,
   but the first 3D open has a 5.45 s main-thread task and the 3D is ready at 10.7 s. Plan loads on live take 15 to 256
   s on the subdivisions. T11 at 2400 W Heiman was about 301,000 triangles (gate 200,000).
 - **Where:** `render3d/groundMesh.ts` (`buildGroundMesh` :360), `render3d/terrain.ts` (plan reads, the 1 cm memo,
@@ -461,13 +478,14 @@ item: what is wrong (live evidence), where, what has been tried, the patch, the 
 
 ### 7. 1011 21st Ave N: floor plates draw 109 of 127 homes (MAX-3). Owner: main Claude session. Codex: no
 
-- **Wrong (live, build `dcf9fc4`):** the plan holds 127 homes; the floor plates, with stairs and elevator cores in
+- **Wrong (live, build `45247a1`):** the plan holds 127 homes; the floor plates, with stairs and elevator cores in
   place since #579, draw 109. At 1023 21st the plates draw 305 of 349. The owner's rule: raise the drawn count to the
   plan's, do not accept the lower one.
 - **Where:** `render3d/floorSchedule.ts` (`floorScheduleCheck` :110, `homeCountReading` :214),
   `render3d/apartmentFitTakeoff.ts`, `render3d/apartmentFloorArea.ts`, `scene/buildingCodeGuard.ts`.
-- **Waits on:** the MF-2 engine switch (`floor_schedule`, off) for the per-floor counts. The MF-2 app half (read and
-  draw the schedule) is not started; coordinate with the main session before touching it.
+- **Waits on:** the MF-2 engine switch (`mf_floor_schedule.on`, off) for the per-floor counts. The app's comparison
+  (#516) is merged; reading and drawing the engine's schedule once the switch is on is not started. Coordinate with the
+  main session before touching it.
 
 ### 8. Mt View court (5525 Mt View Rd). Owner: main Claude session and the engine. Codex: no
 
@@ -501,7 +519,7 @@ None of these is on `main`. Port each as a small PR on current `main`, measured 
 
 ### 11. 451 Ponder Pl opens as 156 apartments; `fn_engine_call` returns HTTP 500 once per load. Codex: yes (investigate)
 
-- **Seen on live** (build `dcf9fc4`, `live_v579/ponder.log` in the main session): the engine changed this parcel's plan
+- **Seen on live** (build `45247a1`, `live_v579/ponder.log` in the main session): the engine changed this parcel's plan
   type from 58 townhomes to 156 apartments; the same one 500 also shows at 468 Ponder. Nobody has traced the 500.
 - **First step:** find which call returns 500 (`api/` callers of `fn_engine_call`) from the app side; write what it is
   and whether it costs anything on screen. If it is an engine fault, write an engine handoff, do not fix the database.
@@ -538,27 +556,33 @@ Each is a brief in `CURSOR_SCOPE.md` Part 2. None is claimed by another worker a
 - **Live looks** (one at a time, view only, tell the owner first): MAX-5 (0 Martingale header reason), LIVE-8 (0
   Martingale driveway), LIVE-10 (2400 W Heiman Schedule tab, 43 rows; Martingale same-address search), 3D-9, SPD-3 stage
   A (2400 W Heiman does not freeze), NEW-3 (553602 and the Saved Plans line), MAX-3 (2700 Charlotte), 3D-5 (451 Ponder
-  alley, townhome scheme), #583 label, #589 wording at 1011 and 1023, SF-8 5 of 5 (Cursor's; only if Cursor has not).
+  alley, townhome scheme), #583 label, #589 wording at 1011 and 1023. (SF-8 5 of 5 was seen by Cursor, open PR #590: do not repeat it.)
 - **MF-9** Building summary for a developer. **MF-10** legend, plan basis and wording (rebase on #589: it changed
   `api/planBasisText.ts`, `ui/overviewLimits.ts`, `api/countLimits.ts`). **NUM-8** a manual edit changes nothing
   downstream. **NUM-12** extend tie-out tests (Batch 14). **SPD-10** split the 3.5 MB first bundle (the far-trees part
-  touches `siteScene.ts`: ask first). **UI-1** the plan gets under a quarter of the screen (coordinate on the 3D
-  toolbar). **UI-2** state lost on a tab switch (the reload part waits on decision 16). **UI-4** too many hedges,
+  touches `siteScene.ts`: ask first). (UI-1, the plan's share of the screen, is **not free**: Cursor `-86be`
+  pushed `cursor/ui1-plan-screen-share-86be` at 03:33 UTC.) **UI-2** state lost on a tab switch (the reload part waits on decision 16). **UI-4** too many hedges,
   internal tags on show (do not reword the #589 multifamily limit lines). **CAP-3** price once per plan, reopened on the
   Bowfield abort. **Look**: non-ground materials. **MAX-6** app half (call rework on the long path, behind the engine
   switch; multifamily is parked).
 - **Branch hygiene:** remote `cursor/*` branches whose work is on `main`: `cursor/ground-mesh-step8-streets-9dd7` (#552
   closed, covered by #569), `cursor/price-drawn-homes-03da` (#555), `cursor/page-does-not-freeze-03da` (#556),
-  `cursor/ledger-seen-553602-03da` (#566). Confirm each is fully contained in `main` (or its PR merged), then delete the
-  remote ref and record the covering PR in the ledger. Leave `cursor/db-migration-parity-...-035b` and
+  `cursor/ledger-seen-553602-03da` (#566). For the three `-03da` branches, confirm `git rev-list --count origin/main..origin/<branch>` is 0 (it was at writing).
+  `-9dd7` has 3 commits not on `main` (PR #552 was closed, not merged); #569 drew mapped public streets as mesh regions
+  its own way (`GroundPlan.roads` / `aprons` in `groundRegions.ts`), so its code is covered; name #569 as the covering
+  PR. Then delete the remote ref and record the covering PR in the ledger. Your own old `codex/*` branches
+  (`home-package-completion`, `meharry-35-unit-egress-ledger`, `original-non-lanes-houses`, `parcel-lookup-latency`,
+  `photoreal-cycles-surface-fix`, `west-heiman-turning`) are on GitHub too: list what each holds that is not on `main`
+  and ask the owner before deleting any. Leave `cursor/db-migration-parity-...-035b` and
   `cursor/p0-greenway-...-f6ab` (blocked on the owner) and `cursor/entry-walk-frontage-gap-ebd1` (open #576).
 
 ---
 
 ## 6. Engine handoffs (read; do not apply)
 
-All under `docs/handoff/2026-12-11/engine/`. Each folder has `proposal.md` (why and how), `proposal.sql` (a DO block
-that checks its own anchors and md5 and rolls back on a failed check) and `tests.sql` (anon PostgREST tests). The
+All under `docs/handoff/2026-12-11/engine/`. The folders for A to D each have `proposal.md` (why and how),
+`proposal.sql` (a DO block that checks its own anchors and md5 and rolls back on a failed check) and `tests.sql` (anon
+PostgREST tests); the other folders hold only the SQL. The
 release record is `docs/handoff/2026-12-10/engine/RELEASES.md`. **Codex must not apply any of them.**
 
 `engine/HANDOFF.md` contradicts itself: line 7 says A, B and C are applied; the heading for C further down still says
@@ -569,7 +593,7 @@ release record is `docs/handoff/2026-12-10/engine/RELEASES.md`. **Codex must not
 | **A** `eng-garage-net` | Folds the garage credit into the building line, so no budget line is negative ($241.93 - $45.11 = $196.82 / GSF at 1023 21st); totals equal to the cent | Applied, **on** (`mf_garage_cost.fold_credit` true). Do not apply again | `finance/budgetCredits.ts` `foldBudgetCredits` should now do nothing for garage lines; not checked on live. Re-record `pricedAnswer553602.ts` fixture if it drifts |
 | **B** `eng-street-lines` | `fn_planner_neighbors` returns Census TIGER street centre lines (`mapped_streets`) and `rails`; new `fn_planner_street_lines` | Applied, **on** (`planner_street_lines.on` true, `merge_into_roads` false) | Item 5: read `mapped_streets`, clip off-parcel paving to 31 ft of a centre line and 50 ft off rail, add T14, turn `INFERRED_STREET_CURBS` back on (main session) |
 | **C** `eng-court-floors` | Sets a court plane and its floors together so the drive meets the street at 12% or less (Mt View 20.1% to 11.9%, court down 8.5 ft, 32 homes) | Applied, **off** (`mf_court_drive_tie.on` false) | Turning it on needs the drive-mouth tolerance fixed (app drives end 3.0 ft inside the line). Item 8 |
-| **D** `eng-building-code-stories` | `fn_mf_building_code` reads `floors`, so 6-story bars stop being coded as 1 story (199 buildings on 55 plans and 14 parcels; with it on, exit stairs 398, 65 buildings get an elevator) | **Not applied** (no release). Switch would be `stories_from_floors` | The app already guards (`scene/buildingCodeGuard.ts`, #579). Once D is on, the guard's finding should disappear |
+| **D** `eng-building-code-stories` | `fn_mf_building_code` reads `floors`, so 6-story bars stop being coded as 1 story (199 buildings on the 55 stored `mf_max_gsf_v1` plans; emulated with it on: exit stairs 0 to 398, elevator buildings 0 to 65) | **Not applied** (no release). Switch would be `stories_from_floors` | The app already guards (`scene/buildingCodeGuard.ts`, #579). Once D is on, the guard's finding should disappear |
 
 Other folders there (`eng-floor-schedule`, `eng-rework-pending`, `eng-square-ring`, `eng-stormwater-fee`,
 `eng-open-bundle`, `eng-garage-bays`, `eng-garage-option`) are the sources of changes already on live and off (see
@@ -577,7 +601,9 @@ Other folders there (`eng-floor-schedule`, `eng-rework-pending`, `eng-square-rin
 
 **`docs/handoff/2026-12-11/p487850-max/ENGINE.md`** (1011 21st Ave N unit maximum, engine side):
 
-1. `fn_max_buildout_base` should read the Urban Zoning Overlay (switch `max_buildout_uzo`, off). Not applied.
+1. `fn_max_buildout_base` should read the Urban Zoning Overlay (switch `max_buildout_uzo`, off). Not applied. It
+   was written before the parked ruling: its `frontier_basis` `'no_parking_required'` and 320-home maximum assume
+   unparked multifamily, so the owner must re-decide it under the ruling.
 2. Publish `units_max` at the top level (the app reads `program_frontier.units_max_option` today). Not applied.
 3. **Superseded** by the parked ruling. Its replacement, the garage-parking option (homes, GSF, stalls, garage levels
    beside the surface option), is on live and off (`max_buildout_garage_option`, #570). With it on, 1011 shows a garage
@@ -628,10 +654,10 @@ Paths are under `src/features/site-plan/` unless they start with `docs/`. Line n
 | File | Anchors | What |
 |---|---|---|
 | `render3d/groundMesh.ts` (1,909 lines) | `buildGroundMesh` :360; passes `paintTops` :478, `refine` :599, `cutCell` :749, `cornerPiece` :1023, `weldPoint(s)` :1359/:1397, `emitLeaf` :1578, `sewGaps` :1742; `GroundStats` :133; `PLAN_NO_LINE`, `PLAN_OFF_LINE`, `PLAN_SQUARES` :120-131 | One mesh from `plan(x,y)`, the regions and the crease lines |
-| `render3d/groundRegions.ts` (868) | `groundRegions` :131; `relook` :404; `groundShapeKey` :436; `wallLines` :526; `mappedRoadOutline` :87-90 | Cuts the plan into finish regions (lot, street, curb, walk, basin, hazard) and lines |
+| `render3d/groundRegions.ts` (868) | `groundRegions` :131; `relook` :404; `groundShapeKey` :436; `wallLines` :526; `mappedRoadOutline` :90 | Cuts the plan into finish regions (lot, street, curb, walk, basin, hazard) and lines |
 | `render3d/groundMeshEdges.ts` | `openTopEdges` :32 | Open edges and slits (harness T12) |
 | `render3d/siteScene.ts` (3,079) | `INFERRED_STREET_CURBS = false` :46; `groundMeshSwitch` :110; `buildSiteModel` :899; mesh build and reuse :1474-1537 | The scene |
-| `render3d/curbLines.ts`, `render3d/streetDetails.ts` | `CURB_HEIGHT_M` (6 in) :512; `seatDriveApron` :778 | Curbs, ribbons, aprons. Mapped public streets are still ribbons, not mesh regions |
+| `render3d/curbLines.ts`, `render3d/streetDetails.ts` | `streetDetails.ts`: `CURB_HEIGHT_M` (6 in) :512, `seatDriveApron` :778, `approachGeometry` :206 | Curbs, ribbons, aprons. Mapped public streets are still ribbons, not mesh regions |
 | `render3d/modelPark.ts` | `createModelPark` :23 | Parked 3D models |
 
 Mesh switch order (`groundMeshSwitch`): the `opts.groundMesh` option; `GROUND_MESH=1/0` in node (tests, harness);
@@ -647,7 +673,7 @@ Mesh switch order (`groundMeshSwitch`): the `opts.groundMesh` option; `GROUND_ME
   `parcelLineTie.ts`; `designEntryWalking` from `entryWalk.ts` :1590).
 - Walks `walkGrading.ts`; public streets `streetGrading.gradePublicStreets`; designed streets `streetDesign`.
 - Takeoff: `planTakeoff.ts:26` is the one reading of quantities for the pro forma (called from `SiteWorkspace.tsx`
-  :4822-4855); Grading tab checks `gradingReport.ts:228`; `retainingWallTakeoff` :533.
+  :4822-4855); Grading tab checks `gradingReport.ts:228` (`gradingReport`); `retainingWallTakeoff` is `terrain.ts:533`.
 
 ### Entry walks (`render3d/entryWalk.ts`)
 
