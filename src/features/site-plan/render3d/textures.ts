@@ -362,10 +362,13 @@ export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlass
 }
 
 function attachFresnelOpacity(m: THREE.MeshPhysicalMaterial, headOn: number, grazing: number): void {
+  // Three's default key sees the callback source but misses the two constants captured by the closure.
+  const alpha = headOn.toFixed(2), edge = grazing.toFixed(2);
+  m.customProgramCacheKey = () => `pp-review-glass-${alpha}-${edge}`;
   m.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float edgeReflection = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
-      diffuseColor.a = mix(${headOn.toFixed(2)}, ${grazing.toFixed(2)}, edgeReflection);
+      diffuseColor.a = mix(${alpha}, ${edge}, edgeReflection);
       #include <opaque_fragment>
     `);
   };

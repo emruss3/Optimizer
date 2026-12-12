@@ -59,13 +59,24 @@ export function createModelPark<M extends Parkable>(opts: { max?: () => number; 
  * The 3D view's model data is made from the plan's elements, terrain and surroundings; made again on every mount it was a
  * new object each time, and everything keyed on it (the grading, the parked model) missed.
  */
-export function createKeptMemo() {
-  const kept = new Map<string, { deps: readonly unknown[]; value: unknown }>();
+export const KEPT_MAX = 3;
+/** (the last KEPT_MAX sets of inputs per slot are kept: a plan shown again after another is found again, its grading and its
+ *  ground mesh with it, which are kept on the data object; terrain gradeMassingSite, builtFromGrade) */
+export function createKeptMemo(max = KEPT_MAX) {
+  const kept = new Map<string, Array<{ deps: readonly unknown[]; value: unknown }>>();
   return function keptMemo<T>(slot: string, deps: readonly unknown[], make: () => T): T {
-    const hit = kept.get(slot);
-    if (hit && hit.deps.length === deps.length && hit.deps.every((d, i) => Object.is(d, deps[i]))) return hit.value as T;
+    const list = kept.get(slot) ?? [];
+    const at = list.findIndex(hit => hit.deps.length === deps.length && hit.deps.every((d, i) => Object.is(d, deps[i])));
+    if (at >= 0) {
+      const hit = list[at]!;
+      list.splice(at, 1);
+      list.unshift(hit);
+      return hit.value as T;
+    }
     const value = make();
-    kept.set(slot, { deps, value });
+    list.unshift({ deps, value });
+    list.length = Math.min(list.length, Math.max(1, max));
+    kept.set(slot, list);
     return value;
   };
 }

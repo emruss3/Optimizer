@@ -65,4 +65,21 @@ describe('the model data is the same object for the same inputs, across mounts',
     expect(c).not.toBe(a);
     expect(make).toHaveBeenCalledTimes(2);
   });
+
+  it('finds a plan shown again after others, up to the last three', () => {
+    const keptMemo = createKeptMemo();
+    const make = vi.fn(() => ({}));
+    const [p, q, r, s] = [[1], [2], [3], [4]];
+    const a = keptMemo('view', [p], make);
+    keptMemo('view', [q], make);
+    expect(keptMemo('view', [p], make)).toBe(a);   // back to the first plan: its data, its grading and its ground
+    expect(make).toHaveBeenCalledTimes(2);
+    keptMemo('view', [r], make);
+    keptMemo('view', [s], make);                     // four plans: the one shown longest ago (q) is let go
+    expect(make).toHaveBeenCalledTimes(4);
+    expect(keptMemo('view', [p], make)).toBe(a);
+    keptMemo('view', [q], make);
+    expect(make).toHaveBeenCalledTimes(5);
+  });
 });
+

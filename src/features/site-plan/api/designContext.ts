@@ -9,6 +9,7 @@
  *  2. PROVENANCE IS FIRST-CLASS — every value carries source + confidence so
  *     the UI can badge "estimated" anything that didn't come from zoning.
  */
+import { readOpenPart } from './parcelOpenBundle';
 import { supabase } from '../../../lib/supabase';
 import { shareCall } from '../../../lib/shareCall';
 
@@ -381,8 +382,11 @@ export function fetchDesignContext(ogcFid: number, use: string) {
   return rpc('fn_resolve_design_context', { p_ogc_fid: ogcFid, p_typology: toContextTypology(use) });
 }
 
-export function fetchPermittedUses(ogcFid: number) {
-  return rpc('fn_resolve_permitted_uses', { p_ogc_fid: ogcFid });
+export async function fetchPermittedUses(ogcFid: number) {
+  const { data } = await readOpenPart(ogcFid, 'permitted_uses', async () => ({
+    data: await rpc('fn_resolve_permitted_uses', { p_ogc_fid: ogcFid }), error: null,
+  }));
+  return data;
 }
 
 export function fetchLocalBuiltForm(ogcFid: number) {

@@ -271,40 +271,145 @@ export function nearestStation(profiles: StreetProfile[], x: number, y: number):
   return found ? { z, d: best } : null;
 }
 
-/** nearestStation, answered from a grid of the profiles' segments (each query looks only at nearby cells). */
+/** nearestStation, answered from a grid of the profiles' segments (each query looks only at nearby cells). The grid and
+ *  the segments are flat arrays, and a segment whose squared distance is plainly past the nearest found is not measured
+ *  (the plan reads this for every point near a street: 23% of the 3D ground's time at 2400 W Heiman St). The cells are
+ *  searched in the order they always were, but a cell farther than the nearest segment found is passed over, so a segment
+ *  filed in it can be measured later, from another of its cells. Where two segments are exactly as near (two profiles that
+ *  meet at an end point), the one the full cell-by-cell search measured first is kept, as it always was: each is ranked by
+ *  the first cell of its box in the search's order, then by its place in that cell. */
 export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, y: number) => { z: number; d: number } | null {
-  type Seg = { ax: number; ay: number; bx: number; by: number; za: number; zb: number };
-  const segs: Seg[] = [];
+  let n = 0;
+  for (const pr of profiles) n += Math.max(0, pr.pts.length - 1);
+  if (!n) return () => null;
+  // segment s: from (S[6s], S[6s+1]) to (S[6s+2], S[6s+3]), its profile's design levels S[6s+4] and S[6s+5]
+  const S = new Float64Array(n * 6);
+  let k = 0, gi0 = Infinity, gi1 = -Infinity, gj0 = Infinity, gj1 = -Infinity;
   for (const pr of profiles) for (let i = 0; i < pr.pts.length - 1; i++) {
     const a = pr.pts[i]!, b = pr.pts[i + 1]!;
-    segs.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1], za: pr.design[i]!, zb: pr.design[i + 1]! });
-  }
-  if (!segs.length) return () => null;
-  const buckets = new Map<number, Seg[]>();
-  const key = (i: number, j: number) => i * 1_000_003 + j;
-  for (const s of segs) {
-    const i0 = Math.floor(Math.min(s.ax, s.bx) / cell), i1 = Math.floor(Math.max(s.ax, s.bx) / cell);
-    const j0 = Math.floor(Math.min(s.ay, s.by) / cell), j1 = Math.floor(Math.max(s.ay, s.by) / cell);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); const l = buckets.get(k); if (l) l.push(s); else buckets.set(k, [s]); }
+    S[k * 6] = a[0]; S[k * 6 + 1] = a[1]; S[k * 6 + 2] = b[0]; S[k * 6 + 3] = b[1]; S[k * 6 + 4] = pr.design[i]!; S[k * 6 + 5] = pr.design[i + 1]!;
+    gi0 = Math.min(gi0, Math.floor(Math.min(a[0], b[0]) / cell)); gi1 = Math.max(gi1, Math.floor(Math.max(a[0], b[0]) / cell));
+    gj0 = Math.min(gj0, Math.floor(Math.min(a[1], b[1]) / cell)); gj1 = Math.max(gj1, Math.floor(Math.max(a[1], b[1]) / cell));
+    k++;
   }
   const all = (x: number, y: number) => nearestStation(profiles, x, y);
+  // a plan with a grid too large to hold (segments thousands of cells apart) keeps the plain scan
+  const ni = gi1 - gi0 + 1, nj = gj1 - gj0 + 1;
+  if (!(ni * nj <= 4_000_000)) return all;
+  // each cell's segments, in segment order
+  const count = new Int32Array(ni * nj + 1);
+  const span = (s: number): [number, number, number, number] => [
+    Math.floor(Math.min(S[s * 6]!, S[s * 6 + 2]!) / cell) - gi0, Math.floor(Math.max(S[s * 6]!, S[s * 6 + 2]!) / cell) - gi0,
+    Math.floor(Math.min(S[s * 6 + 1]!, S[s * 6 + 3]!) / cell) - gj0, Math.floor(Math.max(S[s * 6 + 1]!, S[s * 6 + 3]!) / cell) - gj0];
+  for (let s = 0; s < n; s++) { const [i0, i1, j0, j1] = span(s); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) count[i * nj + j + 1]!++; }
+  for (let c = 0; c < ni * nj; c++) count[c + 1]! += count[c]!;
+  const start = count.slice(), list = new Int32Array(count[ni * nj]!);
+  for (let s = 0; s < n; s++) { const [i0, i1, j0, j1] = span(s); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) list[start[i * nj + j]!++] = s; }
+  // (each segment is measured once a query, however many cells it lies in)
+  const seen = new Int32Array(n);
+  let query = 0;
+  // (the place of segment s in the full search from cell (ci, cj): the ring, column and row of the first cell of its box
+  // that the search reaches, as one number, then s itself; only asked where two segments are exactly as near)
+  const firstCell = (s: number, ci: number, cj: number): number => {
+    const [i0, i1, j0, j1] = span(s);
+    const r = Math.max(i0 > ci ? i0 - ci : ci > i1 ? ci - i1 : 0, j0 > cj ? j0 - cj : cj > j1 ? cj - j1 : 0);
+    for (let i = Math.max(i0, ci - r); i <= Math.min(i1, ci + r); i++) {
+      let j = -1;
+      if (i === ci - r || i === ci + r) { const a = Math.max(j0, cj - r); if (a <= Math.min(j1, cj + r)) j = a; }
+      else if (cj - r >= j0 && cj - r <= j1) j = cj - r;
+      else if (cj + r >= j0 && cj + r <= j1) j = cj + r;
+      if (j >= 0) return (r * (2 * ni + 13) + (i - ci + r)) * (2 * nj + 13) + (j - cj + r);
+    }
+    return Infinity;
+  };
+  const before = (s: number, t: number, ci: number, cj: number): boolean => {
+    const a = firstCell(s, ci, cj), b = firstCell(t, ci, cj);
+    return a < b || (a === b && s < t);
+  };
+  // Each 4 m square within 48 m of the profiles keeps, once asked, the segments that can be nearest to some point in it,
+  // or exactly as near: those no farther from its middle than the nearest plus the square's diagonal. A point in such a
+  // square measures only those (the cell search measured 30 to 60 segments a point at 4701 Bowfield Dr).
+  const FINE = 4, PAD = 48, fx0 = gi0 * cell - PAD, fy0 = gj0 * cell - PAD;
+  const fnx = Math.ceil(((gi1 + 1) * cell + PAD - fx0) / FINE), fny = Math.ceil(((gj1 + 1) * cell + PAD - fy0) / FINE);
+  const fine: Array<Int32Array | undefined> | null = fnx * fny <= 1_000_000 ? new Array<Int32Array | undefined>(fnx * fny) : null;
+  // (A square's list is taken from the list of the 16 m square it lies in, which holds every segment that can be nearest
+  // to some point of the 16 m square, or nearly: the same segments, in the same order, as a scan of every segment gives.
+  // Scanned whole, each 4 m square measured every segment of every profile, some 5 million distances a model at 4701
+  // Bowfield Dr. A segment within the 4 m square's reach of its middle is within the 16 m square's of the 16 m square's
+  // middle: the two middles are no farther apart than half the difference of the two diagonals.)
+  const BLOCK = 4, bnx = Math.ceil(fnx / BLOCK), blocks: Array<Int32Array | undefined> | null = fine ? new Array<Int32Array | undefined>(bnx * Math.ceil(fny / BLOCK)) : null;
+  const dist = new Float64Array(n);
+  const near = (cx: number, cy: number, from: Int32Array | null, reach: number): Int32Array => {
+    const m = from ? from.length : n;
+    let nearest = Infinity;
+    for (let q = 0; q < m; q++) {
+      const s = from ? from[q]! : q, o = s * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2));
+      dist[q] = Math.hypot(cx - (ax + dx * t), cy - (ay + dy * t));
+      if (dist[q]! < nearest) nearest = dist[q]!;
+    }
+    let kept = 0;
+    for (let q = 0; q < m; q++) if (dist[q]! <= nearest + reach) kept++;
+    const keep = new Int32Array(kept);
+    kept = 0;
+    for (let q = 0; q < m; q++) if (dist[q]! <= nearest + reach) keep[kept++] = from ? from[q]! : q;
+    return keep;
+  };
+  const candidates = (f: number): Int32Array => {
+    const fi = f % fnx, fj = Math.floor(f / fnx), b = Math.floor(fj / BLOCK) * bnx + Math.floor(fi / BLOCK);
+    // (the 16 m square's list holds a millimetre more than its reach: what a rounding of the distances could leave out)
+    const block = blocks![b] ?? (blocks![b] = near(fx0 + (Math.floor(fi / BLOCK) * BLOCK + BLOCK / 2) * FINE, fy0 + (Math.floor(fj / BLOCK) * BLOCK + BLOCK / 2) * FINE, null, BLOCK * FINE * Math.SQRT2 + 1e-3));
+    return near(fx0 + (fi + 0.5) * FINE, fy0 + (fj + 0.5) * FINE, block, FINE * Math.SQRT2 + 1e-6);
+  };
   return (x: number, y: number) => {
-    const ci = Math.floor(x / cell), cj = Math.floor(y / cell);
-    let best = Infinity, z = 0;
+    const ci = Math.floor(x / cell) - gi0, cj = Math.floor(y / cell) - gj0;
+    let best = Infinity, best2 = Infinity, z = 0, bestSeg = -1;
+    const fi = Math.floor((x - fx0) / FINE), fj = Math.floor((y - fy0) / FINE);
+    if (fine && fi >= 0 && fj >= 0 && fi < fnx && fj < fny) {
+      const f = fj * fnx + fi, list = fine[f] ?? (fine[f] = candidates(f));
+      for (let q = 0; q < list.length; q++) {
+        const sg = list[q]!, o = sg * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+        const ex = x - (ax + dx * t), ey = y - (ay + dy * t), e2 = ex * ex + ey * ey;
+        if (e2 > best2 * (1 + 1e-9)) continue;
+        const d = Math.hypot(ex, ey);
+        if (e2 < best2) best2 = e2;
+        if (d < best || (d === best && before(sg, bestSeg, ci, cj))) { best = d; bestSeg = sg; z = S[o + 4]! + (S[o + 5]! - S[o + 4]!) * t; }
+      }
+      return best > 6 * cell ? all(x, y) : { z, d: best };
+    }
+    if (++query === 0x7fffffff) { seen.fill(0); query = 1; }
     for (let r = 0; r <= 6; r++) {
-      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
-        if (r > 0 && i > ci - r && i < ci + r && j > cj - r && j < cj + r) continue;
-        const l = buckets.get(key(i, j));
-        if (!l) continue;
-        for (const s of l) {
-          const dx = s.bx - s.ax, dy = s.by - s.ay, l2 = dx * dx + dy * dy || 1;
-          const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / l2));
-          const d = Math.hypot(x - (s.ax + dx * t), y - (s.ay + dy * t));
-          if (d < best) { best = d; z = s.za + (s.zb - s.za) * t; }
+      for (let i = ci - r; i <= ci + r; i++) {
+        if (i < 0 || i >= ni) continue;
+        // (how far the point is from this column of cells, and below from each cell: a cell farther than the nearest
+        // segment found holds no part of a nearer one)
+        const ox = Math.max((i + gi0) * cell - x, 0, x - (i + gi0 + 1) * cell);
+        for (let j = cj - r; j <= cj + r; j++) {
+          if (r > 0 && i > ci - r && i < ci + r && j > cj - r && j < cj + r) continue;
+          if (j < 0 || j >= nj) continue;
+          const oy = Math.max((j + gj0) * cell - y, 0, y - (j + gj0 + 1) * cell);
+          if (ox * ox + oy * oy > best2 * (1 + 1e-9)) continue;
+          for (let q = count[i * nj + j]!, q1 = count[i * nj + j + 1]!; q < q1; q++) {
+            const sg = list[q]!;
+            if (seen[sg] === query) continue;
+            seen[sg] = query;
+            const o = sg * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+            const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+            const ex = x - (ax + dx * t), ey = y - (ay + dy * t), e2 = ex * ex + ey * ey;
+            // (plainly farther than the nearest found: its distance, measured, could not be less)
+            if (e2 > best2 * (1 + 1e-9)) continue;
+            const d = Math.hypot(ex, ey);
+            if (e2 < best2) best2 = e2;
+            if (d < best || (d === best && before(sg, bestSeg, ci, cj))) { best = d; bestSeg = sg; z = S[o + 4]! + (S[o + 5]! - S[o + 4]!) * t; }
+          }
         }
       }
-      // every cell within r of the query is searched: a segment nearer than r * cell has been seen
-      if (best <= r * cell) return { z, d: best };
+      // every cell within r of the query is searched: a segment nearer than r * cell has been seen (and nearer than the
+      // edge of the searched square, which is at least that far: any other segment lies wholly outside it)
+      const edge = Math.min(x - (ci - r + gi0) * cell, (ci + r + 1 + gi0) * cell - x, y - (cj - r + gj0) * cell, (cj + r + 1 + gj0) * cell - y);
+      // (a nearest segment more than six cells off is the full scan's, which keeps the first of equals in segment order)
+      if (best <= r * cell || best < edge) return best > 6 * cell ? all(x, y) : { z, d: best };
     }
     return all(x, y);
   };

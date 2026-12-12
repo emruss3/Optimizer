@@ -13,6 +13,7 @@
  * At most one parcel at a time, and each parcel once per page load: browsing
  * the map should not multiply the load on the database.
  */
+import { startParcelOpen } from './parcelOpenBundle';
 import { compilePlannerContext } from './plannerContext';
 import { fetchParcelTopo } from './parcelTopo';
 import { fetchPlannerNeighbors } from './neighbors';
@@ -20,6 +21,7 @@ import { fetchSeedPlan } from './seedPlan';
 import { fetchPermittedUses, normalizePermittedUses, pickDefaultUse, defaultUseFromZoningBase, isNonResidentialOnly } from './designContext';
 
 export interface PrefetchDeps {
+  startOpen?: (id: number) => void;
   topo: (id: number) => Promise<unknown>;
   neighbors: (id: number) => Promise<unknown>;
   seed: (id: number) => Promise<unknown>;
@@ -42,6 +44,7 @@ export function plannerUseFor(raw: unknown, zoning: string | null | undefined): 
 }
 
 const defaultDeps: PrefetchDeps = {
+  startOpen: startParcelOpen,
   topo: fetchParcelTopo,
   neighbors: fetchPlannerNeighbors,
   seed: id => fetchSeedPlan(id),
@@ -56,6 +59,7 @@ let inFlight: Promise<void> | null = null;
 export function prefetchPlanner(ogcFid: number, zoning: string | null | undefined, deps: PrefetchDeps = defaultDeps): Promise<void> | null {
   if (!Number.isFinite(ogcFid) || ogcFid <= 0 || started.has(ogcFid) || inFlight) return null;
   started.add(ogcFid);
+  deps.startOpen?.(ogcFid);
   const swallow = (p: Promise<unknown>) => p.catch(() => null);
   inFlight = (async () => {
     // the context needs the use first; topography, neighbours and the seed do not

@@ -8,6 +8,8 @@ Apply them one at a time, by the procedure in the `optimizer-engine-work` skill:
 - A applied 2026-12-11 and **on** (`mf_garage_cost.fold_credit` true; `fn_plan_proforma` md5 `4d1c1af5...`, since patched again by NUM-10(c) to `be496e0f...`). Releases `proforma_garage_fold_*_2026-12-11`.
 - B applied 2026-12-11 and **on** (`planner_street_lines.on` true; `fn_planner_neighbors` md5 `61c97ead...`, `fn_planner_street_lines` `7bda679d...`). Releases `planner_street_lines_off/on_2026-12-11`.
 - C applied 2026-12-11 23:3x UTC, **off** (`mf_court_drive_tie.on` false), byte for byte from `eng-court-floors/proposal.sql` at `3bf75291`. Release `court_drive_tie_off_2026-12-11`. See RELEASES.md for the measurements and the open point (fresh app plans have no drive mouth on the parcel line).
+- C **on** 2026-12-12 (owner go-ahead) after the drive-mouth fix: `mf_court_drive_tie.mouth_tol_ft` 5 (`fn_mf_court_drive_tie` `c67bad3e...`). Release `mf_court_drive_tie_on_2026-12-12`.
+- D (`eng-building-code-stories`) applied and **on** 2026-12-12 (owner go-ahead): `fn_mf_building_code` `f6476c34...`, `mf_building_program.stories_from_floors` true. Releases `mf_building_code_floors_off/on_2026-12-11`. Do not apply C or D again.
 Do not apply A, B or C again.
 
 | | A. Garage budget without a negative line | B. Mapped street lines for the planner |

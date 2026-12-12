@@ -278,12 +278,10 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     'workbook input (mix financed)': plan.workbook.units,
   }));
 
-  knownGap('homes in the plan-basis line', {
-    owner: 'NUM-1',
-    closesWhen: 'the plan-basis line states the homes the plan holds, not the count before the mix was sized',
-    today: { 'plan summary': 310, 'plan-basis line ("280 units @ ~960 GSF")': 280 },
-    closesUpward: true,
-  }, () => ({ 'plan summary': plan.metrics.totalUnits, 'plan-basis line ("280 units @ ~960 GSF")': Number(/([\d,]+) units @/.exec(plan.basisLine)?.[1]?.replace(/,/g, '') ?? NaN) }));
+  tie('homes in the plan-basis line', () => ({
+    'plan summary': plan.metrics.totalUnits,
+    'plan-basis line': firstNumber(/([\d,]+) homes\b/.exec(plan.basisLine)?.[1]),
+  }), { atLeast: 310 });
 
   knownGap('homes the floor plates fit', {
     owner: 'MAX-3 (MF-1, MF-2)',

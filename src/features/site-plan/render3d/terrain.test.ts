@@ -394,6 +394,35 @@ describe('the ring index answers exactly as the full scan (0 Martingale Dr: a 14
   });
 });
 
+describe('the ring index takes each 4 m cell\'s edges from its 16 m square, and answers to the last bit as every edge measured', () => {
+  // a wavy ring of 600 edges (a street outline with many short edges), and points over it, round it and out past the
+  // exact range: within that range the distance is the least of every edge's, measured as the index measures one
+  const ring: Array<[number, number]> = Array.from({ length: 600 }, (_, i) => {
+    const a = (i / 600) * Math.PI * 2, r = 90 + 12 * Math.sin(7 * a) + 3 * Math.sin(53 * a);
+    return [r * Math.cos(a) + 0.37, r * Math.sin(a) - 0.21];
+  });
+  const every = (x: number, y: number) => {
+    let best = Infinity;
+    for (let e = 0; e < ring.length; e++) {
+      const a = ring[e === 0 ? ring.length - 1 : e - 1]!, b = ring[e]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+      best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
+    }
+    return best;
+  };
+  it('at 30,000 points', () => {
+    let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let measured = 0;
+    for (let n = 0; n < 30_000; n++) {
+      // (half the points within 20 m of the ring, where many edges are nearly as near)
+      const near = n % 2 === 0, a = rnd() * Math.PI * 2, r = near ? 90 + (rnd() - 0.5) * 40 : rnd() * 260;
+      const x = r * Math.cos(a), y = r * Math.sin(a), want = every(x, y), got = ringEdgeDistance(x, y, ring);
+      if (want <= RING_DISTANCE_EXACT_M) { expect(got).toBe(want); measured++; } else expect(got).toBeGreaterThanOrEqual(RING_DISTANCE_EXACT_M);
+    }
+    expect(measured).toBeGreaterThan(20_000);
+  });
+});
+
 describe('no steps on a public sidewalk (owner, 12-09: "You can\'t have steps on a public sidewalk")', () => {
   // a straight 40 m walk along x; the street's level rises 5% and leaps 0.3 m at x = 20 (the nearest station changing legs)
   const walk = [{ path: [[0, 0], [40, 0]] as Array<[number, number]>, half: 0.76 }];

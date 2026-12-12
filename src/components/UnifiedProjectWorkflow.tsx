@@ -376,7 +376,7 @@ export function UnifiedProjectWorkflow({
               {/* Site Planner - Production Component */}
               <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
                 {selectedParcel ? (
-                  <SitePlanDesigner parcel={selectedParcel} />
+                  <SitePlanDesigner parcel={selectedParcel} onClose={onClose} />
                 ) : (
                   <div className="flex items-center justify-center h-64 text-gray-500">
                     <div className="text-center">
@@ -517,7 +517,7 @@ export function UnifiedProjectWorkflow({
             </div>
             <div className="h-[80vh]">
               {selectedParcel ? (
-                <SitePlanDesigner parcel={selectedParcel} />
+                <SitePlanDesigner parcel={selectedParcel} onClose={() => setShowSitePlanner(false)} />
               ) : (
                 <div className="flex items-center justify-center h-full bg-gray-50">
                   <div className="text-center">

@@ -18,7 +18,7 @@ import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
-import { recall3D, remember3D } from '../../../lib/viewMemory';
+import { recall3D, recall3DLook, remember3D, remember3DLook } from '../../../lib/viewMemory';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, isArchitecturalSubject, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
 import { buildingFootprints, nudgeOffFootprints } from './walkDrop';
@@ -137,8 +137,17 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // (owner, 12-10, on the plain Review look a parcel used to open in: "The grass and sidewalk look awful. They should be
   // photoreal"). Review stays one click away, and is still the opening look on a device that draws on its processor,
   // where the rendered look takes several times longer to build.
-  const [look, setLook] = useState<'review' | 'rendering'>(() =>
-    studyData ? 'review' : previewOnly || referenceStudy || homeCompare || renderQuality() !== 'light' ? 'rendering' : 'review');
+  // Financials unmounts the renderer. Choose the remembered look before requesting a parked model.
+  // A home preview or a dedicated study must never overwrite the planner's camera.
+  const viewKey = studyData || referenceStudy || previewOnly ? null
+    : JSON.stringify([scene.identity.key, scene.identity.planRevision, !!homeCompare]);
+  const [look, setLook] = useState<'review' | 'rendering'>(() => {
+    const kept = viewKey && recall3DLook(viewKey);
+    if (kept) return kept;
+    return studyData ? 'review' : previewOnly || referenceStudy || homeCompare || renderQuality() !== 'light' ? 'rendering' : 'review';
+  });
+  // Store the selection independently of the asynchronous renderer, which a tab change can cancel.
+  useEffect(() => { if (viewKey) remember3DLook(viewKey, look); }, [viewKey, look]);
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
   const setPlanLines = useCallback((on: boolean) => { if (!studyData) rememberPlanLines(on); setPlanLinesState(on); }, [studyData]);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
@@ -1132,12 +1141,21 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       ? { kind: 'existing', source: data.terrain?.source, conceptPadsRetained: true }
       : model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
     const modelRevision = revision.current;
-    // back from 2D: the camera the user left on this parcel (navigation audit 11-27)
-    if (!stood.current) {
-      const kept = recall3D(scene.identity.parcelId);
-      if (kept) {
+    // Back from another tab. OrbitControls uses x/up/-north, while shot metadata uses x/north/up.
+    if (!stood.current && viewKey) {
+      const kept = recall3D(viewKey);
+      if (kept && kept.revision === modelRevision) {
         stood.current = { revision: kept.revision, review: kept.review, position: new THREE.Vector3(...kept.position), target: new THREE.Vector3(...kept.target), fov: kept.fov };
-        if (kept.shot && kept.basis && !lastShot.current) lastShot.current = { shot: kept.shot, basis: kept.basis, position: [], target: [], fovDeg: kept.fov };
+        lift.current = kept.lift ?? 1;
+        controls.minDistance = kept.minDistance ?? controls.minDistance;
+        controls.maxPolarAngle = kept.maxPolarAngle ?? controls.maxPolarAngle;
+        if (kept.shot && kept.basis) {
+          const [x, y, z] = kept.position, [tx, ty, tz] = kept.target;
+          lastShot.current = { shot: kept.shot, basis: kept.basis, position: [x, -z, y], target: [tx, -tz, ty], fovDeg: kept.fov,
+            lift: lift.current, ...(kept.leftPreset ? { leftPreset: kept.leftPreset } : {}),
+          };
+          setShotStamp(n => n + 1);
+        }
       }
     }
     const was = stood.current;
@@ -1201,10 +1219,18 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       idleWaiters.clear();
       clearTimeout(settle);
       stood.current = { revision: modelRevision, scheme: scene.identity.key, ...(homeCompare == null ? {} : { compare: homeCompare }), review: reviewLook, position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
-      remember3D(scene.identity.parcelId, {
+      // A new mount starts in orbit mode. Leave Street view just as Esc would, at the previous pose.
+      const orbit = walker.current ? previous.current[previous.current.length - 1] : undefined;
+      const shot = orbit ? orbit.shot : lastShot.current;
+      if (viewKey && shot?.shot !== 'walk') remember3D(viewKey, {
         revision: modelRevision, review: reviewLook,
-        position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number], fov: camera.fov,
-        ...(lastShot.current ? { shot: lastShot.current.shot, basis: lastShot.current.basis } : {}),
+        lift: orbit?.lift ?? lift.current, fov: orbit?.fov ?? camera.fov,
+        minDistance: walkKept.current?.minDistance ?? controls.minDistance,
+        maxPolarAngle: walkKept.current?.maxPolarAngle ?? controls.maxPolarAngle,
+        position: (orbit?.position ?? camera.position).toArray() as [number, number, number],
+        target: (orbit?.target ?? controls.target).toArray() as [number, number, number],
+        ...(shot ? { shot: shot.shot, basis: shot.basis } : {}),
+        ...(shot?.leftPreset ? { leftPreset: shot.leftPreset } : {}),
       });
       setReady(false);
       setPainted(false);
@@ -1231,7 +1257,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     })();
     return () => releaseHolder.current();
-  }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis]);
+  }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis, viewKey]);
 
   // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
   useEffect(() => {

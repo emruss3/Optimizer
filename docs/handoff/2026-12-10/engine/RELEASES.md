@@ -257,3 +257,43 @@ false; `set_config('mf.court_drive_tie','on',true)` for one transaction.
   line. So switched on today, nothing moves on the live app path. The fix belongs to the handoff's authors (the mouth
   tolerance, or drives drawn to the line).
 - Release `court_drive_tie_off_2026-12-11` (86). Drift 0.
+
+### 2026-12-12 Change D: the building code counts the stories the plan draws (on)
+
+Owner go-ahead 2026-12-12. Source: `docs/handoff/2026-12-11/engine/eng-building-code-stories/proposal.sql` at `a55fb871`
+(md5 `c3d4a49c...`), fetched byte for byte and run by migration `mf_building_code_floors_off_2026_12_11`; its own DO block
+checked the live md5 and ran its self-checks. Switched on by `mf_building_code_floors_on_2026_12_11`
+(`mf_building_program.stories_from_floors` true; `set_config('mf.bc_floors','off',true)` overrides for one transaction).
+
+- Before: drift 0; `fn_mf_building_code` `c54d5aac...`. After: `f6476c34cb2d226c85aaa629b615a0ef` (the handoff's local
+  compile). Drift 0 after each step. Not covered by `fn_engine_drift`.
+- C2: off gives the old building code byte for byte (`8da9e253...`); on gives the 487850 fixture 6 stories, 2 exit stairs,
+  an elevator with 1 car and 11 homes a floor per building. C3 (55 stored `mf_max_gsf_v1` plans, 14 parcels): 199 buildings
+  read as 1 story -> 0, exit stairs 0 -> 398, elevator buildings 0 -> 65, cars 0 -> 69, plans `ok` 35 -> 35, homes 8,270 -> 8,270.
+- D1 as anon, off: 200, `8da9e253...`. E2 as anon, on, the browser path (`fn_engine_call`, 487850, the app's context):
+  200, `mf_max_gsf_v1`, 127 homes, both buildings 6 floors and 6 coded stories, 2 stairs, an elevator, 1 car, 11 a floor;
+  plan cars 2, `ok`, no issues. E3 cold path, 1000 21st Ave N (659626): 200, `podium_v1`, 226 homes, 5 stories coded 5,
+  2 stairs, elevator, 0 wrong bars.
+- Live site (build `a55fb87`), 1011 21st Ave N, Checks: "All 6 checks pass"; the "Engine code program" finding is gone.
+  The test-fit sentence now says the plates draw 109 of 127 (was 121): the cores now take floor area. Count stays 127.
+- Releases `mf_building_code_floors_off_2026-12-11`, `mf_building_code_floors_on_2026-12-11` (86).
+
+### 2026-12-12 Change C: the drive mouth within 5 ft, then mf_court_drive_tie on
+
+Owner go-ahead 2026-12-12 ("Make the drive reach the parcel line, or have C treat a drive end within about 5 ft of the
+line as the mouth"). Chosen: the tolerance (`docs/handoff/2026-12-12/engine/eng-court-mouth/proposal.sql.txt`).
+
+- `eng_c_court_mouth_tol_2026_12_12`: `fn_mf_court_drive_tie` `fb83e678...` -> `c67bad3e7035d6752426a6776942011a`; the
+  fixed 2 ft in the mouth test became `mf_court_drive_tie.mouth_tol_ft` (absent = 2). Still definer; anon cannot execute it.
+  `eng_c_court_mouth_tol_5ft_2026_12_12` set it to 5. Off: the four stored plans byte-identical (`5bd3506f`, `826fc90e`,
+  `12f371a1`, `9393cb68`).
+- On for one transaction, stored plans: Mt View `set`, 20.2% -> 11.9%, court -8.5 ft, floors 612.0 / 641.6 ft, 32 homes;
+  468 Ponder `met_by_drive` 6.4%; 451 Ponder `met`; 2622 W Heiman `met_by_drive` 2.9%, unchanged.
+- On, fresh app plans (owner channel, app context): Mt View (today one 3-story building, `seed_v2`) `set`, drive
+  15.5% -> 10.6%, court -4.5 ft, pad 620.1 -> 615.6 ft, 32 homes; 468 Ponder `met_by_drive` (3.9%), 134 homes, plan
+  identical to off apart from `court_drive_tie`; 2622 W Heiman `met_by_drive` (2.9%), 129, identical; 1023 21st Ave N
+  `met_by_drive` (1.2%), 252, identical. No plan returned `no_street_mouth`.
+- `mf_court_drive_tie_on_2026_12_12` turned it on. As anon through `fn_engine_call`, Mt View: 200, `set`, drive
+  17.4% -> 11.5%, court -5.5 ft, pad 616.2 ft, one `drive_ramp` terrace on Mount View Rd (93.8 ft), 32 homes, 705 ms in
+  the gate. (App plans are not byte-stable between calls; the stored 2-building plan gives the handoff's 20.1 -> 11.9.)
+- Release `mf_court_drive_tie_on_2026-12-12` (86). Drift 0.

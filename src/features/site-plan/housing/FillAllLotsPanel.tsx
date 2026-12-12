@@ -77,6 +77,11 @@ export default function FillAllLotsPanel({
     () => houses.filter(h => isProvisionalPad(h) || !h.properties.housingDesignId).length,
     [houses],
   );
+  // Lead #590: when nothing is empty, leave empty-only disabled and move off it —
+  // do not leave a Fill that would run and place nothing.
+  useEffect(() => {
+    if (scope === 'empty' && emptyCount === 0 && houses.length > 0) setScope('all');
+  }, [scope, emptyCount, houses.length]);
   const scopeCount = useMemo(() => {
     if (scope === 'selection') {
       if (!selectedHouseIds.length) return 0;
@@ -109,7 +114,9 @@ export default function FillAllLotsPanel({
           }}
           data-testid="fill-all-scope"
         >
-          <option value="empty">All empty lots ({emptyCount})</option>
+          <option value="empty" disabled={emptyCount === 0}>
+            {emptyCount === 0 ? 'All empty lots (no empty lots)' : `All empty lots (${emptyCount})`}
+          </option>
           <option value="all">All lots ({houses.length})</option>
           <option value="selection" disabled={!selectedHouseIds.length}>Current selection</option>
         </select>
@@ -182,7 +189,9 @@ export default function FillAllLotsPanel({
             ? `Fill all ${scopeCount} lot${scopeCount === 1 ? '' : 's'}`
             : scope === 'selection'
               ? `Fill selection (${scopeCount})`
-              : `Fill ${scopeCount} empty lot${scopeCount === 1 ? '' : 's'}`}
+              : emptyCount === 0
+                ? 'No empty lots'
+                : `Fill ${scopeCount} empty lot${scopeCount === 1 ? '' : 's'}`}
       </button>
       {status && <p role="status" data-testid="fill-all-status">{status}</p>}
     </details>

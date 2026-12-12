@@ -10,7 +10,8 @@
  *   Utilities view   `planUtilities` on the same grading
  *   takeoff          `planTakeoff`, the workspace's own reading for pricing
  *   pricing sheet    `financialsSheetOf`, the workspace's own builder
- *   pricing request  `financialsPlan(sheet)`: what the engine is sent
+ *   pricing request  `financialsPlan(sheet)` before inventory pricing. For-sale replays also capture the final
+ *                    `rpcPlan` after the app adds the selected house mix and any allowance.
  *   workbook input   `rentalBasis` / `forSaleSpecs` on the pricing answer: what the Financials tab and the downloaded
  *                    workbook start from
  *
@@ -297,13 +298,33 @@ export async function replayTownhomes667574() {
   return { summary, elements, site, sheet, request, figures: siteFigures(site, sheet, request), inventory: housePricingTakeoff(elements, summary.homes), ...(await forSaleWorkbook(667574, sheet, request)) };
 }
 
+// NUM-10(c): compare the drawn surfaces with the metric that actually leaves the app.
+export function imperviousArea(plan: { figures: ReturnType<typeof siteFigures>; rpcPlan: Record<string, unknown> }) {
+  const { takeoff, priced, sent } = plan.figures;
+  const area = (q: typeof takeoff) => q?.footprint_sf == null || q.pave_sf == null || q.sidewalk_sf == null
+    ? null : Math.round(q.footprint_sf + q.pave_sf + q.sidewalk_sf);
+  return {
+    'takeoff (roofs, paving and walks)': area(takeoff),
+    'pricing sheet': area(priced),
+    'pricing request': sent.impervious_sf,
+    'final pricing call': (plan.rpcPlan.metrics as { impervious_sf?: number })?.impervious_sf,
+  };
+}
+
 /** The pricing answer for a for-sale plan and the workbook inputs built from it, as the Financials tab builds them. */
 async function forSaleWorkbook(fid: number, sheet: Sheet, request: Record<string, unknown> | null) {
   if (!request || sheet.kind === 'mf') throw new Error(`parcel ${fid}: the plan has no pricing request`);
-  const priced = await fetchPlanFinancials(fid, request, {}, pricesWhatItIsSent);
+  // With empty lots the first call asks for a size allowance. Only the final request prices the mix.
+  const calls: Record<string, unknown>[] = [];
+  const priced = await fetchPlanFinancials(fid, request, {}, (id, rpcPlan, opts) => {
+    calls.push(rpcPlan);
+    return pricesWhatItIsSent(id, rpcPlan, opts);
+  });
   if (!priced.available) throw new Error(`parcel ${fid}: ${priced.reason}`);
   const fin: FinancialsResult = priced;
-  return { priced: fin, workbook: forSaleCase(forSaleSpecs(fin, NO_REGISTRY, sheet.units, sheet.kind), {}).values };
+  const rpcPlan = calls[calls.length - 1];
+  if (!rpcPlan) throw new Error(`parcel ${fid}: pricing never reached the engine`);
+  return { rpcPlan, priced: fin, workbook: forSaleCase(forSaleSpecs(fin, NO_REGISTRY, sheet.units, sheet.kind), {}).values };
 }
 
 /**
