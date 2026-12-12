@@ -501,6 +501,8 @@ interface SeedFamilyGeom {
 }
 export interface SeedFamilyStructure {
   structure_id?: number | string | null;
+  structure_group?: number | string | null;
+  building_code?: { construction?: string | null } | null;
   geom_2274?: SeedFamilyGeom | null;
   footprint_sqft?: number | null;
   gsf?: number | null;
@@ -729,6 +731,7 @@ export interface SeedFamilyResponse {
   score_total?: number;
   persisted?: boolean;
   buildings?: SeedFamilyStructure[];
+  unit_program_feedback?: MfPlanResponse['unit_program_feedback'];
   drives?: SeedFamilyDrive[];
   access?: SeedFamilyAccess | null;
   parking?: SeedFamilyParking | null;
@@ -748,6 +751,9 @@ export interface SeedFamilyResponse {
     residential_levels?: number | null;
     far?: number | null;
     coverage_pct?: number | null;
+    building_coverage_pct?: number | null;
+    open_space_pct?: number | null;
+    unit_program?: { net_sf?: number | null; efficiency?: number | null; avg_net_sf?: number | null } | null;
     density_du_ac?: number | null;
     capture_vs_surface_frontier_pct?: number | null;
     /** the generator's floor-area target and what clamped it (e.g. parking_land) */
@@ -1107,7 +1113,7 @@ export function seedFamilyPlanToElements(
     // the same number); several share the server's mix by GSF. The mix was
     // reconciled to the plan count above, so bar labels add up to the headline.
     // the market program's mix on this building, when the plan carries it: its counts and the program's sizes and rents
-    const market = opts.house ? null : marketMixForBar(b.unit_mix, (resp as { unit_program_feedback?: MfPlanResponse['unit_program_feedback'] }).unit_program_feedback?.by_type);
+    const market = opts.house ? null : marketMixForBar(b.unit_mix, resp.unit_program_feedback?.by_type);
     const mixUnits = market ? market.reduce((s, e) => s + e.count, 0) : mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
     const unitsHere = market
       ? (num(b.units) ?? mixUnits ?? unitsEst)
@@ -1136,7 +1142,12 @@ export function seedFamilyPlanToElements(
         // The unit count this building's caption states. The drawing scene
         // reads it, so a tag or a sheet cannot state another (the mix rows
         // below can sum one short of it).
-        ...(opts.house ? {} : { planUnits: unitsHere }),
+        ...(opts.house ? {} : {
+          planUnits: unitsHere,
+          engineGrossSqFt: reportedGsf,
+          engineStructureGroup: b.structure_group,
+          engineConstruction: b.building_code?.construction,
+        }),
         // When the server SENT a mix — even an all-zero one (the degenerate
         // 1-unit/no-parking seeds found in the 2026-07-28 sweep) — it travels
         // verbatim. The GFA-derived estimate exists only for payloads with NO
@@ -1707,9 +1718,22 @@ export function seedFamilyPlanToElements(
         // KPI strip hides zero-valued stats rather than display fabricated 0s.
         // The wrap generator (2026-10-07) does report its block coverage and
         // FAR, and they show.
-        siteCoveragePct: num(m.coverage_pct) ?? 0,
+        siteCoveragePct: num(m.building_coverage_pct) ?? num(m.coverage_pct) ?? 0,
         achievedFAR: num(m.far) ?? 0,
-        openSpacePct: 0,
+        openSpacePct: num(m.open_space_pct) ?? 0,
+        ...(!opts.house && m.unit_program ? { apartmentProgram: {
+          netSqFt: num(m.unit_program.net_sf),
+          efficiency: num(m.unit_program.efficiency),
+          // Only quote rents and sizes from this program. The fallback mix uses typology assumptions.
+          netSqFtByType: Object.fromEntries(Object.entries(resp.unit_program_feedback?.by_type ?? {}).flatMap(([type, row]) => {
+            const area = num(row?.net_sf);
+            return area && area > 0 ? [[type, area]] : [];
+          })),
+          monthlyRentPerSqFt: Object.fromEntries(Object.entries(resp.unit_program_feedback?.by_type ?? {}).flatMap(([type, row]) => {
+            const rent = num(row?.rent_month), area = num(row?.net_sf);
+            return rent && area && rent > 0 && area > 0 ? [[type, rent / area]] : [];
+          })),
+        } } : {}),
         parkingRatio: units && stalls != null ? stalls / units : 0,
         totalUnits: units ?? undefined,
         stallsProvided: stalls ?? undefined,

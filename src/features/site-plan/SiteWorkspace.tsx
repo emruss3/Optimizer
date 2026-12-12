@@ -7587,6 +7587,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               {dockTab === 'tabulation' && (
                 <TabulationPanel
                   elements={displayElements}
+                  scene={scene}
+                  floorSchedule={floorSchedule}
                   // the quick massing tabulates its own mix; the solved plan's metrics are not its totals
                   metrics={seedViewOn ? null : accessAwareMetrics}
                   plannerCtx={plannerCtx}
