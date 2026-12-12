@@ -16,7 +16,7 @@ The read-only check started at the landing page. Times below include navigation 
 
 `src/features/site-plan/api/engineGate.ts` sends the function name and arguments to the gate. In `api/generateMfPlan.ts`, `generateMfSitePlanV2` handles a statement timeout by sending the same function and arguments through `engineLong` with `p_persist: false`. The initial path has a 20 s statement limit. The second path queues for an engine slot and can run for up to 140 s. The user waits through the unsuccessful attempt first.
 
-The trace recorded the gated calls only. The recovery path is established by the code and the test in `api/generateMfPlan.test.ts` under “past the 20 s limit”, which replays this parcel, checks the unsaved retry and verifies 156 homes. It also checks that an unrelated failure gets no retry. The trace alone does not time the long call or isolate the slow SQL statement.
+The trace recorded the gated calls only. The recovery path is established by the code and the test in `api/generateMfPlan.test.ts` under “past the 20 s limit”, which simulates a timeout on parcel 659512 and checks that the unsaved retry returns the mocked 156-home result. It also checks that an unrelated failure gets no retry. The trace alone does not time the long call or isolate the slow SQL statement.
 
 ## Engine follow-up
 
