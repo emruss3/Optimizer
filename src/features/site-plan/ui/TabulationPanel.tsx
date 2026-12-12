@@ -146,7 +146,7 @@ const TabulationPanel: React.FC<Pick<BuildingSummaryProps, 'scene' | 'floorSched
 
   return (
     <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
-      {apartments && <BuildingSummary elements={elements} buildings={buildings} metrics={metrics}
+      {apartments && <BuildingSummary elements={elements} buildings={buildings} metrics={metrics} averageMixSqFt={totals.avgSqft}
         scene={scene ?? null} floorSchedule={floorSchedule ?? null} />}
       <table className="w-full text-xs tabular-nums">
         <thead>

@@ -242,7 +242,7 @@ export interface SiteMetrics {
   apartmentProgram?: {
     netSqFt: number | null;
     efficiency: number | null;
-    avgNetSqFt: number | null;
+    netSqFtByType: Record<string, number>;
     monthlyRentPerSqFt: Record<string, number>;
   };
 }

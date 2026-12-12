@@ -1724,8 +1724,11 @@ export function seedFamilyPlanToElements(
         ...(!opts.house && m.unit_program ? { apartmentProgram: {
           netSqFt: num(m.unit_program.net_sf),
           efficiency: num(m.unit_program.efficiency),
-          avgNetSqFt: num(m.unit_program.avg_net_sf),
           // Only quote rents and sizes from this program. The fallback mix uses typology assumptions.
+          netSqFtByType: Object.fromEntries(Object.entries(resp.unit_program_feedback?.by_type ?? {}).flatMap(([type, row]) => {
+            const area = num(row?.net_sf);
+            return area && area > 0 ? [[type, area]] : [];
+          })),
           monthlyRentPerSqFt: Object.fromEntries(Object.entries(resp.unit_program_feedback?.by_type ?? {}).flatMap(([type, row]) => {
             const rent = num(row?.rent_month), area = num(row?.net_sf);
             return rent && area && rent > 0 && area > 0 ? [[type, rent / area]] : [];

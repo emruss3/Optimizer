@@ -20,6 +20,7 @@ export interface BuildingSummaryProps {
   elements: Element[];
   buildings: Element[];
   metrics: SiteMetrics;
+  averageMixSqFt: number;
   scene?: DrawingScene | null;
   floorSchedule?: FloorScheduleCheck | null;
 }
@@ -54,7 +55,7 @@ function structures(buildings: Element[], scene?: DrawingScene | null) {
   });
 }
 
-export function BuildingSummary({ elements, buildings, metrics, scene, floorSchedule }: BuildingSummaryProps) {
+export function BuildingSummary({ elements, buildings, metrics, averageMixSqFt, scene, floorSchedule }: BuildingSummaryProps) {
   const program = metrics.apartmentProgram;
   const homes = known(metrics.totalUnits) ? metrics.totalUnits : total(buildings.map(b => b.properties.planUnits));
   const net = program?.netSqFt;
@@ -64,6 +65,9 @@ export function BuildingSummary({ elements, buildings, metrics, scene, floorSche
   const allocate = groups.length > 1 && known(net) && net > 0 && totalBasis != null && totalBasis > 0;
   const mix = buildings.flatMap(b => b.properties.unitMix ?? []);
   const completeMix = homes != null && total(mix.map(m => m.count)) === homes;
+  // Reuse the schedule's weighted average only when every size matches a reported net area.
+  // A fallback size from the standard mix cannot establish a project's net average.
+  const measuredMix = completeMix && mix.every(m => m.avgSqft > 0 && m.avgSqft === program?.netSqFtByType?.[m.type]);
   const beds = completeMix ? total(mix.map(m => {
     const perHome = bedrooms[m.type];
     return perHome == null ? null : perHome * m.count;
@@ -109,7 +113,7 @@ export function BuildingSummary({ elements, buildings, metrics, scene, floorSche
         </table>
       </div>
       {allocate && <p className="text-gray-600">Building estimates split the project’s net area by gross floor area after nonresidential space.</p>}
-      <p>Per home · {area(homes ? gross / homes : null)} gross · {area(program?.avgNetSqFt)} average net in the unit mix</p>
+      <p>Per home · {area(homes ? gross / homes : null)} gross · {area(measuredMix ? averageMixSqFt : null)} average net in the unit mix</p>
       {groups.map(b => <p key={b.id}>
         <b>{b.name}</b> · {b.construction || 'Construction type not reported'}
         {known(b.stairs) && ` · ${b.stairs} exit stair${b.stairs === 1 ? '' : 's'}`}

@@ -22,7 +22,12 @@ describe('Building summary in Schedule', () => {
     expect([...rows[0]!.children].map(c => c.textContent)).toEqual(['Project', '310', '306,033 sq ft', '259,620 sq ft', '85%']);
     expect(summary.textContent).toContain('2 exit stairs · 3 elevator cars');
     expect(summary.textContent).toContain('Type III');
-    expect(summary.textContent).toContain('748 sq ft average net');
+    // The engine reports 748, but the published type sizes sum to 231,677 sq ft over 310 homes.
+    expect(podium.plan.metrics.unit_program.avg_net_sf).toBe(748);
+    const average = Math.round((65 * 524 + 180 * 695 + 62 * 1097 + 3 * 1501) / 310);
+    expect(average).toBe(747);
+    expect(screen.getByText('Total').closest('tr')?.children[3]?.textContent).toBe(String(average));
+    expect(summary.textContent).toContain(`${average} sq ft average net in the unit mix`);
     expect(summary.textContent).toContain('Pool deck · 1,800 sq ft');
     expect(screen.getByTestId('tab-coverage').textContent).toBe('Coverage 59.6%');
     expect(screen.queryByText(/Corridor-only ratio/)).toBeNull();
@@ -49,10 +54,12 @@ describe('Building summary in Schedule', () => {
         unitMix: [{ type: '1br', count: 10, avgSqft: 800 }],
       },
     }));
-    const counts = {
-      totalUnits: 30, totalBuiltSF: 30000, apartmentProgram: { netSqFt: 24000, efficiency: .8, avgNetSqFt: 800, monthlyRentPerSqFt: {} },
+    const counts: NonNullable<typeof metrics> = {
+      siteCoveragePct: 30, achievedFAR: 1, parkingRatio: 25 / 30, openSpacePct: 20,
+      zoningCompliant: true, violations: [], warnings: [],
+      totalUnits: 30, totalBuiltSF: 30000, apartmentProgram: { netSqFt: 24000, efficiency: .8, netSqFtByType: { '1br': 800 }, monthlyRentPerSqFt: {} },
       stallsDrawn: 25, stallsFitted: 18, stallsEligibleSurface: 16, stallsRequired: 12,
-    } as NonNullable<typeof metrics>;
+    };
     render(<TabulationPanel elements={bars} metrics={counts} plannerCtx={null} />);
     const rows = screen.getByRole('table', { name: 'Building summary' }).querySelectorAll('tbody tr');
     expect(rows).toHaveLength(3);
@@ -93,6 +100,15 @@ describe('Building summary in Schedule', () => {
     const row = within(summary).getByRole('table', { name: 'Parking ratios' }).querySelector('tbody tr')!;
     expect([...row.children].map(c => c.textContent)).toEqual(['Provided', '—', '—', '—']);
     expect(summary.textContent).toContain('The target was set for 72 homes. These ratios use the current 310 homes.');
+  });
+
+  it('withholds the average if a unit type uses a fallback size or the mix is incomplete', () => {
+    const program = metrics!.apartmentProgram!;
+    const partial = { ...metrics!, apartmentProgram: { ...program, netSqFtByType: { ...program.netSqFtByType, studio: 0 } } };
+    const { rerender } = render(<TabulationPanel elements={elements} metrics={partial} plannerCtx={null} />);
+    expect(screen.getByTestId('building-summary').textContent).toContain('— average net in the unit mix');
+    rerender(<TabulationPanel elements={elements} metrics={{ ...metrics!, totalUnits: 311 }} plannerCtx={null} />);
+    expect(screen.getByTestId('building-summary').textContent).toContain('— average net in the unit mix');
   });
 
   it('keeps the program area separate from the unit mix and never invents missing net or parking', () => {
