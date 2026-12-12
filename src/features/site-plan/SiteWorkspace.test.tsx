@@ -1524,6 +1524,23 @@ describe('SiteWorkspace: one Homes button, one panel (owner, 12-10: "The single 
     expect(screen.queryByText('Buildable plans')).toBeNull();
   });
 
+  it('keeps checks available while Homes replaces the inspector and restores the flags link when Homes closes', async () => {
+    housePlan();
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open House plan' }));
+    const homes = await screen.findByTestId('home-designs');
+    fireEvent.click(homes);
+    expect(screen.queryByTestId('planner-inspector')).toBeNull();
+    fireEvent.click(screen.getByTestId('plan-status'));
+    expect(screen.getByTestId('plan-feasibility').textContent).toContain('Open checks');
+    expect(screen.queryByText('Show inspector flags')).toBeNull();
+    fireEvent.click(screen.getByTestId('plan-status'));
+    fireEvent.click(homes);
+    fireEvent.click(screen.getByTestId('plan-status'));
+    fireEvent.click(screen.getByText('Show inspector flags'));
+    expect(screen.getByTestId('dock-tab-flags').getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('frames a lot on the plan when it is chosen in the panel or on the plan, once per lot', async () => {
     housePlan();
     render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);

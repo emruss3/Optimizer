@@ -10,7 +10,7 @@ type Props = {
   warnings: string[];
   blocked: boolean;
   onChecks: () => void;
-  onFlags: () => void;
+  onFlags?: () => void;
   onPedestrian?: () => void;
   children?: ReactNode;
 };
@@ -74,7 +74,7 @@ export function PlanStatus({ findings, feasibility, checks, warnings, blocked, o
         {children}
         <div className="flex flex-wrap gap-3 font-semibold text-blue-700">
           <button type="button" onClick={() => { setOpen(false); onChecks(); }}>Open checks</button>
-          <button type="button" onClick={() => { setOpen(false); onFlags(); }}>Show inspector flags</button>
+          {onFlags && <button type="button" onClick={() => { setOpen(false); onFlags(); }}>Show inspector flags</button>}
           {onPedestrian && <button type="button" onClick={() => { setOpen(false); onPedestrian(); }}>Review pedestrian grade</button>}
         </div>
       </section>}

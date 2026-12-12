@@ -6372,6 +6372,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const offParcel = sfV1OnSheet ? sfV1HoleOverlap?.lotsOnHoles ?? 0 : 0;
   const unplanned = sfV1OnSheet ? sfV1Summary?.remainder?.acres ?? 0 : 0;
   const stalls = accessAwareMetrics && !thV3OnSheet && !sfV1OnSheet && !legacyLots ? stallsStat(accessAwareMetrics) : null;
+  const inspectorAvailable = !(homesOpen && homesAvailable);
   function openPlanFlags() {
     setProjectTab('planner');
     setDockTab('flags');
@@ -6397,7 +6398,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ...(heightConflict ? [`District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`] : []),
       ]}
       onChecks={() => setProjectTab('compliance')}
-      onFlags={openPlanFlags}
+      {...(inspectorAvailable ? { onFlags: openPlanFlags } : {})}
       {...(pedestrianGap && !seedViewOn ? { onPedestrian: () => { setProjectTab('planner'); setViewMode('grading'); } } : {})}>
       {(pricingCaveat || heightConflict) && designReady && (
         <dl className="space-y-2">
@@ -7490,7 +7491,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         </div>
         {/* the right inspector (handoff mockup 02): Financial impact above Program, the plan's own entry points,
             the open check, then every panel the old bottom dock held (Schedule, Schemes, Checks, Results, Profile, Financials) */}
-        {!(homesOpen && homesAvailable) && (
+        {inspectorAvailable && (
           <aside className="w-full xl:w-72 min-w-0 flex-shrink-0 xl:min-h-0 xl:overflow-y-auto overflow-x-hidden break-words flex flex-col gap-3" data-testid="planner-inspector">
             {financialsSheet && (impactCollapsed ? (
               <button type="button" onClick={() => setImpactCollapsed(false)} data-testid="financial-impact-expand" title="Show the financial impact of this plan"
