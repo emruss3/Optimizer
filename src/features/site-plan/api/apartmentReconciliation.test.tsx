@@ -16,11 +16,18 @@ import type { FinancialsResult } from './planFinancials';
 type Evidence = Parameters<typeof reconcileApartments>[0];
 const mix = { studio: 4, '1br': 6 };
 const total = (m: Record<string, number>) => Object.values(m).reduce((s, n) => s + n, 0);
+const drawing = (building: string, story: number, m: Record<string, number>) => ({
+  buildingIds: [`bar-${building}`], building, story, drawn: total(m), drawnMix: m,
+});
+const room = (building: string, story: number, m: Record<string, number>) => ({
+  id: `bar-${building}:story:${story}`, building, story, basis: 'typical-floor-repeat' as const, outlines: total(m), fitted: total(m), mix: m,
+});
 const floors = (m: Record<string, number>) => ({
   scheduled: 10, buildings: [{ scheduled: 10 }], drawn: total(m),
+  floors: [drawing('A', 2, m)],
   types: Object.entries(m).map(([type, drawn]) => ({ type, drawn, scheduled: drawn, short: 0 })),
 });
-const fit = (m: Record<string, number>) => ({ units: total(m), mix: m, unavailableBuildings: [] });
+const fit = (m: Record<string, number>) => ({ units: total(m), mix: m, unavailableBuildings: [], ledger: [room('A', 2, m)] });
 const price = (m: Record<string, number>): FinancialsResult => ({
   available: true, unit_program: { units: total(m), units_engine: 15,
     by_type: Object.entries(m).map(([unit_type, units]) => ({ unit_type, units })) },
@@ -32,6 +39,110 @@ const feasibility = (apartments: ReturnType<typeof check>, multifamily = true, u
   revision: 'current', drawing: false, multifamily, access: 'clear', contextReview: false, heightConflict: false,
   planRejected: false, openChecks: false, parkingRequired: 10, parkingEligible: 10, parkingDisagrees: false,
   fit: { demonstrated: 10, scheduled: 10 }, apartments,
+});
+
+describe('NUM-12 building and story evidence at unchanged site totals', () => {
+  const a = { studio: 3, '1br': 2 }, b = { studio: 1, '1br': 4 };
+  const left = room('A', 2, a), right = room('B', 2, b);
+  const schedule = { ...base.floors, floors: [drawing('A', 2, a), drawing('B', 2, b)],
+    buildings: [{ building: 'A', scheduled: 5, drawn: 5 }, { building: 'B', scheduled: 5, drawn: 5 }] };
+  const rooms = { ...base.fit, ledger: [left, right] };
+
+  it('matches by building ID and absolute story, regardless of row order', () => {
+    expect(check({ floors: schedule, fit: { ...rooms, ledger: [right, left] } }).status).toBe('matched');
+    const result = check({ floors: schedule, fit: { ...rooms, ledger: [left, { ...right, story: 1 }] } });
+    expect(result.status).toBe('unsupported');
+    expect(result.note).toContain('building B, floor 2 are marked floor 1');
+  });
+
+  it('detects duplicate or missing records on either side, including an extra building', () => {
+    const repeated = check({ floors: { ...schedule, floors: [schedule.floors[0]!, schedule.floors[0]!] }, fit: rooms });
+    expect(repeated.details).toContain('floor schedule repeats building A, floor 2');
+    expect(repeated.details).toContain('no entry for building B, floor 2');
+    const omitted = check({ floors: schedule, fit: { ...rooms, ledger: [left] } });
+    expect(omitted.status).toBe('unsupported');
+    expect(omitted.details).toContain('omit building B, floor 2');
+    expect(check({ floors: schedule, fit: { ...rooms, ledger: [left, right, room('C', 2, a)] } }).status).toBe('unsupported');
+  });
+
+  it('flags offsetting building, outline and fit counts without adding up rounded floor targets', () => {
+    const swapped = check({ floors: { ...schedule, buildings: [
+      { building: 'A', scheduled: 4, drawn: 5 }, { building: 'B', scheduled: 6, drawn: 5 },
+    ] }, fit: rooms });
+    expect(swapped.note).toContain('Building A draws 5 homes against 4 scheduled');
+    expect(swapped.note).toContain('Building B draws 5 homes against 6 scheduled');
+    for (const key of ['outlines', 'fitted']) {
+      const result = check({ floors: schedule, fit: { ...rooms, ledger: [{ ...left, [key]: 4 }, { ...right, [key]: 6 }] } });
+      expect(result.status).toBe('unsupported');
+      expect(result.details).toContain('building A, floor 2');
+      expect(result.details).toContain('building B, floor 2');
+    }
+  });
+
+  it('uses the building story count when both records omit the same floor', () => {
+    const result = check({
+      floors: { ...base.floors, buildings: [{ building: 'A', buildingIds: ['bar-A'], scheduled: 10, drawn: 10, stories: 2 }],
+        floors: [drawing('A', 2, a)] },
+      fit: { ...base.fit, ledger: [left] },
+    });
+    expect(result.status).toBe('unsupported');
+    expect(result.details).toContain('Building A has 1 floor record');
+  });
+
+  it('checks the observed totals if a whole building disappears from both lists and the building summary', () => {
+    const result = check({
+      floors: { ...schedule, buildings: schedule.buildings.slice(0, 1), floors: schedule.floors.slice(0, 1) },
+      fit: { ...rooms, ledger: [left] },
+    });
+    expect(result.status).toBe('unsupported');
+    expect(result.details).toContain('Floor records show 5 outlines against 10');
+    expect(result.details).toContain('Room records show 5 fits against 10');
+    expect(conditionalPricing(feasibility(result))).toBe('Study only');
+  });
+
+  it('limits uncertainty to the grouped or unavailable buildings and still reports an unrelated omission', () => {
+    const group = { ...drawing('B + C', 2, b), buildingIds: ['bar-B', 'bar-C'] };
+    const grouped = check({ floors: { ...schedule, floors: [group] }, fit: rooms });
+    expect(grouped.status).toBe('unsupported');
+    expect(grouped.details).toContain('no entry for building A, floor 2');
+    expect(grouped.details).not.toContain('no entry for building B');
+    expect(grouped.details).toContain('separate floor records');
+    const partial = check({ floors: schedule, fit: { ...rooms, ledger: [right], unavailableBuildings: ['B'] } });
+    expect(partial.status).toBe('unsupported');
+    expect(partial.details).toContain('omit building A, floor 2');
+    expect(partial.details).not.toContain('Room records show');
+  });
+
+  it('identifies swapped bedroom types on both floors and retains the plan in the workbook', async () => {
+    const result = check({ floors: schedule, fit: { ...rooms, ledger: [{ ...left, mix: b }, { ...right, mix: a }] } });
+    expect(result.details).toContain('bedroom mixes differ in building A, floor 2');
+    expect(result.details).toContain('bedroom mixes differ in building B, floor 2');
+    const status = conditionalPricing(feasibility(result));
+    expect(status).toBe('Study only');
+    const basis = buildBasis({ fin: base.price, src: VANTAGE_SOURCES, gsf: 12000, plateNote: result.note });
+    const selected = selectedRentalScenario(basis, 'Base case', {});
+    const book = await buildWorkbook({ basis, cases: selected.cases, current: 'Base case',
+      address: 'Two buildings', zoning: null, fin: base.price, planLine: status });
+    expect(book.getWorksheet('01 Deal Summary')!.getCell('B2').formula).toContain('Study only');
+    expect(book.getWorksheet('07 Assumptions')!.getColumn('G').values.some(cell =>
+      typeof cell === 'string' && cell.includes('bedroom mixes differ in building A, floor 2'))).toBe(true);
+    expect(basis.program.units).toMatchObject(mix);
+  });
+
+  it('keeps absent, grouped and incomplete records conditional without guessing a bedroom mix', () => {
+    for (const result of [
+      check({ floors: schedule, fit: { ...rooms, ledger: undefined } }),
+      check({ floors: { ...schedule, floors: undefined }, fit: rooms }),
+      check({ floors: schedule, fit: { ...rooms, ledger: [] } }),
+      check({ floors: { ...schedule, floors: [] }, fit: rooms }),
+      check({ floors: { ...schedule, floors: [{ ...drawing('A + B', 2, mix), buildingIds: ['bar-A', 'bar-B'] }] }, fit: rooms }),
+      check({ floors: schedule, fit: { ...rooms, unavailableBuildings: ['B'], ledger: [left] } }),
+      check({ floors: schedule, fit: { ...rooms, ledger: [left, { ...right, mix: { studio: 1 } }] } }),
+    ]) {
+      expect(result.status).toBe('conditional');
+      expect(result.note).not.toMatch(/differ|omit|repeat/);
+    }
+  });
 });
 
 describe('NUM-12 apartment totals and mix on one pricing revision', () => {

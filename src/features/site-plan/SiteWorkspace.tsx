@@ -15,7 +15,7 @@ import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rez
 import RezonePanel from './ui/RezonePanel';
 import { usePlanScenario } from './finance/usePlanScenario';
 import ForSaleFinancials, { forSaleCase, forSaleSpecs } from './finance/ForSaleFinancials';
-import { createPublicationReceipt, publishForSale, publishRental, selectedRentalScenario } from './finance/publishScenario';
+import { apartmentFloorEvidenceId, createPublicationReceipt, publishForSale, publishRental, selectedRentalScenario } from './finance/publishScenario';
 import { webGL2Available } from './render3d/quality';
 import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
@@ -4960,9 +4960,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // One home count (MAX-3): the plan's count, never the plates' lower count. A shortfall is named, with the rooms that take the homes.
   // the floor schedule the sentence reads is the one the evidence list and the Financials' plates column read
   const floorSchedule=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits?floorScheduleCheck(scene):null,[fitBasisKey,scene,metrics?.totalUnits]);
+  const floorEvidenceId = useMemo(() => apartmentFloorEvidenceId(APARTMENT_FIT_METHOD, floorSchedule, apartmentFit), [floorSchedule, apartmentFit]);
   const homeCount=useMemo(()=>floorSchedule&&metrics?.totalUnits?homeCountReading(floorSchedule,metrics.totalUnits):null,[floorSchedule,metrics?.totalUnits]);
   const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
-  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
+  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD} data-fit-evidence={floorEvidenceId}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
     <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
     <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} schedule={floorSchedule} />
@@ -5160,7 +5161,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       if (financialsSheet.kind === 'mf') {
         const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null, financeNote);
         const selected = selectedRentalScenario(planBasis, v5Current, v5Overrides);
-        const receipt = createPublicationReceipt({ ...identity, modelVersion: `${selected.basis.costLedger.version}/${BUILD_SHA}`, scenario: v5Current },
+        const receipt = createPublicationReceipt({ ...identity, floorEvidenceId, modelVersion: `${selected.basis.costLedger.version}/${BUILD_SHA}`, scenario: v5Current },
           [selected.basis.program, selected.cases, selected.basis.costLedger, v5Overrides]);
         return { kind: 'rental' as const, planBasis, selected, caseName: v5Current, receipt };
       }
@@ -5169,7 +5170,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const receipt = createPublicationReceipt({ ...identity, modelVersion: `for-sale/${BUILD_SHA}`, scenario: 'Rolling build and sell' }, [values, fsOverrides]);
       return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
-  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, financeNote, floorEvidenceId, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result)
     : selectedModel?.kind === 'rental' ? selectedModel.selected.areaIssue ?? rentalInputIssue(selectedModel.selected.cases) : null;
   // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
