@@ -1544,11 +1544,20 @@ export class CentimetreMemo {
     }
     const z = f(x, y);
     if (this.size < this.limit) {
-      // (the slot found free may move when the table grows: the point is put again there)
+      // (f may read this table itself and put points in it, the slot found free among them, or this very point: the slot
+      // is looked for again after f, and a point f put is given this reading, as the Map's set gave it)
+      h = this.find(a, b);
+      if (this.used[h]) { this.v[h] = z; return z; }
       if ((this.size + 1) * 2 > this.mask + 1) { this.grow(); h = this.slot(a, b); }
       this.used[h] = 1; this.kx[h] = a; this.ky[h] = b; this.v[h] = z; this.size++;
     }
     return z;
+  }
+  /** the point's slot, or the free slot it would take */
+  private find(a: number, b: number): number {
+    let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;
+    while (this.used[h] && !(this.kx[h] === a && this.ky[h] === b)) h = (h + 1) & this.mask;
+    return h;
   }
   private slot(a: number, b: number): number {
     let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) & this.mask;

@@ -37,4 +37,21 @@ describe('CentimetreMemo', () => {
     expect(calls).toBe(4);
     expect(memo.size).toBe(0);
   });
+  it('can be read again while a point is being worked out', () => {
+    // (a reading that itself reads the table: every point worked out keeps its slot. The slot was found before the reading
+    // and written after it, over a point the reading had put there, which was then lost and read again.)
+    const memo = new CentimetreMemo(1000, 16);
+    const plain = (x: number, y: number) => x * 10 + y;
+    const worked = new Map<number, number>();
+    let depth = 0;
+    const f = (x: number, y: number): number => {
+      worked.set(Math.round(x * 100), x);
+      if (depth < 3) { depth++; for (let k = 1; k <= 3; k++) memo.get(x + k * 0.05, y, f); depth--; }
+      return plain(x, y);
+    };
+    for (let i = 0; i < 20; i++) memo.get(i * 0.37, 1, f);
+    expect(worked.size).toBeGreaterThan(40);
+    expect(memo.size).toBe(worked.size);
+    for (const [cm, x] of worked) expect(memo.get(x, 1, () => NaN), `${cm}`).toBe(plain(x, 1));
+  });
 });
