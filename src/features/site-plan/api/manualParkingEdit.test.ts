@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Element, SiteMetrics } from '../../../engine/types';
+import { stallsAgainstMarketTarget } from '../ui/parkingCounts';
 import { removePlanParking } from './manualParkingEdit';
 
 const metrics = {
@@ -25,6 +26,17 @@ it('counts remaining bays and invalidates the old screen without changing the pr
   }
   expect(metrics.stallsProvided).toBe(15);
   expect(removePlanParking(parking, metrics, ['unknown'])).toBeNull();
+});
+
+it('keeps the original market target basis while discarding stale supply and ratios', () => {
+  const original: SiteMetrics = {
+    ...metrics, stallsRequired: 0, parkingRequiredBasis: 'No minimum',
+    engineParking: { unitProgramStalls: 15, ratio: 1.875, ratioHomes: 8 },
+  };
+  const edited = removePlanParking([bay('a', 9), bay('b', 6)], original, ['mfgen-a'])!;
+  expect(stallsAgainstMarketTarget(edited.metrics)).toEqual({ drawn: 6, target: 12, targetHomes: 8 });
+  expect(edited.metrics.engineParking).toEqual({ ratioHomes: 8, ratio: null, unitProgramStalls: null });
+  expect(edited.metrics.parkingRatio).toBe(0.6);
 });
 
 it('distinguishes uncounted parking from deleting all parking', () => {

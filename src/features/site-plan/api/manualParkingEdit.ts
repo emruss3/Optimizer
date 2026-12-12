@@ -26,6 +26,10 @@ export function removePlanParking(elements: Element[], metrics: SiteMetrics, ids
     'stallsReachable', 'stallsFitted', 'stallsEligibleSurface', 'stallsScreenFailures', 'garageLevelStalls',
     'parkingCountNote', 'parkingPctOfPlacedNeed', 'parkingPctOfMaxNeed', 'engineParking', 'parkingLimited',
   ] as const) delete revised[key];
+  // The supply changed, but the market target may still refer to an earlier home count.
+  if (metrics.parkingMarketTarget != null && metrics.engineParking?.ratioHomes != null) {
+    revised.engineParking = { ratioHomes: metrics.engineParking.ratioHomes, ratio: null, unitProgramStalls: null };
+  }
   if (!garage) delete revised.parkingStrategy;
   if (drawn != null) revised.stallsDrawn = drawn;
   if (structured != null) revised.stallsStructured = structured;
