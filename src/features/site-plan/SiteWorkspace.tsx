@@ -980,6 +980,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // Saved alternatives are independent. Invalidate the old sheet and replace its complete assignment ledger.
     planRequests.invalidate();
     mfRunSeqRef.current += 1;
+    // Comparisons, their flood layers and follow-up searches have their own
+    // request sequence. None of that work belongs to the newly opened sheet.
+    competitionSeqRef.current += 1;
+    layoutCompetitionRanRef.current = false;
+    sfV1CandidatesRef.current = null;
+    sfV1DefaultRespRef.current = null;
+    deepOfferRef.current = null;
+    setSfV1Competition(null);
+    setSfV1Deep(null);
+    setSfAutoPlacing(null);
+    setSfEngineFeedback(null);
     if (optionReplayRef.current) { optionReplayRef.current = null; mfRegenInFlightRef.current = false; setIsGenerating(false); }
     setOptionOpening(null);
     setOptionIssue(null);
@@ -2644,9 +2655,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return;
     }
     solveFromRef.current = sfSnapshotRef.current;
+    // Open can also happen while the pattern or the drawing's site layers
+    // are loading. Keep the same ticket through the last asynchronous step.
+    const ticket = planRequests.begin(contextOgcFid);
+    const current = () => planRequests.isCurrent(ticket, contextOgcFid);
     setIsGeneratingLots(true);
     try {
       const pattern = await fetchPlanPattern(contextOgcFid).catch(() => null);
+      if (!current()) return;
       // 2026-10-27, the owner's routing rule: BY RIGHT by default, from the
       // base district. R / RS → fn_sf_v1_plan draws the subdivision the
       // district's own standards allow; an override (a lot module, the
@@ -2659,13 +2675,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ?? null;
       if (sfV1Route(zoningBase) === 'sf_v1') {
         const opt = sfV1OverrideRef.current;
-        const ticket = planRequests.begin(contextOgcFid);
         const resp = await fetchSfV1Plan(contextOgcFid, opt);
         // answered after a newer choice, or for a parcel no longer open: the sheet is left as it is
-        if (!planRequests.isCurrent(ticket, contextOgcFid)) return;
+        if (!current()) return;
         if (resp) {
           sfV1DefaultRespRef.current = resp;
-          await renderSfV1Answer(resp, opt, 'loop');
+          await renderSfV1Answer(resp, opt, 'loop', current);
+          if (!current()) return;
           // The pattern competition runs after the plan is on the sheet, never
           // in front of it (three plan runs, 3–20 s). Under the fill scenario
           // each run is the heavy one, so it waits to be asked.
@@ -2686,16 +2702,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               sfAiAskedRef.current.add(fid);
               void fetchSfAiDesign(fid, opt).then(async ai => {
                 if (ai?.picked !== 'model') return;
-                if (!planRequests.isCurrent(ticket, fid)) return;
+                if (!current()) return;
                 // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
                 // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
                 if (sfV1ShownRef.current !== 'loop') return;
                 if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
                 if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
                 const again = await fetchSfV1Plan(fid, opt);
-                if (!again || !planRequests.isCurrent(ticket, fid)) return;
+                if (!again || !current()) return;
                 sfV1DefaultRespRef.current = again;
-                await renderSfV1Answer(again, opt, 'loop');
+                await renderSfV1Answer(again, opt, 'loop', current);
               });
             }
           }
@@ -2716,6 +2732,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const patternNamesSubdivision = !!pattern?.pattern?.startsWith('subdivision');
       if (patternNamesSubdivision || (!pattern && sfV1Route(zoningBase) === 'sf_v1')) {
         const sub = await generateSubdivision(contextOgcFid, subdivisionParamsRef.current);
+        if (!current()) return;
         if (!sub) {
           if (!patternNamesSubdivision) { /* legacy generator below */ }
           else {
@@ -2781,6 +2798,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
       setSubdivisionSummary(null);
       const resp = await generateSfSitePlan(contextOgcFid);
+      if (!current()) return;
       if (!resp) {
         setLotFitSummary('Lot generator unavailable — backend RPC not reachable.');
         return;
@@ -2822,7 +2840,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } finally {
       setIsGeneratingLots(false);
     }
-  }, [contextOgcFid, elements, metrics, setPlanOutput, commitNeighborhoodBasis, gateNonGesturePlan, parcel.zoning, renderSfV1Answer, runCompetition]);
+  }, [contextOgcFid, elements, setPlanOutput, commitNeighborhoodBasis, gateNonGesturePlan, parcel.zoning, renderSfV1Answer, runCompetition, planRequests]);
 
   /** Scheme switch on the neighbourhood panel: re-draws with the scheme's
    *  parameters (district lots / SP 25-ft townhomes / SP + amenity 10%). */
@@ -3014,11 +3032,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         return;
       }
       planModeRef.current = 'sf';
-      await renderSfV1Answer(resp, opt, requested);
+      await renderSfV1Answer(resp, opt, requested, () => planRequests.isCurrent(ticket, contextOgcFid));
     } finally {
       setIsGeneratingLots(false);
     }
-  }, [contextOgcFid, renderSfV1Answer]);
+  }, [contextOgcFid, renderSfV1Answer, planRequests]);
 
   /** Run (or re-run) the competition for the options on the panel. */
   const handleRunCompetition = useCallback(() => {
