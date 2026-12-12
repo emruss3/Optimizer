@@ -332,19 +332,34 @@ export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, 
   const FINE = 4, PAD = 48, fx0 = gi0 * cell - PAD, fy0 = gj0 * cell - PAD;
   const fnx = Math.ceil(((gi1 + 1) * cell + PAD - fx0) / FINE), fny = Math.ceil(((gj1 + 1) * cell + PAD - fy0) / FINE);
   const fine: Array<Int32Array | undefined> | null = fnx * fny <= 1_000_000 ? new Array<Int32Array | undefined>(fnx * fny) : null;
-  const candidates = (f: number): Int32Array => {
-    const cx = fx0 + ((f % fnx) + 0.5) * FINE, cy = fy0 + (Math.floor(f / fnx) + 0.5) * FINE, diag = FINE * Math.SQRT2;
-    const d = new Float64Array(n);
+  // (A square's list is taken from the list of the 16 m square it lies in, which holds every segment that can be nearest
+  // to some point of the 16 m square, or nearly: the same segments, in the same order, as a scan of every segment gives.
+  // Scanned whole, each 4 m square measured every segment of every profile, some 5 million distances a model at 4701
+  // Bowfield Dr. A segment within the 4 m square's reach of its middle is within the 16 m square's of the 16 m square's
+  // middle: the two middles are no farther apart than half the difference of the two diagonals.)
+  const BLOCK = 4, bnx = Math.ceil(fnx / BLOCK), blocks: Array<Int32Array | undefined> | null = fine ? new Array<Int32Array | undefined>(bnx * Math.ceil(fny / BLOCK)) : null;
+  const dist = new Float64Array(n);
+  const near = (cx: number, cy: number, from: Int32Array | null, reach: number): Int32Array => {
+    const m = from ? from.length : n;
     let nearest = Infinity;
-    for (let s = 0; s < n; s++) {
-      const o = s * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+    for (let q = 0; q < m; q++) {
+      const s = from ? from[q]! : q, o = s * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2));
-      d[s] = Math.hypot(cx - (ax + dx * t), cy - (ay + dy * t));
-      if (d[s]! < nearest) nearest = d[s]!;
+      dist[q] = Math.hypot(cx - (ax + dx * t), cy - (ay + dy * t));
+      if (dist[q]! < nearest) nearest = dist[q]!;
     }
-    const keep: number[] = [];
-    for (let s = 0; s < n; s++) if (d[s]! <= nearest + diag + 1e-6) keep.push(s);
-    return Int32Array.from(keep);
+    let kept = 0;
+    for (let q = 0; q < m; q++) if (dist[q]! <= nearest + reach) kept++;
+    const keep = new Int32Array(kept);
+    kept = 0;
+    for (let q = 0; q < m; q++) if (dist[q]! <= nearest + reach) keep[kept++] = from ? from[q]! : q;
+    return keep;
+  };
+  const candidates = (f: number): Int32Array => {
+    const fi = f % fnx, fj = Math.floor(f / fnx), b = Math.floor(fj / BLOCK) * bnx + Math.floor(fi / BLOCK);
+    // (the 16 m square's list holds a millimetre more than its reach: what a rounding of the distances could leave out)
+    const block = blocks![b] ?? (blocks![b] = near(fx0 + (Math.floor(fi / BLOCK) * BLOCK + BLOCK / 2) * FINE, fy0 + (Math.floor(fj / BLOCK) * BLOCK + BLOCK / 2) * FINE, null, BLOCK * FINE * Math.SQRT2 + 1e-3));
+    return near(fx0 + (fi + 0.5) * FINE, fy0 + (fj + 0.5) * FINE, block, FINE * Math.SQRT2 + 1e-6);
   };
   return (x: number, y: number) => {
     const ci = Math.floor(x / cell) - gi0, cj = Math.floor(y / cell) - gj0;

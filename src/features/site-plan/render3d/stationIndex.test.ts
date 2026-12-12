@@ -67,4 +67,28 @@ describe('stationIndex', () => {
     expect(total).toBe(240_000);
     expect(differ).toBe(0);
   });
+  it('takes each 4 m square\'s segments from its 16 m square: the same level and distance as the full cell search, on long winding profiles', () => {
+    // (profiles of hundreds of short segments, as a designed street's are: a 4 m square near them can be nearest to many,
+    // and its list is taken from the 16 m square's list, not from every segment)
+    let seed = 19;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    let differ = 0, total = 0;
+    for (let trial = 0; trial < 20; trial++) {
+      const profiles: StreetProfile[] = [];
+      for (let p = 0; p < 5; p++) {
+        let x = rnd() * 200 - 100, y = rnd() * 200 - 100, h = rnd() * Math.PI * 2;
+        const pts: Array<[number, number]> = [[x, y]], design = [rnd() * 10];
+        for (let k = 0; k < 120; k++) { h += (rnd() - 0.5) * 0.5; x += Math.cos(h) * (1 + rnd() * 2); y += Math.sin(h) * (1 + rnd() * 2); pts.push([x, y]); design.push(design[k]! + rnd() - 0.5); }
+        profiles.push({ pts, design } as unknown as StreetProfile);
+      }
+      const old = reference(profiles), now = stationIndex(profiles);
+      for (let q = 0; q < 3000; q++) {
+        const x = rnd() * 360 - 180, y = rnd() * 360 - 180, a = old(x, y), b = now(x, y);
+        total++;
+        if (a?.z !== b?.z || a?.d !== b?.d) differ++;
+      }
+    }
+    expect(total).toBe(60_000);
+    expect(differ).toBe(0);
+  });
 });

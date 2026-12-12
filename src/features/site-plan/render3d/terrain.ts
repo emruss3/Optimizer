@@ -317,7 +317,11 @@ const INDEX_MIN_VERTICES = 32, INDEX_BAND_M = 4, INDEX_CELL_M = 4;
 export const RING_DISTANCE_EXACT_M = 64;
 interface RingIndex { x0: number; y0: number; x1: number; y1: number; bands: number[][]; gx0: number; gy0: number; nx: number; ny: number; cells: Map<number, number[] | number>;
   /** the cells by i * ny + j, where the grid is no more than 4 million cells (a Map lookup each read was a fifth of it) */
-  grid: Array<number[] | number | undefined> | null }
+  grid: Array<number[] | number | undefined> | null;
+  /** each 16 m square's edges (INDEX_BLOCK cells a side), by block key: those that can be nearest to some point in it */
+  blocks: Map<number, Int32Array> }
+/** cells a side of the squares whose edge lists the cells' own lists are taken from */
+const INDEX_BLOCK = 4;
 const ringIndexes = new WeakMap<object, RingIndex>();
 type AnyRing = ReadonlyArray<readonly [number, number] | [number, number]>;
 const edgeFrom = (r: AnyRing, e: number) => r[e === 0 ? r.length - 1 : e - 1]!;
@@ -340,7 +344,7 @@ function ringIndex(r: AnyRing, min = INDEX_MIN_VERTICES): RingIndex | null {
   }
   const gx0 = x0 - RING_DISTANCE_EXACT_M, gy0 = y0 - RING_DISTANCE_EXACT_M;
   const nx = Math.ceil((x1 + RING_DISTANCE_EXACT_M - gx0) / INDEX_CELL_M), ny = Math.ceil((y1 + RING_DISTANCE_EXACT_M - gy0) / INDEX_CELL_M);
-  const index: RingIndex = { x0, y0, x1, y1, bands, gx0, gy0, nx, ny, cells: new Map(), grid: nx * ny <= 4_000_000 ? new Array<number[] | number | undefined>(nx * ny) : null };
+  const index: RingIndex = { x0, y0, x1, y1, bands, gx0, gy0, nx, ny, cells: new Map(), grid: nx * ny <= 4_000_000 ? new Array<number[] | number | undefined>(nx * ny) : null, blocks: new Map() };
   ringIndexes.set(r, index);
   return index;
 }
@@ -350,6 +354,27 @@ function crossingEdges(r: AnyRing, y: number): number[] | null {
   if (!ix) return null;
   if (y < ix.y0 || y > ix.y1) return [];
   return ix.bands[Math.min(ix.bands.length - 1, Math.floor((y - ix.y0) / INDEX_BAND_M))]!;
+}
+/** The distances from a point to the ring's edges listed in `from` (every edge, in order, for null), as segmentDistance
+ *  measures them; the array is reused by the next call. */
+let edgeDist = new Float64Array(256);
+function edgeDistances(x: number, y: number, r: AnyRing, from: Int32Array | null): Float64Array {
+  const m = from ? from.length : r.length;
+  if (edgeDist.length < m) edgeDist = new Float64Array(m * 2);
+  for (let q = 0; q < m; q++) { const e = from ? from[q]! : q; edgeDist[q] = segmentDistance(x, y, edgeFrom(r, e), r[e]!); }
+  return edgeDist;
+}
+/** The edges of `from` (every edge, for null) no farther from a point than the nearest of them plus `reach`, in order. */
+function edgesNear(x: number, y: number, r: AnyRing, from: Int32Array | null, reach: number): Int32Array {
+  const m = from ? from.length : r.length, d = edgeDistances(x, y, r, from);
+  let nearest = Infinity;
+  for (let q = 0; q < m; q++) if (d[q]! < nearest) nearest = d[q]!;
+  let n = 0;
+  for (let q = 0; q < m; q++) if (d[q]! <= nearest + reach) n++;
+  const out = new Int32Array(n);
+  n = 0;
+  for (let q = 0; q < m; q++) if (d[q]! <= nearest + reach) out[n++] = from ? from[q]! : q;
+  return out;
 }
 /** The shortest distance from a point to a ring's edges through its index: exact within RING_DISTANCE_EXACT_M, and at
  *  least that beyond it. */
@@ -361,10 +386,24 @@ function indexedEdgeDistance(x: number, y: number, r: AnyRing, ix: RingIndex): n
   let cell = ix.grid ? ix.grid[g] : ix.cells.get(key);
   if (cell === undefined) {
     const cx = ix.gx0 + (i + 0.5) * INDEX_CELL_M, cy = ix.gy0 + (j + 0.5) * INDEX_CELL_M, diag = INDEX_CELL_M * Math.SQRT2;
-    const d = Array.from({ length: r.length }, (_, e) => segmentDistance(cx, cy, edgeFrom(r, e), r[e]!));
-    const nearest = Math.min(...d);
+    // (measured over the edges of the 16 m square the cell lies in, which hold every edge that can be nearest to some point
+    // of it: the cell's nearest edge, and every edge within its diagonal of that, are among them, so the cell's list is the
+    // one a scan of every edge gives, in the same order. Scanned whole, each cell measured every edge of the street: the
+    // ground of 4701 Bowfield Dr asks some ten thousand cells.)
+    const bi = Math.floor(i / INDEX_BLOCK), bj = Math.floor(j / INDEX_BLOCK), bk = bi * 100_003 + bj;
+    let block = ix.blocks.get(bk);
+    if (!block) {
+      const bx = ix.gx0 + (bi + 0.5) * INDEX_BLOCK * INDEX_CELL_M, by = ix.gy0 + (bj + 0.5) * INDEX_BLOCK * INDEX_CELL_M;
+      // (a millimetre more than the square's reach: what a rounding of the distances could leave out)
+      block = edgesNear(bx, by, r, null, INDEX_BLOCK * INDEX_CELL_M * Math.SQRT2 + 1e-3);
+      ix.blocks.set(bk, block);
+    }
+    const d = edgeDistances(cx, cy, r, block);
+    let nearest = Infinity;
+    for (let q = 0; q < block.length; q++) if (d[q]! < nearest) nearest = d[q]!;
     // a cell whose every point is farther than the exact range reads that range
-    cell = nearest - diag / 2 > RING_DISTANCE_EXACT_M ? nearest - diag / 2 : d.flatMap((v, e) => (v <= nearest + diag + 1e-9 ? [e] : []));
+    if (nearest - diag / 2 > RING_DISTANCE_EXACT_M) cell = nearest - diag / 2;
+    else { const keep: number[] = []; for (let q = 0; q < block.length; q++) if (d[q]! <= nearest + diag + 1e-9) keep.push(block[q]!); cell = keep; }
     if (ix.grid) ix.grid[g] = cell; else ix.cells.set(key, cell);
   }
   if (typeof cell === 'number') return cell;
