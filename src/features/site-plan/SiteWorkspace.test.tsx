@@ -23,6 +23,7 @@ import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
 import { thV3ToElements } from './api/thV3Plan';
 import { planRevision } from './scene/buildScene';
 import delk from './api/__fixtures__/delk-675423.json';
+import podium from './render3d/__fixtures__/21st-ave-n-553602-podium.json';
 
 // ── controllable async seams ────────────────────────────────────────────────
 
@@ -175,7 +176,7 @@ vi.mock('./state/useSitePlanState', async () => {
 
 // Presentational leaves that would otherwise need canvases/maps/3D
 // the plan canvas is a stand-in: it records what the workspace asks it to frame, and lets a test select on it
-const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number } | null; onSelectionChange?: (ids: string[]) => void } }));
+const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number; exclusive?: boolean } | null; onSelectionChange?: (ids: string[]) => void } }));
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
   default: (props: NonNullable<typeof shellProps.current>) => {
     shellProps.current = props;
@@ -400,6 +401,48 @@ describe('SiteWorkspace: the project tabs (proforma workspace reorganization, 20
     expect(genV2Mock).toHaveBeenCalledTimes(1);
   });
 });
+
+it('links a physical apartment floor between Financials and the plan without solving again', async () => {
+  compileMock.mockImplementation(async (_fid, use) => ctxResp(use, 'ctx-mf'));
+  genV2Mock.mockImplementation(async (_fid, ctxId) => ({
+    ...podium.plan, ai_pick: { picked: 'podium' }, context_id: ctxId, context_hash: `hash-${ctxId}`, parcel_ogc_fid: 669046,
+  } as unknown as MfPlanResponse));
+  render(<SiteWorkspace parcel={PARCEL} />);
+  await screen.findAllByTestId('floor-open-financials', undefined, { timeout: 8000 });
+  fireEvent.click(screen.getByTestId('project-tab-financials'));
+  const link = (to: 'plan' | 'financials') => screen.getAllByTestId(`floor-open-${to}`).find(b => b.dataset.story === '4')!;
+  expect(screen.getAllByTestId('floor-open-plan').map(b => b.dataset.story)).toEqual(['2', '3', '4', '5', '6']);
+  const solveCount = genV2Mock.mock.calls.length;
+  const evidence = link('plan').closest('section')?.dataset.fitEvidence;
+  expect(evidence).toBeTruthy();
+  fireEvent.click(link('plan').closest('details')!.querySelector('summary')!);
+  const verify = (to: 'plan' | 'financials') => {
+    const button = link(to);
+    expect(button.closest('section')?.dataset.fitEvidence).toBe(evidence);
+    expect(button.dataset.buildingId).toBe('mfgen-bldg-1');
+    expect(button.closest('details')?.open).toBe(true);
+    expect(button.closest('li')?.getAttribute('aria-current')).toBe('true');
+    expect(document.activeElement).toBe(button.closest('li'));
+    expect(screen.getByTestId('floor-evidence-selection').textContent).toContain('Pricing is project-wide when available');
+  };
+  fireEvent.click(link('plan'));
+  verify('financials');
+  expect(screen.getByTestId('planner-shell').dataset.focusIds).toBe('mfgen-bldg-1');
+  expect(shellProps.current!.focusRequest?.exclusive).toBe(true);
+  const token = shellProps.current!.focusRequest!.token;
+  fireEvent.click(link('financials'));
+  verify('plan');
+  fireEvent.click(link('plan'));
+  verify('financials');
+  expect(shellProps.current!.focusRequest!.token).toBeGreaterThan(token);
+  act(() => shellProps.current!.onSelectionChange!([]));
+  expect(screen.queryByTestId('floor-evidence-selection')).toBeNull();
+  expect(shellProps.current!.focusRequest).toBeNull();
+  act(() => shellProps.current!.onSelectionChange!(['mfgen-bldg-1']));
+  expect(screen.queryByTestId('floor-evidence-selection')).toBeNull();
+  expect(genV2Mock).toHaveBeenCalledTimes(solveCount);
+  expect(savedPlansFixture.save).not.toHaveBeenCalled();
+}, 15000);
 
 describe('SiteWorkspace: the header says what limits the home count (owner, 2026-12-10; MAX-2)', () => {
   it('reads the engine\'s limits off the plan and words them under the count, on the planner and on Financials', async () => {
