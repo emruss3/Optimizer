@@ -159,7 +159,9 @@ describe('NUM-12 apartment totals and mix on one pricing revision', () => {
     expect(sheet.getCell('C8').value).toBe(4);
     expect(sheet.getCell('C9').value).toBe(6);
     const conflict = { ...partial, unit_program: { ...partial.unit_program, unit_mix: { studio: 3, '1br': 7 } } };
-    expect(buildBasis({ fin: conflict, src: VANTAGE_SOURCES }).programNote).toContain('monthly model covers 4');
+    const conflicting = buildBasis({ fin: conflict, src: VANTAGE_SOURCES });
+    expect(conflicting.programNote).toContain('monthly model covers 4');
+    expect(editedBasis(conflicting, { gsf: 12001 }).programNote).toContain('price reports 10 homes but the monthly model covers 4');
     expect(check({ price: conflict }).status).toBe('unsupported');
     expect(check({ price: { ...partial, unit_program: { ...partial.unit_program,
       by_type: [{ unit_type: 'studio', units: 3 }, { unit_type: 'studio', units: 7 }] } } }).status).toBe('unsupported');

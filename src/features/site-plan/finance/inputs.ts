@@ -127,6 +127,8 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
       ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}. ${limitNote}`
       : `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`)
     : `${financed} units from the plan, mix sized by the engine from the local rent comps.${limitNote ? ` ${limitNote}` : ''}`;
+  const planStudyNote = recovered || (financed != null && modeled !== financed)
+    ? [programNoteBase, i.plateNote].filter(Boolean).join(' ') : i.plateNote;
   const programNote = `${programNoteBase}${i.plateNote ? ` ${i.plateNote}` : ''}`;
 
   const compFlag = flags.find(f => f.startsWith('rents_from_rent_comps:'));
@@ -219,7 +221,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const exitCap = inputs.exit_cap.value;
   const radius = src.comp_radius_mi ?? 3;
   return {
-    program, programNote, ...(i.plateNote ? { planStudyNote: i.plateNote } : {}), inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
+    program, programNote, ...(planStudyNote ? { planStudyNote } : {}), inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
     recommendations: compRecommendations(src.comps, radius),
     sources: src,
     // the downside and upside move the exit cap by the registry's spreads; other changes are the user's, per case
