@@ -92,6 +92,15 @@ export function chooseEntryFace(
  * without a modeled apron: a driveway mouth, not a drive aisle or parking edge (~40 ft). */
 export const DRIVEWAY_MOUTH_MAX_M = 12;
 
+/** Vehicle kinds a door walk may cross (drive aisle / driveway), matching the frontage
+ * strip's mouth policy. Parking stalls stay hard barriers — a protected corridor does not
+ * run through a stall. Live 451 Ponder plan 823c9300: treating the single drive as a hard
+ * barrier sealed every lawn path (0/3); with drives soft, two doors reach frontage. */
+export function isCrossableDrive(kind: string | undefined): boolean {
+  const k = (kind || '').toLowerCase();
+  return k === 'drive' || k === 'driveway' || k === 'parking-aisle' || k === 'circulation';
+}
+
 function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
   crossing:(x:number,y:number)=>number|null):{walks:FinishedWalk[];gaps:number}{
   const {parcel,frontage,vehicles,buildings,hazards}=site;
@@ -229,8 +238,9 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
   return best;
 }
 
-/** Grades the concept only when it can fit between actual model thresholds
- * and mapped frontage without borrowing the drive or inventing a crossing. */
+/** Grades the concept between model thresholds and mapped frontage. Door walks may
+ * cross a drive / aisle (sidewalk-at-a-driveway) but not parking stalls, and never invent
+ * a crossing where no drive or apron is drawn. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
   publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,
   budgetMs=ENTRY_WALK_BUDGET_MS,maxPops=ENTRY_WALK_MAX_POPS):EntryWalkingPlan{
@@ -252,7 +262,10 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     return da-db;
   });
 
-  const barriers=[...buildings,...hazards,...vehicles], limit=[parcel];
+  // Parking (and buildings/hazards) stay hard. Drives are soft so a corridor can
+  // cross the aisle the way a sidewalk crosses a driveway mouth (live 823c9300).
+  const hardVehicles=vehicles.filter(v=>!isCrossableDrive(v.kind));
+  const barriers=[...buildings,...hazards,...hardVehicles], limit=[parcel];
   const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
   const containsFast=(p:XY,list:readonly Paving[],boxes:readonly Box[])=>
     list.some((o,i)=>inBox(p,boxes[i]!,0.05)&&pointInPolygon(...p,o.polygon));
