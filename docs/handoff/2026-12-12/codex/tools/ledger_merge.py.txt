@@ -1,0 +1,23 @@
+import re,sys
+p=sys.argv[1]; s=open(p).read()
+def rid(l):
+    m=re.match(r"\| ([^|]+?) \|",l); return m.group(1).strip() if m else None
+def fix(m):
+    head=m.group(1).splitlines(); theirs=m.group(2).splitlines()
+    hid={rid(l):l for l in head}
+    out=list(head)
+    for l in theirs:
+        r=rid(l)
+        if r and r not in hid:
+            # insert after the row that precedes it in theirs
+            prev=None
+            for t in theirs:
+                if t==l: break
+                prev=rid(t)
+            idx=next((i for i,h in enumerate(out) if rid(h)==prev), len(out)-1)
+            out.insert(idx+1,l)
+        elif r and r in hid and l!=hid[r] and r.startswith('Last') is False and l.count('|')>=5 and len(l)>len(hid[r]) and 'branch' in l and False:
+            pass
+    return "\n".join(out)+"\n"
+s2,n=re.subn(r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n",fix,s,flags=re.S)
+open(p,'w').write(s2); print("resolved",n)

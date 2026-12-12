@@ -1,0 +1,6 @@
+sha=$1
+for i in $(seq 1 60); do
+  out=$(gh api repos/emruss3/Optimizer/commits/$sha/check-runs --jq '.check_runs[]|"\(.name) \(.status) \(.conclusion)"')
+  if ! echo "$out" | grep -q -v completed && echo "$out" | grep -q build-test && echo "$out" | grep -q fixture-gate && ! echo "$out" | grep -qE ' (queued|in_progress) '; then echo "$out"; exit 0; fi
+  sleep 30
+done; echo "$out"

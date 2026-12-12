@@ -4,6 +4,8 @@ One file per open work item so a fresh Claude Code session can pick it up cold. 
 `docs/handoff/2026-12-10/HANDOFF.md`. Read `CLAUDE.md` first (max out units; work goes to live and is checked on
 live; the grading plan is the basis; one branch and one PR per task).
 
+**Codex and new workers (2026-12-12):** start with [`../2026-12-12/codex/CODEX_HANDOFF.md`](../2026-12-12/codex/CODEX_HANDOFF.md) (current as of 03:30 UTC, `main` at `193440cd`); it supersedes the State column below.
+
 **Snapshot when first written (verified):** `origin/main` at `4561c6d` (2026-12-11, ~11:50 AM CT).  
 **Ownership update (2026-12-11 afternoon CT):** handoff **01 is not for Cursor**. The owner's other session owns
 ground mesh step 8, street subdivisions, the street-hill clip, the Mt View court, 1011 21st Ave N (home count,

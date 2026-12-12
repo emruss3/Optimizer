@@ -1,0 +1,1086 @@
+From 9d3b2fcca88dd7f1588bf7a561ee7d5cbcf56b4f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 17:09:08 +0000
+Subject: [PATCH 1/7] Grading plan reads exactly where it is asked, and faster
+
+The plan's memo (gradeDesigned, gradeSite, the parcel-line tie's plane) kept
+one reading per 1 cm square, keyed by the point rounded to the centimetre, so
+two points in one square read whichever was asked first: within a centimetre
+of a step the plan read one side or the other by read order (4701 Bowfield Dr,
+a square at (73.39, -81.25) read -1.25 m or -1.99 m). exactMemo (planMemo.ts)
+keeps the last point asked in each square and checks the point itself, so a
+reading is always the plan's own value there, with the same memory and hits.
+
+awayFrom (the distance from a point to a building, lot or drive) did the
+inside test and then a square root per edge; it now does both in one pass over
+cached edges with one square root, and reads the ring index for large rings.
+Plan reads, 250,000 distinct points on a fresh grade, CPU ms, median of 5 over
+two rounds: 468 Ponder Pl 1,790 and 1,907 to 1,091 and 1,118; 451 Ponder Pl
+879 and 1,140 to 463 and 561; 4701 Bowfield Dr 870 and 952 to 848 and 1,019
+(noise); 2400 W Heiman St 429 and 473 to 390 and 502 (noise).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ .../site-plan/render3d/parcelLineTie.ts       | 11 +--
+ .../site-plan/render3d/planMemo.test.ts       | 79 +++++++++++++++++++
+ src/features/site-plan/render3d/planMemo.ts   | 30 +++++++
+ src/features/site-plan/render3d/terrain.ts    | 61 ++++++++------
+ 4 files changed, 150 insertions(+), 31 deletions(-)
+ create mode 100644 src/features/site-plan/render3d/planMemo.test.ts
+ create mode 100644 src/features/site-plan/render3d/planMemo.ts
+
+diff --git a/src/features/site-plan/render3d/parcelLineTie.ts b/src/features/site-plan/render3d/parcelLineTie.ts
+index f56c039f..f1967cc6 100644
+--- a/src/features/site-plan/render3d/parcelLineTie.ts
++++ b/src/features/site-plan/render3d/parcelLineTie.ts
+@@ -24,6 +24,7 @@
+  *
+  * A mapped street takes its aprons through frontageGrade (tiePublicFrontage); this takes the rest.
+  */
++import { exactMemo } from './planMemo';
+ type Point = [number, number];
+ type Ring = Point[];
+ 
+@@ -291,7 +292,6 @@ export function tieAtParcelLine(
+     return tx + ty <= 1 ? z00 + (z10 - z00) * tx + (z01 - z00) * ty : z11 + (z01 - z11) * (1 - tx) + (z10 - z11) * (1 - ty);
+   };
+   // the plan reads the court many times at one point (once for each paved area whose tie-in reaches it): kept per cm
+-  const memo = new Map<number, number>();
+   const tiedAt = (x: number, y: number) => {
+     let z = plane(x, y);
+     if (!onSite(x, y)) return z;
+@@ -306,14 +306,7 @@ export function tieAtParcelLine(
+     }
+     return z;
+   };
+-  const tiedPlane = live.length ? (x: number, y: number) => {
+-    const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
+-    const kept = memo.get(key);
+-    if (kept !== undefined) return kept;
+-    const z = tiedAt(x, y);
+-    if (memo.size < 2_000_000) memo.set(key, z);
+-    return z;
+-  } : plane;
++  const tiedPlane = live.length ? exactMemo(tiedAt, 2_000_000) : plane;
+   const ties: ParcelLineTie[] = tied.map(t => {
+     const from = t.point(t.mid, 0), path: Point[] = [from, ...(t.live ? [t.point(t.mid, -t.hold), t.end] : [t.point(t.mid, -1)])];
+     return {
+diff --git a/src/features/site-plan/render3d/planMemo.test.ts b/src/features/site-plan/render3d/planMemo.test.ts
+new file mode 100644
+index 00000000..44eadced
+--- /dev/null
++++ b/src/features/site-plan/render3d/planMemo.test.ts
+@@ -0,0 +1,79 @@
++import { describe, it, expect } from 'vitest';
++import { exactMemo } from './planMemo';
++import { awayFrom } from './terrain';
++
++describe('exactMemo', () => {
++  // a surface that steps 1 m at x = 0.1230: two points 8 mm apart in one centimetre square lie either side of it
++  const step = (x: number) => (x < 0.123 ? 0 : 1);
++
++  it('reads each point exactly, whatever was read before it in its centimetre square', () => {
++    const a = exactMemo(x => step(x)), b = exactMemo(x => step(x));
++    // the same two points in the opposite order
++    expect([a(0.1234, 5), a(0.1226, 5)]).toEqual([1, 0]);
++    expect([b(0.1226, 5), b(0.1234, 5)]).toEqual([0, 1]);
++  });
++
++  it('works a point out once while it stays the last read in its square', () => {
++    let calls = 0;
++    const m = exactMemo((x, y) => { calls++; return x + y; });
++    for (let k = 0; k < 5; k++) expect(m(1.5, 2.25)).toBe(3.75);
++    expect(calls).toBe(1);
++    expect(m(1.501, 2.25)).toBeCloseTo(3.751, 12);
++    expect(m(1.5, 2.25)).toBe(3.75);
++    expect(calls).toBe(3);
++  });
++
++  it('keeps no more squares than its cap, and still reads exactly beyond it', () => {
++    let calls = 0;
++    const m = exactMemo((x, y) => { calls++; return x * 10 + y; }, 2);
++    m(0, 0); m(1, 0); m(2, 0);
++    expect(calls).toBe(3);
++    m(0, 0); m(1, 0);
++    expect(calls).toBe(3);
++    expect(m(2, 0)).toBe(20);
++    expect(calls).toBe(4);
++  });
++});
++
++describe('awayFrom', () => {
++  // the plain scan it replaced: the inside test, then the nearest edge
++  const inside = (x: number, y: number, r: Array<[number, number]>) => {
++    let c = false;
++    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
++      const a = r[i]!, b = r[j]!;
++      if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
++    }
++    return c;
++  };
++  const reference = (x: number, y: number, r: Array<[number, number]>) => {
++    if (inside(x, y, r)) return 0;
++    let best = Infinity;
++    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
++      const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
++      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
++      best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
++    }
++    return best;
++  };
++  let seed = 7;
++  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
++  const star = (n: number, r0: number): Array<[number, number]> => Array.from({ length: n }, (_, k) => {
++    const a = (2 * Math.PI * k) / n, r = r0 * (0.6 + 0.4 * rnd());
++    return [Math.cos(a) * r + 3, Math.sin(a) * r - 2];
++  });
++
++  it('reads what the plain scan reads, for small rings and for large indexed ones, inside, near and far', () => {
++    for (const ring of [star(4, 10), star(9, 12), star(40, 30), star(120, 50), [[0, 0], [5, 0], [5, 5], [0, 5]] as Array<[number, number]>]) {
++      for (let k = 0; k < 400; k++) {
++        const x = 3 + (rnd() - 0.5) * 220, y = -2 + (rnd() - 0.5) * 220;
++        expect(awayFrom(x, y, ring)).toBeCloseTo(reference(x, y, ring), 9);
++      }
++      // on a vertex and on an edge
++      expect(awayFrom(ring[0]![0], ring[0]![1], ring)).toBeCloseTo(0, 12);
++    }
++  });
++
++  it('reads no ring as infinitely far', () => {
++    expect(awayFrom(1, 1, [])).toBe(Infinity);
++  });
++});
+diff --git a/src/features/site-plan/render3d/planMemo.ts b/src/features/site-plan/render3d/planMemo.ts
+new file mode 100644
+index 00000000..21b8e03d
+--- /dev/null
++++ b/src/features/site-plan/render3d/planMemo.ts
+@@ -0,0 +1,30 @@
++/**
++ * A surface read through a memo: a point asked again reads what it read before, without working it out again. Exact: the
++ * value at a point is always the surface's own value there. (The memo was keyed by the point rounded to the centimetre, so
++ * two points in one 1 cm square read whichever was asked first: within a centimetre of a step the plan read one side or
++ * the other by the order it was asked in, a square at 4701 Bowfield Dr (73.39, -81.25) reading -1.25 m or -1.99 m.)
++ * Points are kept by their centimetre square, the last point asked in each; at most `cap` squares are kept.
++ */
++export function exactMemo(f: (x: number, y: number) => number, cap = 3_000_000): (x: number, y: number) => number {
++  const slots = new Map<number, number>();
++  let xs = new Float64Array(1 << 12), ys = new Float64Array(1 << 12), hs = new Float64Array(1 << 12), n = 0;
++  return (x, y) => {
++    const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
++    const k = slots.get(key);
++    if (k !== undefined) {
++      if (xs[k] === x && ys[k] === y) return hs[k]!;
++      const h = f(x, y);
++      xs[k] = x; ys[k] = y; hs[k] = h;
++      return h;
++    }
++    const h = f(x, y);
++    if (n < cap) {
++      if (n === xs.length) {
++        const grow = (a: Float64Array) => { const b = new Float64Array(a.length * 2); b.set(a); return b; };
++        xs = grow(xs); ys = grow(ys); hs = grow(hs);
++      }
++      xs[n] = x; ys[n] = y; hs[n] = h; slots.set(key, n++);
++    }
++    return h;
++  };
++}
+diff --git a/src/features/site-plan/render3d/terrain.ts b/src/features/site-plan/render3d/terrain.ts
+index 0e84ceb8..9c2fc7c9 100644
+--- a/src/features/site-plan/render3d/terrain.ts
++++ b/src/features/site-plan/render3d/terrain.ts
+@@ -3,6 +3,7 @@ import { designEntryWalking, type EntrySite, type EntryWalkingPlan } from './ent
+ import { fitSidewalk, sectionWalk, walkGround, type FinishedWalk } from './walkGrading';
+ import { tiePublicFrontage, type FrontageGrade } from './frontageGrade';
+ import { tieAtParcelLine, type ParcelLineApron, type ParcelLineTie } from './parcelLineTie';
++import { exactMemo } from './planMemo';
+ // The real ground under the model: the parcel's sampled elevations (USGS 3DEP,
+ // a 20 ft grid over the parcel and a 100 ft margin, NAVD88 feet) as a surface
+ // the model's flat parts are laid over and its buildings are seated on.
+@@ -1370,20 +1371,17 @@ export function gradeDesigned(
+     const x = gx0 + i * step, y = gy0 + j * step, h = designed(x, y), e = survey.heightAt(x, y);
+     cut = Math.max(cut, e - h); fill = Math.max(fill, h - e);
+   }
+-  // exact at each point (a lattice would blend the curb into the gutter), remembered once asked
+-  const memo = new Map<number, number>();
++  // exact at each point (a lattice would blend the curb into the gutter), remembered once asked (exactMemo)
+   // no grading off the property (owner, 12-08: "If you have to grade off the property, that means the site doesn't
+   // balance"): beyond the line the ground is the survey, except the street section where it runs out to the public road; a
+   // tie-in cut off at the line is a step there, and the step becomes a wall
+   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
++  const remembered = exactMemo(designed);
+   const shaped = (x: number, y: number): number => {
+     if (x < gx0 || y < gy0 || x > gx1 || y > gy1) return survey.heightAt(x, y);
+     // the street runs out to the public road with its curb, walk and planting strip: the whole section is built
+     if (siteRing && !ringInside(x, y, siteRing)) { const st = street(x, y); if (!st.inside && st.dOut > std.verge.widthM + 0.05) return survey.heightAt(x, y); }
+-    const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
+-    let h = memo.get(key);
+-    if (h === undefined) { h = designed(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
+-    return h;
++    return remembered(x, y);
+   };
+   const terrain: Terrain = { ...survey, heightAt: shaped, elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT };
+   const padList = buildings.map((bd, i) => ({
+@@ -1430,17 +1428,42 @@ export function within(x: number, y: number, ring: Array<[number, number]>): boo
+   return inside;
+ }
+ 
+-/** How far a point is outside a ring, metres; 0 inside it. */
+-export function awayFrom(x: number, y: number, ring: Array<[number, number]>): number {
+-  if (within(x, y, ring)) return 0;
+-  let best = Infinity;
++/** A ring's edges, kept once worked out: per edge its start x, y, its end x, y, its run dx, dy and the run's squared length
++ *  (1 for none). */
++const ringEdgeRuns = new WeakMap<object, Float64Array>();
++function edgeRuns(ring: AnyRing): Float64Array {
++  let e = ringEdgeRuns.get(ring);
++  if (e && e.length === ring.length * 7) return e;
++  e = new Float64Array(ring.length * 7);
+   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+-    const a = ring[j]!, b = ring[i]!;
+-    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+-    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
++    const a = ring[j]!, b = ring[i]!, dx = b[0] - a[0], dy = b[1] - a[1];
++    e.set([a[0], a[1], b[0], b[1], dx, dy, dx * dx + dy * dy || 1], i * 7);
+   }
+-  return best;
++  ringEdgeRuns.set(ring, e);
++  return e;
++}
++/** How far a point is outside a ring, metres; 0 inside it. One pass over the edges for both the inside test (as within)
++ *  and the nearest edge, the distance taken once (it ran the inside test, then a square root for every edge: half the
++ *  3D's time at 468 Ponder Pl went here). A ring with an index reads it, exactly as the full scan within its range. */
++export function awayFrom(x: number, y: number, ring: Array<[number, number]>): number {
++  const ix = ringIndex(ring);
++  if (ix) {
++    if (within(x, y, ring)) return 0;
++    const d = indexedEdgeDistance(x, y, ring, ix);
++    if (d < RING_DISTANCE_EXACT_M) return d;
++  }
++  const e = edgeRuns(ring);
++  if (!e.length) return Infinity;
++  let inside = false, best = Infinity, bx = 0, by = 0;
++  for (let k = 0; k < e.length; k += 7) {
++    const ax = e[k]!, ay = e[k + 1]!, ex1 = e[k + 2]!, ey1 = e[k + 3]!, dx = e[k + 4]!, dy = e[k + 5]!;
++    // (the inside test of within, edge by edge)
++    if (!ix && (ey1 > y) !== (ay > y) && x < ((ax - ex1) * (y - ey1)) / (ay - ey1) + ex1) inside = !inside;
++    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / e[k + 6]!));
++    const ox = x - (ax + dx * t), oy = y - (ay + dy * t), q = ox * ox + oy * oy;
++    if (q < best) { best = q; bx = ox; by = oy; }
++  }
++  return inside ? 0 : Math.hypot(bx, by);
+ }
+ 
+ /**
+@@ -1783,15 +1806,9 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring:
+     }
+   }
+ 
+-  const memo = new Map<number, number>();
+   const terrain: Terrain = {
+     ...survey,
+-    heightAt: (x, y) => {
+-      const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
+-      let h = memo.get(key);
+-      if (h === undefined) { h = shaped(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
+-      return h;
+-    },
++    heightAt: exactMemo(shaped),
+     elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT,
+   };
+   const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
+-- 
+2.43.0
+
+
+From 454947dfe23a989e40e926004764f1fa766cbc3e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 17:55:16 +0000
+Subject: [PATCH 2/7] Grading plan: where tie-ins cannot meet, stay within all
+ of them as nearly as the nearest allows
+
+gradeDesigned, where the tie-ins of two finished surfaces cannot meet, took the
+nearest surface's band alone: at 4701 Bowfield Dr beside wall 157, in deep
+fill, the driveway's fill slope was nearest and its lower bound put the ground
+20 in under both the street's fill slope and the pad's slope-away band, a
+trough that ended in a 12 to 17 in step on no wall where the street became the
+nearer. tieInConflict keeps the nearest band and, within it, holds the ground
+between the lowest ceiling and the highest floor of all the tie-ins, as near
+the existing ground as that leaves. Every band reaches into that range, so the
+nearest is always kept (a pad's slope-away band beside the pad); where the
+nearest changes the ground steps by no more than the conflict itself, and where
+the tie-ins begin to conflict it meets the ground beside without a step. No wall
+is added; 84 wall pieces at Bowfield and 11 at 2400 W Heiman St are no longer
+needed.
+
+Harness, mesh on (GROUND_MESH=1), against the previous commit: plan steps
+over 6 in on no line 287 to 226 (Bowfield), 251 to 110 (W Heiman), 47 to 16
+(Union Hill); off its line 108 to 104, 132 to 101, 3 to 1. Wall p95 (ground
+within 3 ft of a wall against the plan) 0.38 to 0.38 in, 0.37 to 0.33 in,
+0.25 to 0.25 in. T1b max 21.5 to 14.2 in, 21.1 to 11.9 in, 12.4 to 3.8 in;
+T1b p99 at Bowfield (Review) 1.6 to 1.7 in. The other five plans are unchanged.
+Takeoff: Bowfield wall face 8,471 to 7,416 sq ft (2,162 to 1,884 ft), cut
+16,816 to 16,856 cu yd, fill 30,788 to 30,833 cu yd; W Heiman wall face 1,253
+to 1,154 sq ft (554 to 518 ft), cut 10,734 to 10,737, fill 12,052 to 12,054;
+Union Hill cut 1,197 to 1,199. Homes unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/render3d/terrain.ts    | 16 +++++-
+ .../site-plan/render3d/tieInConflict.test.ts  | 56 +++++++++++++++++++
+ 2 files changed, 70 insertions(+), 2 deletions(-)
+ create mode 100644 src/features/site-plan/render3d/tieInConflict.test.ts
+
+diff --git a/src/features/site-plan/render3d/terrain.ts b/src/features/site-plan/render3d/terrain.ts
+index 9c2fc7c9..77a43c33 100644
+--- a/src/features/site-plan/render3d/terrain.ts
++++ b/src/features/site-plan/render3d/terrain.ts
+@@ -289,6 +289,15 @@ export function padTieIn(z: number, d: number, run = TIE_IN_RUN): [number, numbe
+   const edge = z - SLOPE_AWAY_GRADE * SLOPE_AWAY_M, r = d - SLOPE_AWAY_M;
+   return [edge - r / run, edge + r / run];
+ }
++/** Where two finished surfaces' tie-ins cannot meet (the ground must stand above one's slope and below the other's), the
++ *  finished ground at a point: inside the nearest surface's own band, and within that as nearly within what every tie-in
++ *  allows as it can be (between the lowest ceiling `hi` and the highest floor `lo` of all of them), as near the existing
++ *  ground `e` as that leaves. Every band reaches into [hi, lo], so the nearest is always kept; where the nearest surface
++ *  changes the ground steps by no more than the conflict itself, `lo` less `hi`, and where the tie-ins begin to conflict
++ *  (`lo` = `hi`) it meets the ground beside without a step. `near` is the nearest surface's band [low, high], metres. */
++export function tieInConflict(e: number, lo: number, hi: number, near: { lo: number; hi: number }): number {
++  return Math.min(Math.min(lo, near.hi), Math.max(Math.max(hi, near.lo), e));
++}
+ /** How far a tie-in is searched before the ground is left as it is, metres
+  *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
+ export const TIE_IN_REACH_M = 60 * 0.3048;
+@@ -1354,8 +1363,11 @@ export function gradeDesigned(
+       if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); holdBand(zl, zh, d); }
+     }
+     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
+-    // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
+-    if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
++    // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads), held within
++    // what the others allow as nearly as its band lets it (tieInConflict). It took the nearer surface's band alone, so
++    // beside a driveway's fill slope the ground fell 20 in under both the street's fill slope and the pad's slope-away
++    // band, a step on no wall where the street became the nearer (4701 Bowfield Dr, beside wall 157)
++    if (lo > hi) return tieInConflict(e, lo, hi, { lo: nearLo, hi: nearHi });
+     return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
+   };
+   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
+diff --git a/src/features/site-plan/render3d/tieInConflict.test.ts b/src/features/site-plan/render3d/tieInConflict.test.ts
+new file mode 100644
+index 00000000..01d151cc
+--- /dev/null
++++ b/src/features/site-plan/render3d/tieInConflict.test.ts
+@@ -0,0 +1,56 @@
++import { describe, it, expect } from 'vitest';
++import { gradeDesigned, tieInConflict, padTieIn, type Terrain } from './terrain';
++import { FT } from './shots';
++
++const IN = 0.0254;
++
++describe('where tie-ins cannot meet, the ground keeps the nearest band and stays within the others as nearly as it can (tieInConflict)', () => {
++  // 4701 Bowfield Dr, beside wall 157: deep fill (the existing ground far below), a driveway's fill slope nearest, the
++  // street's fill slope and a pad's slope-away band a little farther. The driveway's band alone put the ground 20 in under
++  // both of the others, a step on no wall where the street became the nearest.
++  const ramp = { lo: -124.8 * IN, hi: -62.1 * IN }, street = { lo: -106 * IN, hi: -43 * IN }, pad = { lo: -110.6 * IN, hi: -110.6 * IN };
++  const lo = Math.max(ramp.lo, street.lo, pad.lo), hi = Math.min(ramp.hi, street.hi, pad.hi), e = -165.7 * IN;
++
++  it('holds the ground between the lowest ceiling and the highest floor, inside the nearest band', () => {
++    const z = tieInConflict(e, lo, hi, ramp);
++    expect(lo).toBeGreaterThan(hi);
++    expect(z).toBeGreaterThanOrEqual(hi - 1e-9);
++    expect(z).toBeLessThanOrEqual(lo + 1e-9);
++    expect(z).toBeGreaterThanOrEqual(ramp.lo);
++    expect(z).toBeLessThanOrEqual(ramp.hi);
++    // (the nearest band's own clamp read -124.8 in, 14 in under the pad's band)
++    expect(z).toBeCloseTo(-110.6 * IN, 6);
++  });
++
++  it('steps where the nearest surface changes by no more than the conflict', () => {
++    const zr = tieInConflict(e, lo, hi, ramp), zs = tieInConflict(e, lo, hi, street), zp = tieInConflict(e, lo, hi, pad);
++    for (const [a, b] of [[zr, zs], [zs, zp], [zr, zp]] as const) expect(Math.abs(a - b)).toBeLessThanOrEqual(lo - hi + 1e-9);
++    // the pad's band is kept exactly beside the pad
++    expect(zp).toBeCloseTo(pad.lo, 9);
++  });
++
++  it('meets the ground beside without a step where the tie-ins begin to conflict', () => {
++    const at = -100 * IN;
++    for (const near of [{ lo: at - 1, hi: at }, { lo: at, hi: at + 1 }]) expect(tieInConflict(-200 * IN, at + 1e-7, at, near)).toBeCloseTo(at, 5);
++  });
++});
++
++describe('two pads whose slope-away bands conflict keep their own bands to the line between them', () => {
++  // ground 10 ft down; two houses on the engine's pads 2 ft 6 in apart in height, 4 m apart, no street in reach. Between
++  // them the pads' slope-away bands conflict; each side keeps its own pad's band (a wall's step on the line between)
++  const low = { heightAt: () => -10 * FT, outside: () => 0, zeroFt: 500, elevationFt: () => 490, source: 'test', samples: 100 } as unknown as Terrain;
++  const a = { id: 'a', ring: [[0, 0], [10, 0], [10, 10], [0, 10]] as Array<[number, number]> };
++  const b = { id: 'b', ring: [[14, 0], [24, 0], [24, 10], [14, 10]] as Array<[number, number]> };
++  const g = gradeDesigned(low, [a, b], [], [], [], undefined, { padFt: { a: 501, b: 503.5 } });
++  const h = (x: number) => g.terrain.heightAt(x, 5);
++  const zA = 1 * FT, zB = 3.5 * FT;
++
++  it('keeps each pad and its slope-away band right up to the line between them', () => {
++    expect(h(5)).toBeCloseTo(zA, 9);
++    expect(h(19)).toBeCloseTo(zB, 9);
++    for (const d of [0.5, 1, 1.9]) {
++      expect(h(10 + d)).toBeCloseTo(padTieIn(zA, d)[0], 9);
++      expect(h(14 - d)).toBeCloseTo(padTieIn(zB, d)[0], 9);
++    }
++  });
++});
+-- 
+2.43.0
+
+
+From 6fd799ec1010f1ad34cb8f32d7d1070d8209bc15 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 19:01:37 +0000
+Subject: [PATCH 3/7] Revert the tie-in conflict rule (454947df)
+
+It moved the plan wherever two tie-ins conflict, and with it the 60 ft reach where a
+tie-in ends became a step. Against fadb79dc at 4701 Bowfield Dr it raised the worst
+drawn-against-plan figure with the mesh off (85.8 to 86.5 in) and the wall p95 (50.45 to
+51.24 in), and drew a 65 in step on no line near (-83.0, 101.2). Item 1 is taken up again
+by the step-wall commits that follow.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/render3d/terrain.ts    | 16 +-----
+ .../site-plan/render3d/tieInConflict.test.ts  | 56 -------------------
+ 2 files changed, 2 insertions(+), 70 deletions(-)
+ delete mode 100644 src/features/site-plan/render3d/tieInConflict.test.ts
+
+diff --git a/src/features/site-plan/render3d/terrain.ts b/src/features/site-plan/render3d/terrain.ts
+index 77a43c33..9c2fc7c9 100644
+--- a/src/features/site-plan/render3d/terrain.ts
++++ b/src/features/site-plan/render3d/terrain.ts
+@@ -289,15 +289,6 @@ export function padTieIn(z: number, d: number, run = TIE_IN_RUN): [number, numbe
+   const edge = z - SLOPE_AWAY_GRADE * SLOPE_AWAY_M, r = d - SLOPE_AWAY_M;
+   return [edge - r / run, edge + r / run];
+ }
+-/** Where two finished surfaces' tie-ins cannot meet (the ground must stand above one's slope and below the other's), the
+- *  finished ground at a point: inside the nearest surface's own band, and within that as nearly within what every tie-in
+- *  allows as it can be (between the lowest ceiling `hi` and the highest floor `lo` of all of them), as near the existing
+- *  ground `e` as that leaves. Every band reaches into [hi, lo], so the nearest is always kept; where the nearest surface
+- *  changes the ground steps by no more than the conflict itself, `lo` less `hi`, and where the tie-ins begin to conflict
+- *  (`lo` = `hi`) it meets the ground beside without a step. `near` is the nearest surface's band [low, high], metres. */
+-export function tieInConflict(e: number, lo: number, hi: number, near: { lo: number; hi: number }): number {
+-  return Math.min(Math.min(lo, near.hi), Math.max(Math.max(hi, near.lo), e));
+-}
+ /** How far a tie-in is searched before the ground is left as it is, metres
+  *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
+ export const TIE_IN_REACH_M = 60 * 0.3048;
+@@ -1363,11 +1354,8 @@ export function gradeDesigned(
+       if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); holdBand(zl, zh, d); }
+     }
+     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
+-    // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads), held within
+-    // what the others allow as nearly as its band lets it (tieInConflict). It took the nearer surface's band alone, so
+-    // beside a driveway's fill slope the ground fell 20 in under both the street's fill slope and the pad's slope-away
+-    // band, a step on no wall where the street became the nearer (4701 Bowfield Dr, beside wall 157)
+-    if (lo > hi) return tieInConflict(e, lo, hi, { lo: nearLo, hi: nearHi });
++    // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
++    if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
+     return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
+   };
+   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
+diff --git a/src/features/site-plan/render3d/tieInConflict.test.ts b/src/features/site-plan/render3d/tieInConflict.test.ts
+deleted file mode 100644
+index 01d151cc..00000000
+--- a/src/features/site-plan/render3d/tieInConflict.test.ts
++++ /dev/null
+@@ -1,56 +0,0 @@
+-import { describe, it, expect } from 'vitest';
+-import { gradeDesigned, tieInConflict, padTieIn, type Terrain } from './terrain';
+-import { FT } from './shots';
+-
+-const IN = 0.0254;
+-
+-describe('where tie-ins cannot meet, the ground keeps the nearest band and stays within the others as nearly as it can (tieInConflict)', () => {
+-  // 4701 Bowfield Dr, beside wall 157: deep fill (the existing ground far below), a driveway's fill slope nearest, the
+-  // street's fill slope and a pad's slope-away band a little farther. The driveway's band alone put the ground 20 in under
+-  // both of the others, a step on no wall where the street became the nearest.
+-  const ramp = { lo: -124.8 * IN, hi: -62.1 * IN }, street = { lo: -106 * IN, hi: -43 * IN }, pad = { lo: -110.6 * IN, hi: -110.6 * IN };
+-  const lo = Math.max(ramp.lo, street.lo, pad.lo), hi = Math.min(ramp.hi, street.hi, pad.hi), e = -165.7 * IN;
+-
+-  it('holds the ground between the lowest ceiling and the highest floor, inside the nearest band', () => {
+-    const z = tieInConflict(e, lo, hi, ramp);
+-    expect(lo).toBeGreaterThan(hi);
+-    expect(z).toBeGreaterThanOrEqual(hi - 1e-9);
+-    expect(z).toBeLessThanOrEqual(lo + 1e-9);
+-    expect(z).toBeGreaterThanOrEqual(ramp.lo);
+-    expect(z).toBeLessThanOrEqual(ramp.hi);
+-    // (the nearest band's own clamp read -124.8 in, 14 in under the pad's band)
+-    expect(z).toBeCloseTo(-110.6 * IN, 6);
+-  });
+-
+-  it('steps where the nearest surface changes by no more than the conflict', () => {
+-    const zr = tieInConflict(e, lo, hi, ramp), zs = tieInConflict(e, lo, hi, street), zp = tieInConflict(e, lo, hi, pad);
+-    for (const [a, b] of [[zr, zs], [zs, zp], [zr, zp]] as const) expect(Math.abs(a - b)).toBeLessThanOrEqual(lo - hi + 1e-9);
+-    // the pad's band is kept exactly beside the pad
+-    expect(zp).toBeCloseTo(pad.lo, 9);
+-  });
+-
+-  it('meets the ground beside without a step where the tie-ins begin to conflict', () => {
+-    const at = -100 * IN;
+-    for (const near of [{ lo: at - 1, hi: at }, { lo: at, hi: at + 1 }]) expect(tieInConflict(-200 * IN, at + 1e-7, at, near)).toBeCloseTo(at, 5);
+-  });
+-});
+-
+-describe('two pads whose slope-away bands conflict keep their own bands to the line between them', () => {
+-  // ground 10 ft down; two houses on the engine's pads 2 ft 6 in apart in height, 4 m apart, no street in reach. Between
+-  // them the pads' slope-away bands conflict; each side keeps its own pad's band (a wall's step on the line between)
+-  const low = { heightAt: () => -10 * FT, outside: () => 0, zeroFt: 500, elevationFt: () => 490, source: 'test', samples: 100 } as unknown as Terrain;
+-  const a = { id: 'a', ring: [[0, 0], [10, 0], [10, 10], [0, 10]] as Array<[number, number]> };
+-  const b = { id: 'b', ring: [[14, 0], [24, 0], [24, 10], [14, 10]] as Array<[number, number]> };
+-  const g = gradeDesigned(low, [a, b], [], [], [], undefined, { padFt: { a: 501, b: 503.5 } });
+-  const h = (x: number) => g.terrain.heightAt(x, 5);
+-  const zA = 1 * FT, zB = 3.5 * FT;
+-
+-  it('keeps each pad and its slope-away band right up to the line between them', () => {
+-    expect(h(5)).toBeCloseTo(zA, 9);
+-    expect(h(19)).toBeCloseTo(zB, 9);
+-    for (const d of [0.5, 1, 1.9]) {
+-      expect(h(10 + d)).toBeCloseTo(padTieIn(zA, d)[0], 9);
+-      expect(h(14 - d)).toBeCloseTo(padTieIn(zB, d)[0], 9);
+-    }
+-  });
+-});
+-- 
+2.43.0
+
+
+From 0a720a6464f382c8310f8b746c8ec7a865cde3a0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 19:17:02 +0000
+Subject: [PATCH 4/7] Tests: gradeDesigned and gradeSite read the plan exactly,
+ in either order
+
+Two points 9.8 mm apart in one centimetre square, either side of the plan's step (two
+pads' tie-ins in gradeDesigned, a fill cut off at the property line in gradeSite), read
+in both orders on fresh plans. Both tests fail with either call site put back to the
+centimetre-rounded memo (the planMemo tests alone did not catch that).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ .../site-plan/render3d/planReads.test.ts      | 37 +++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+ create mode 100644 src/features/site-plan/render3d/planReads.test.ts
+
+diff --git a/src/features/site-plan/render3d/planReads.test.ts b/src/features/site-plan/render3d/planReads.test.ts
+new file mode 100644
+index 00000000..5d783d16
+--- /dev/null
++++ b/src/features/site-plan/render3d/planReads.test.ts
+@@ -0,0 +1,37 @@
++import { describe, it, expect } from 'vitest';
++import { gradeDesigned, gradeSite, type Terrain } from './terrain';
++import { FT } from './shots';
++
++type P = [number, number];
++
++describe('the grading plan reads exactly where it is asked, in either order', () => {
++  // two points 9.8 mm apart in one centimetre square either side of the plan's step: the memo kept the first read for
++  // the whole square, so the second read the first one's side of the step
++  const both = (read: () => (x: number, y: number) => number, x0: number, x1: number, y: number) => {
++    // the step, found on a plan of its own (so the reads below are each the first in their square)
++    const probe = read();
++    let a = x0, b = x1;
++    for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if (Math.abs(probe(m, y) - probe(a, y)) > Math.abs(probe(b, y) - probe(m, y))) b = m; else a = m; }
++    const q = Math.round(((a + b) / 2) * 100) / 100, l = q - 0.0049, r = q + 0.0049;
++    const one = read(), two = read();
++    const lr = [one(l, y), one(r, y)], rl = [two(r, y), two(l, y)];
++    return { lr, rl };
++  };
++
++  it('in gradeDesigned', () => {
++    const low = { heightAt: () => -10 * FT, outside: () => 0, zeroFt: 500, elevationFt: () => 490, source: 'test', samples: 100 } as unknown as Terrain;
++    const a = { id: 'a', ring: [[0, 0], [10, 0], [10, 10], [0, 10]] as P[] }, b = { id: 'b', ring: [[14, 0], [24, 0], [24, 10], [14, 10]] as P[] };
++    const { lr, rl } = both(() => gradeDesigned(low, [a, b], [], [], [], undefined, { padFt: { a: 501, b: 503.5 } }).terrain.heightAt, 10.5, 13.5, 5);
++    expect(Math.abs(lr[1]! - lr[0]!)).toBeGreaterThan(0.1);
++    expect(rl).toEqual([lr[1], lr[0]]);
++  });
++
++  it('in gradeSite', () => {
++    const low = { heightAt: () => -10 * FT, outside: () => 0, zeroFt: 500, elevationFt: () => 490, source: 'test', samples: 100 } as unknown as Terrain;
++    // a pad filled 11 ft over the survey, the property line 2 m off it: the fill's tie-in is cut off at the line
++    const site: P[] = [[-30, -30], [12, -30], [12, 30], [-30, 30]];
++    const { lr, rl } = both(() => gradeSite(low, [{ id: 'a', ring: [[0, 0], [10, 0], [10, 10], [0, 10]] }], [], [], { padFt: { a: 501 } }, { site }).terrain.heightAt, 11, 13, 5);
++    expect(Math.abs(lr[1]! - lr[0]!)).toBeGreaterThan(0.1);
++    expect(rl).toEqual([lr[1], lr[0]]);
++  });
++});
+-- 
+2.43.0
+
+
+From b2ba6dc76d7bbebae616af2ebcfb7c084096b0a9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 19:17:03 +0000
+Subject: [PATCH 5/7] Grading plan: each wall stands where the plan steps, and
+ every step that must be a wall has one
+
+stepWalls found a wall wherever two neighbouring 1 m cells differ by more than 2 ft (or by
+more than the tie-in slope at the property line), and put a 1 m piece on the cells' own
+edge. A step at a slant became a staircase of pieces round it: the ground stepped on the
+slant line between the pieces, and the staircase was longer than the wall. And a step
+under 2 ft between tie-ins that cannot meet had no wall at all.
+
+- Each piece runs through the points where the plan steps between the cell centres
+  (found to a fraction of a millimetre), square by square of four cell centres, as a
+  contour is traced; inside a square the wall follows the step round a bend (it cut the
+  corner of the property line at 0 Union Hill Rd (-32.6, -55.1) by 6 in), and two steps
+  on the property line are joined along the line itself, round its corners.
+- A step between tie-ins that cannot meet is a wall down to 8 in (as the 3D draws a
+  wall), and so is a tie-in cut off at the property line: 12 to 17 in past the end of
+  wall 157 at 4701 Bowfield Dr, two pads 18 in apart in height, 7 to 9 in along the line
+  at (25.8, -120.9) had none. gradeDesigned tells stepWalls where the tie-ins cannot
+  meet (unmet). A step the grading could remove within its slope limits (the back of a
+  walk, the end of a tie-in's 60 ft reach) is not walled.
+- Piece lengths are kept to 0.01 ft (tenths summed over many short pieces drifted).
+
+The plan's heights do not change; only where the walls stand, their length and face.
+stepWalls is exported for its tests (stepWalls.test.ts); each test fails with its part
+of this put back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ .../site-plan/render3d/stepWalls.test.ts      | 100 +++++++++++++
+ src/features/site-plan/render3d/terrain.ts    | 135 ++++++++++++++++--
+ 2 files changed, 221 insertions(+), 14 deletions(-)
+ create mode 100644 src/features/site-plan/render3d/stepWalls.test.ts
+
+diff --git a/src/features/site-plan/render3d/stepWalls.test.ts b/src/features/site-plan/render3d/stepWalls.test.ts
+new file mode 100644
+index 00000000..ded99b98
+--- /dev/null
++++ b/src/features/site-plan/render3d/stepWalls.test.ts
+@@ -0,0 +1,100 @@
++import { describe, it, expect } from 'vitest';
++import { stepWalls, wallPathLengthM, gradeDesigned, type Terrain } from './terrain';
++import { FT } from './shots';
++
++type P = [number, number];
++const flat = () => 0;
++const open = () => false;
++const box: ReadonlyArray<readonly [number, number, number, number]> = [[-10, 10, -10, 20]];
++const pointsOf = (walls: ReturnType<typeof stepWalls>) => walls.flatMap(w => w.path);
++
++describe('a wall stands where the plan steps (stepWalls)', () => {
++  // the plan steps 1.2 m along a slanting line, x + 0.4 y = 3.3: the 1 m cells' own edges make a staircase round it
++  const off = (q: P) => Math.abs(q[0] + 0.4 * q[1] - 3.3) / Math.hypot(1, 0.4);
++  const slant = (x: number, y: number) => (x + 0.4 * y > 3.3 ? 1.2 : 0);
++
++  it('runs through the points where the plan steps, not on the cells\' edges', () => {
++    const walls = stepWalls(slant, box, open, 3, [], flat);
++    expect(walls.length).toBeGreaterThan(10);
++    // (away from the box's ends, where a wall's end runs to the middle of its last square)
++    const inner = pointsOf(walls).filter(q => q[1] > -8 && q[1] < 18);
++    expect(inner.length).toBeGreaterThan(20);
++    for (const q of inner) expect(off(q)).toBeLessThan(0.002);
++  });
++
++  it('is as long as the step, not the staircase round it', () => {
++    const walls = stepWalls(slant, [[-10, 10, -5, 5]], open, 3, [], flat);
++    const length = walls.reduce((t, w) => t + wallPathLengthM(w.path), 0);
++    // the line across the cells from y = -5 to 6 is 11.85 m; the staircase round it was 16.4 m
++    expect(length).toBeGreaterThan(11);
++    expect(length).toBeLessThan(13.5);
++    expect(walls.reduce((t, w) => t + w.length_ft, 0)).toBeCloseTo(length / 0.3048, 1);
++  });
++
++  it('walls a step between tie-ins that cannot meet down to 8 in', () => {
++    // a step on x = 0.3 that falls from 1 m at y = 0 to nothing at y = 10: the cells differ by 2 ft or more only to y = 4
++    const h = (y: number) => Math.max(0, Math.min(1, 1 - 0.1 * y));
++    const taper = (x: number, y: number) => (x > 0.3 ? h(y) : 0);
++    const ys = pointsOf(stepWalls(taper, box, open, 3, [], flat, null, () => true)).map(q => q[1]);
++    expect(Math.max(...ys)).toBeGreaterThan(7);
++    expect(Math.max(...ys)).toBeLessThan(9);
++  });
++
++  it('walls a step under 2 ft only between tie-ins that cannot meet', () => {
++    // the same step where the ground could be graded out (the back of a walk, a tie-in's reach): left to the grading
++    const taper = (x: number, y: number) => (x > 0.3 ? Math.max(0, Math.min(1, 1 - 0.1 * y)) : 0);
++    const ys = pointsOf(stepWalls(taper, box, open, 3, [], flat, null, () => false)).map(q => q[1]);
++    expect(Math.max(...ys)).toBeLessThan(5);
++    // and where they cannot meet on one side of y = 6 only, to y = 6
++    const half = pointsOf(stepWalls(taper, box, open, 3, [], flat, null, (_x, y) => y < 6)).map(q => q[1]);
++    expect(Math.max(...half)).toBeGreaterThan(5);
++    expect(Math.max(...half)).toBeLessThan(6.6);
++  });
++
++  it('follows a step round a corner inside a square of four cell centres', () => {
++    // the plan steps 1 m on two lines that meet at (0.2, 0.1): the straight line between the step's points on the
++    // square's sides passed 10 in from the corner
++    const corner = (x: number, y: number) => (x > 0.2 && y > 0.1 ? 1 : 0);
++    const pts = pointsOf(stepWalls(corner, [[-6, 6, -6, 6]], open, 3, [], flat));
++    expect(Math.min(...pts.map(q => Math.hypot(q[0] - 0.2, q[1] - 0.1)))).toBeLessThan(0.05);
++    // (within 3/8 in: the middle of a stretch that crosses the corner between two points found on its two lines)
++    for (const q of pts.filter(q => Math.abs(q[0]) < 5 && Math.abs(q[1]) < 5)) expect(Math.min(Math.abs(q[0] - 0.2), Math.abs(q[1] - 0.1))).toBeLessThan(0.01);
++  });
++
++  it('walls a tie-in cut off at the property line down to 8 in', () => {
++    // a step of 10 in on the line, under the tie-in slope's 14 in between the cells: it had no wall; one of 6 in has none
++    const line: P[] = [[-20, -20], [20, -20], [20, 2.35], [-20, 6.85]];
++    const below = (x: number, y: number) => y < 2.35 + (6.85 - 2.35) * (20 - x) / 40;
++    for (const [h, any] of [[0.254, true], [0.15, false]] as const) {
++      const walls = stepWalls((x, y) => (below(x, y) ? h : 0), [[-8, 8, -4, 12]], open, 3, [], flat, line);
++      expect(walls.length > 0).toBe(any);
++      for (const q of pointsOf(walls).filter(q => Math.abs(q[0]) < 7)) expect(below(q[0], q[1] - 0.002) && !below(q[0], q[1] + 0.002)).toBe(true);
++    }
++  });
++
++  it('follows the property line round its corner', () => {
++    // the ground inside the line filled 1 m, the survey outside: the line turns at (5.3, 5.7)
++    const site: P[] = [[-20, -20], [5.3, -20], [5.3, 5.7], [-20, 5.7]];
++    const inside = (x: number, y: number) => x < 5.3 && y < 5.7;
++    const walls = stepWalls((x, y) => (inside(x, y) ? 1 : 0), [[-5, 15, -5, 15]], open, 3, [], flat, site);
++    const pts = pointsOf(walls);
++    expect(pts.some(q => q[0] === 5.3 && q[1] === 5.7)).toBe(true);
++    // (away from the box's ends)
++    for (const q of pts.filter(q => q[0] > -4 && q[1] > -4)) expect(Math.min(Math.abs(q[0] - 5.3), Math.abs(q[1] - 5.7))).toBeLessThan(0.002);
++  });
++});
++
++describe('gradeDesigned walls a step between pads whose tie-ins cannot meet', () => {
++  // ground 10 ft down; two houses on the engine's pads 18 in apart in height, 4 m apart: between them each keeps its own
++  // pad's band, and the plan steps 18 in on the line between. The cells differ by less than 2 ft, and it had no wall.
++  const low = { heightAt: () => -10 * FT, outside: () => 0, zeroFt: 500, elevationFt: () => 490, source: 'test', samples: 100 } as unknown as Terrain;
++  const a = { id: 'a', ring: [[0, 0], [10, 0], [10, 10], [0, 10]] as P[] }, b = { id: 'b', ring: [[14, 0], [24, 0], [24, 10], [14, 10]] as P[] };
++  const g = gradeDesigned(low, [a, b], [], [], [], undefined, { padFt: { a: 501, b: 502.5 } });
++
++  it('stands on the step, all along it', () => {
++    expect(Math.abs(g.terrain.heightAt(12.01, 5) - g.terrain.heightAt(11.99, 5))).toBeGreaterThan(0.4);
++    const pts = (g.walls ?? []).flatMap(w => w.path).filter(q => q[1] > 0.5 && q[1] < 9.5);
++    expect(pts.length).toBeGreaterThan(8);
++    for (const q of pts) expect(Math.abs(q[0] - 12)).toBeLessThan(0.01);
++  });
++});
+diff --git a/src/features/site-plan/render3d/terrain.ts b/src/features/site-plan/render3d/terrain.ts
+index 9c2fc7c9..76fad9ac 100644
+--- a/src/features/site-plan/render3d/terrain.ts
++++ b/src/features/site-plan/render3d/terrain.ts
+@@ -765,14 +765,19 @@ function wallsOnGround(shaped: (x: number, y: number) => number, walls: EngineGr
+ /**
+  * Walls wherever the finished ground steps (owner, 12-07: walls "where they cannot meet", and a module "so that we know
+  * ... it's actually working correctly"): on a 1 m grid around every house and drive, two neighbouring cells of open
+- * ground that differ by more than a 3:1 slope allows have a wall piece on the edge between them, from the lower grade
+- * to the higher. Pieces that touch are one wall (a group). Steps already walled by the engine are left to its wall.
++ * ground that differ by more than a 3:1 slope allows have a wall between them, from the lower grade to the higher,
++ * standing where the plan steps between them. Pieces that touch are one wall (a group). Steps already walled by the
++ * engine are left to its wall.
+  */
+-function stepWalls(
++/** The least step between tie-ins that cannot meet that stands on a wall (8 in, as the 3D draws a wall). */
++const WALL_UNMET_MIN_M = 0.2;
++export function stepWalls(
+   shaped: (x: number, y: number) => number,
+   around: ReadonlyArray<readonly [number, number, number, number]>,
+   onWork: (x: number, y: number) => boolean,
+   run: number, existing: GradeWall[], survey?: (x: number, y: number) => number, siteRing?: ReadonlyArray<[number, number]> | null,
++  /** where the tie-ins cannot meet: a step there is a wall down to 8 in (none: only steps over 2 ft) */
++  unmet?: (x: number, y: number) => boolean,
+ ): GradeWall[] {
+   // a real step: the ground jumping 0.6 m (2 ft) or more between neighbouring metres. Ground steeper than 3:1 but continuous
+   // stays a slope, reported by the grading check, not a band of wall pieces a metre apart
+@@ -789,7 +794,17 @@ function stepWalls(
+     const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 1.2;
+   });
+-  const pieces: Array<{ a: [number, number]; b: [number, number]; lo: number; hi: number }> = [];
++  // where the plan steps between two cell centres, to a fraction of a millimetre: the half holding the larger part of the
++  // rise is kept, twelve times; with the rise across the last fraction (the step itself, where the plan steps there)
++  const stepPoint = (ax: number, ay: number, az: number, bx: number, by: number, bz: number): [number, number] & { jump?: number } => {
++    for (let n = 0; n < 12; n++) {
++      const mx = (ax + bx) / 2, my = (ay + by) / 2, mz = shaped(mx, my);
++      if (Math.abs(mz - az) >= Math.abs(bz - mz)) { bx = mx; by = my; bz = mz; } else { ax = mx; ay = my; az = mz; }
++    }
++    return Object.assign([(ax + bx) / 2, (ay + by) / 2] as [number, number], { jump: Math.abs(bz - az) });
++  };
++  // the steps found, each between two neighbouring cells: 'h' joins cell (i, j) to (i + 1, j), 'v' joins (i, j) to (i, j + 1)
++  const found = new Map<string, { lo: number; hi: number; at: [number, number] }>();
+   for (const k of cells) {
+     const i = Math.floor(k / 100_003) - 50_000, j = (k % 100_003) - 50_000;
+     if (paved(i, j)) continue;
+@@ -799,24 +814,112 @@ function stepWalls(
+       // at the property line a tie-in cut off by the line is a step there: anything steeper than the tie-in slope is a
+       // short wall at the line, not over-steep ground (4255 Brick Church read 4.2% steeper than 3:1)
+       const atLine = !!siteRing && ringInside(i + 0.5, j + 0.5, siteRing) !== ringInside(i + di + 0.5, j + dj + 0.5, siteRing);
+-      if (Math.abs(z1 - z2) <= (atLine ? c / run + 0.03 : limit)) continue;
++      const mx = i + 0.5 + di / 2, my = j + 0.5 + dj / 2;
++      if (Math.abs(z1 - z2) <= (atLine ? c / run + 0.03 : limit)) {
++        // a step between tie-ins that cannot meet is a wall down to 8 in, and so is a tie-in cut off at the property line:
++        // the cells' 2 ft (at the line, the tie-in slope's 14 in) left the smaller ones on no wall (12 to 17 in past the end
++        // of wall 157 at 4701 Bowfield Dr; two pads 18 in apart in height had none between them; 7 to 9 in along the line
++        // at (25.8, -120.9)). A step where the ground could be graded out within the slope limits (the back of a walk,
++        // the end of a tie-in's reach) is not one: it is left to the grading
++        if ((!unmet && !atLine) || Math.abs(z1 - z2) < WALL_UNMET_MIN_M / 2) continue;
++        const q = stepPoint(i + 0.5, j + 0.5, z1, i + 0.5 + di, j + 0.5 + dj, z2), u = 0.01;
++        if ((q.jump ?? 0) < WALL_UNMET_MIN_M || walled(mx, my)) continue;
++        if (!atLine && (!unmet!(q[0] - di * u, q[1] - dj * u) || !unmet!(q[0] + di * u, q[1] + dj * u))) continue;
++        found.set(`${di ? 'h' : 'v'}${i},${j}`, { lo: Math.min(z1, z2), hi: Math.max(z1, z2), at: [q[0], q[1]] });
++        continue;
++      }
+       // a wall stands where the grading made the step: natural ground this steep, left as it is (a held-out hillside),
+       // is not one (it read as 20 walls on 2601 Osage's hillside once the rough grading stayed off it)
+       if (survey && Math.abs(z1 - z2) <= Math.abs(survey(i + 0.5, j + 0.5) - survey(i + di + 0.5, j + dj + 0.5)) + 0.03) continue;
+-      const a: [number, number] = di ? [i + 1, j] : [i, j + 1], b: [number, number] = di ? [i + 1, j + 1] : [i + 1, j + 1];
+-      if (walled((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) continue;
+-      pieces.push({ a, b, lo: Math.min(z1, z2), hi: Math.max(z1, z2) });
++      if (walled(mx, my)) continue;
++      found.set(`${di ? 'h' : 'v'}${i},${j}`, { lo: Math.min(z1, z2), hi: Math.max(z1, z2), at: stepPoint(i + 0.5, j + 0.5, z1, i + 0.5 + di, j + 0.5 + dj, z2) });
+     }
+   }
++  // Each wall runs through the points where the plan steps (stepPoint), square by square of four cell centres (as a
++  // contour is traced): two steps on a square's sides are joined, and a wall's end, or a meeting of three or four, runs
++  // to the square's middle. The pieces used to stand on the cells' own edges, a staircase of 1 m pieces round a step
++  // that runs at a slant: the ground stepped on the slant line between the pieces (at the property line, 50 in on no
++  // wall at 4701 Bowfield Dr (17.6, -115.6)), and the staircase was longer than the wall.
++  const pieces: Array<{ path: Array<[number, number]>; lo: number; hi: number }> = [];
++  // where a point lies on the property line: its edge and how far along it, or null
++  const onLine = (q: [number, number]): { e: number; t: number } | null => {
++    if (!siteRing) return null;
++    for (let e = 0; e < siteRing.length; e++) {
++      const a = siteRing[e]!, b = siteRing[(e + 1) % siteRing.length]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
++      if (!(l2 > 0)) continue;
++      const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2));
++      if (Math.hypot(q[0] - a[0] - dx * t, q[1] - a[1] - dy * t) < 0.002) return { e, t };
++    }
++    return null;
++  };
++  // the property line from one point on it to another, the short way round (at most 2 m), or null
++  const alongLine = (p: [number, number], q: [number, number]): Array<[number, number]> | null => {
++    const a = onLine(p), b = onLine(q);
++    if (!a || !b || !siteRing) return null;
++    const n = siteRing.length, path: Array<[number, number]> = [p];
++    const fwd = (b.e - a.e + n) % n, back = (a.e - b.e + n) % n;
++    if (fwd === 0 && back === 0) { path.push(q); return path; }
++    if (fwd <= back) for (let k = 1; k <= fwd; k++) path.push(siteRing[(a.e + k) % n]!);
++    else for (let k = 0; k < back; k++) path.push(siteRing[(a.e - k + n) % n]!);
++    path.push(q);
++    return wallPathLengthM(path) <= 2 ? path : null;
++  };
++  // the points between two points on a step where it bends away from the straight line between them by more than 1 cm:
++  // the step is looked for square across the middle of the line, three times halved at most
++  const bend = (p: [number, number], q: [number, number], depth: number): Array<[number, number]> => {
++    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
++    if (depth >= 3 || len < 0.05) return [];
++    const r = Math.min(0.75, len), mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, nx = -dy / len * r, ny = dx / len * r;
++    const m = stepPoint(mx - nx, my - ny, shaped(mx - nx, my - ny), mx + nx, my + ny, shaped(mx + nx, my + ny));
++    if ((m.jump ?? 0) < 0.1 || Math.abs((m[0] - mx) * dy - (m[1] - my) * dx) / len <= 0.01) return [];
++    const at: [number, number] = [m[0], m[1]];
++    return [...bend(p, at, depth + 1), at, ...bend(at, q, depth + 1)];
++  };
++  // a path cut in two at the middle of its length
++  const halves = (path: Array<[number, number]>): [Array<[number, number]>, Array<[number, number]>] => {
++    let left = wallPathLengthM(path) / 2;
++    for (let k = 1; k < path.length; k++) {
++      const a = path[k - 1]!, b = path[k]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]);
++      if (l >= left) {
++        const m: [number, number] = [a[0] + (b[0] - a[0]) * (left / (l || 1)), a[1] + (b[1] - a[1]) * (left / (l || 1))];
++        return [[...path.slice(0, k), m], [m, ...path.slice(k)].reverse()];
++      }
++      left -= l;
++    }
++    return [path, [path[path.length - 1]!]];
++  };
++  const squares = new Set<string>();
++  for (const k of found.keys()) {
++    const [i, j] = k.slice(1).split(',').map(Number) as [number, number];
++    // an 'h' step is the bottom side of square (i, j) and the top of (i, j - 1); a 'v' step the left of (i, j), the right of (i - 1, j)
++    for (const s of k[0] === 'h' ? [[i, j], [i, j - 1]] : [[i, j], [i - 1, j]]) squares.add(`${s[0]},${s[1]}`);
++  }
++  for (const sq of squares) {
++    const [i, j] = sq.split(',').map(Number) as [number, number];
++    const sides = [`h${i},${j}`, `h${i},${j + 1}`, `v${i},${j}`, `v${i + 1},${j}`].map(n => found.get(n)).filter(f => !!f);
++    // two steps on the property line are joined along it, round its corners: the step is the line's own
++    if (sides.length === 2) {
++      // (the step between the two, followed round a bend: the straight line between them cut the corner of a step that
++      // turns inside the square, 6 in off it at a corner of the property line at 0 Union Hill Rd (-32.6, -55.1))
++      const path = alongLine(sides[0]!.at, sides[1]!.at) ?? [sides[0]!.at, ...bend(sides[0]!.at, sides[1]!.at, 0), sides[1]!.at];
++      const [h0, h1] = halves(path);
++      pieces.push({ path: h0, lo: sides[0]!.lo, hi: sides[0]!.hi }, { path: h1, lo: sides[1]!.lo, hi: sides[1]!.hi });
++      continue;
++    }
++    const hub: [number, number] = [i + 1, j + 1];
++    for (const f of sides) if (Math.hypot(f.at[0] - hub[0], f.at[1] - hub[1]) > 1e-6) pieces.push({ path: [f.at, hub], lo: f.lo, hi: f.hi });
++  }
+   // group the pieces that touch
+   const parent = pieces.map((_, n) => n);
+   const find = (n: number): number => (parent[n] === n ? n : (parent[n] = find(parent[n]!)));
+   const byPoint = new Map<string, number>();
+-  pieces.forEach((p, n) => { for (const q of [p.a, p.b]) { const pk = `${q[0]},${q[1]}`; const m = byPoint.get(pk); if (m === undefined) byPoint.set(pk, n); else parent[find(n)] = find(m); } });
++  pieces.forEach((p, n) => { for (const q of [p.path[0]!, p.path[p.path.length - 1]!]) { const pk = `${q[0]},${q[1]}`; const m = byPoint.get(pk); if (m === undefined) byPoint.set(pk, n); else parent[find(n)] = find(m); } });
+   return pieces.map((p, n) => {
+-    const height_ft = tenth(p.hi - p.lo), length_ft = tenth(c);
+-    return { path: [p.a, p.b], bottomM: p.lo, topM: p.hi, height_ft, length_ft, face_sf: Math.round(height_ft * length_ft * 10) / 10, group: find(n), source: 'step' as const };
+-  });
++    // (the length to a hundredth of a foot: a piece is a few inches to a foot and a half, and tenths summed over a wall's
++    // pieces drifted by a foot in forty)
++    const height_ft = tenth(p.hi - p.lo), length_ft = Math.round((wallPathLengthM(p.path) / FT) * 100) / 100;
++    return { path: p.path, bottomM: p.lo, topM: p.hi, height_ft, length_ft, face_sf: Math.round(height_ft * length_ft * 10) / 10, group: find(n), source: 'step' as const };
++  }).filter(w => w.path.length >= 2);
+ }
+ 
+ /** One grading per model: the 3D view, the Grading and Utilities views and the pro forma read the same object, and a
+@@ -1292,7 +1395,10 @@ export function gradeDesigned(
+     }
+     return gutter + (top - gutter) * Math.min(1, dOut / Math.max(back, 1e-6));
+   };
++  // whether the last point worked out stood where tie-ins cannot meet
++  let unmetHere = false;
+   const designed = (x: number, y: number): number => {
++    unmetHere = false;
+     const e = ground(x, y);
+     const st = street(x, y);
+     // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used)
+@@ -1355,7 +1461,7 @@ export function gradeDesigned(
+     }
+     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
+     // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
+-    if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
++    if (lo > hi) { unmetHere = true; return Math.min(nearHi, Math.max(nearLo, e)); }
+     return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
+   };
+   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
+@@ -1397,7 +1503,8 @@ export function gradeDesigned(
+   // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
+   // short of it, and that edge is a wall (2601 Osage: street fills to 23 ft)
+   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
+-  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing)];
++  const unmet = (x: number, y: number) => { designed(x, y); return unmetHere; };
++  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing, unmet)];
+   return {
+     terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
+     grading: {
+-- 
+2.43.0
+
+
+From 7fdfd33d2cf6d863bfcbeda1cee68ccf5d4c3683 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 20:31:50 +0000
+Subject: [PATCH 6/7] Grading plan: walls worked out when first read, and fewer
+ plan reads to find them
+
+The balancing grades a street plan two or three times over and reads only the last
+plan's walls; gradeDesigned now works its walls out when they are first read. A cell
+pair is halved for a step only where the plan rises 4 in or more across one quarter of
+the way between the centres (a slope does not), and a step is followed round a bend
+only where the straight line between its points does not already lie on it.
+
+The walls are the same: on 4701 Bowfield Dr, 2400 W Heiman St and 0 Union Hill Rd the
+takeoff is equal to the commit before (1,590, 666 and 56 pieces; 2,207.9, 827.4 and
+81.3 ft; 7,587.6, 1,415.1 and 168.1 sq ft), and the other five plans equal fadb79dc.
+Grading time, median of 7 with fresh plan data, against fadb79dc in alternating
+rounds: Bowfield 1,236 to 1,349 and 1,496 to 1,524 ms; W Heiman 5,815 to 3,241 and
+5,836 to 3,674 ms; Union Hill 227 to 237 and 285 to 248 ms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/render3d/terrain.ts | 26 +++++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/src/features/site-plan/render3d/terrain.ts b/src/features/site-plan/render3d/terrain.ts
+index 76fad9ac..ce5f5a16 100644
+--- a/src/features/site-plan/render3d/terrain.ts
++++ b/src/features/site-plan/render3d/terrain.ts
+@@ -803,6 +803,16 @@ export function stepWalls(
+     }
+     return Object.assign([(ax + bx) / 2, (ay + by) / 2] as [number, number], { jump: Math.abs(bz - az) });
+   };
++  // whether the plan rises by 4 in or more across one quarter of the way from a cell centre to its neighbour's
++  const quarterStep = (x: number, y: number, z1: number, di: number, dj: number, z2: number): boolean => {
++    let last = z1;
++    for (const t of [0.25, 0.5, 0.75]) {
++      const z = shaped(x + di * t, y + dj * t);
++      if (Math.abs(z - last) >= WALL_UNMET_MIN_M / 2) return true;
++      last = z;
++    }
++    return Math.abs(z2 - last) >= WALL_UNMET_MIN_M / 2;
++  };
+   // the steps found, each between two neighbouring cells: 'h' joins cell (i, j) to (i + 1, j), 'v' joins (i, j) to (i, j + 1)
+   const found = new Map<string, { lo: number; hi: number; at: [number, number] }>();
+   for (const k of cells) {
+@@ -822,6 +832,9 @@ export function stepWalls(
+         // at (25.8, -120.9)). A step where the ground could be graded out within the slope limits (the back of a walk,
+         // the end of a tie-in's reach) is not one: it is left to the grading
+         if ((!unmet && !atLine) || Math.abs(z1 - z2) < WALL_UNMET_MIN_M / 2) continue;
++        // (a step of 8 in shows across one quarter of the way between the centres; a slope, read at the quarters, does not:
++        // most cells on a tie-in slope are passed over here without halving)
++        if (!quarterStep(i + 0.5, j + 0.5, z1, di, dj, z2)) continue;
+         const q = stepPoint(i + 0.5, j + 0.5, z1, i + 0.5 + di, j + 0.5 + dj, z2), u = 0.01;
+         if ((q.jump ?? 0) < WALL_UNMET_MIN_M || walled(mx, my)) continue;
+         if (!atLine && (!unmet!(q[0] - di * u, q[1] - dj * u) || !unmet!(q[0] + di * u, q[1] + dj * u))) continue;
+@@ -870,6 +883,9 @@ export function stepWalls(
+     const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+     if (depth >= 3 || len < 0.05) return [];
+     const r = Math.min(0.75, len), mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, nx = -dy / len * r, ny = dx / len * r;
++    // (the step crosses the middle of the line within 1 cm: the line is on it, and nothing is looked for)
++    const ex = -dy / len * 0.01, ey = dx / len * 0.01;
++    if (Math.abs(shaped(mx + ex, my + ey) - shaped(mx - ex, my - ey)) >= 0.1) return [];
+     const m = stepPoint(mx - nx, my - ny, shaped(mx - nx, my - ny), mx + nx, my + ny, shaped(mx + nx, my + ny));
+     if ((m.jump ?? 0) < 0.1 || Math.abs((m[0] - mx) * dy - (m[1] - my) * dx) / len <= 0.01) return [];
+     const at: [number, number] = [m[0], m[1]];
+@@ -1504,9 +1520,11 @@ export function gradeDesigned(
+   // short of it, and that edge is a wall (2601 Osage: street fills to 23 ft)
+   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
+   const unmet = (x: number, y: number) => { designed(x, y); return unmetHere; };
+-  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing, unmet)];
+-  return {
+-    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
++  // (worked out when first read: the balancing grades the site two or three times over and reads only the last one's walls)
++  let walls: GradeWall[] | undefined;
++  const wallsOf = () => walls ??= [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing, unmet)];
++  const graded: Grade = {
++    terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}),
+     grading: {
+       rule: `Assumed for the picture, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
+       existing_slope_pct: 0,
+@@ -1515,6 +1533,8 @@ export function gradeDesigned(
+       streets: profiles.map(p => ({ id: p.id, max_grade_pct: Math.round(p.maxGrade * 1000) / 10, min_k: p.minK == null ? null : Math.round(p.minK), flatter_than_min_ft: Math.round(p.flatM / FT) })),
+     },
+   };
++  Object.defineProperty(graded, 'walls', { get: () => { const w = wallsOf(); return w.length ? w : undefined; }, enumerable: true, configurable: true });
++  return graded;
+ }
+ 
+ /** Whether a point lies inside a ring. */
+-- 
+2.43.0
+
+
+From 1f441700e0b0d4ff98150ba51e2902a10414dd29 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 20:40:41 +0000
+Subject: [PATCH 7/7] Ledger: GRD-1 street-plan grading, round 2 on branch
+ gp-st, with its numbers and the gates it misses
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ docs/SITE_AUDIT_LEDGER.md | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/docs/SITE_AUDIT_LEDGER.md b/docs/SITE_AUDIT_LEDGER.md
+index 9f07480b..ace1840e 100644
+--- a/docs/SITE_AUDIT_LEDGER.md
++++ b/docs/SITE_AUDIT_LEDGER.md
+@@ -82,6 +82,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
+ | GRD-1 stage A | Lifts removed: lawns and paving stand on the plan | Merged, PR #501 | App | Paving within about 1 in of the plan at the median on all eight plans (was 6 to 13 in above it); lawn 1 to 2 in below it (was 4 to 5 in above) |
+ | GRD-1 stage B | One ground mesh cut from the grading plan | Steps 1-6 merged (PRs #505, #506, #508, this PR); off by default until step 7. Step 6 failed its third review on the items below, and is merged behind the switch so step 6b and step 7 build on it | App | Switch on, Review, step 5 to step 6: ground more than 1 in off the plan 8.3% to 2.0% at 4701 Bowfield, 7.7% to 2.0% at 2400 W Heiman, 4.2% to 0.7% at 468 Ponder, 4.1% to 1.0% at 451 Ponder; court corner slits 15 in and 16.1 in to 0; curb top over its paving 6.0 in median, 5.99 to 6.01 in p05 to p95 at both Ponder plans; curb/site and curb/pavement flicker 0 sq ft (was 29 sq ft at Bowfield); 0 open mesh edges on all 8 plans. Open before it goes on (step 6b): slits up to 0.72 in at Bowfield, 0.15 in at Heiman, 0.24 in at 1023 21st, 0.03 to 0.04 in at Mt View, Union Hill and 2622 W Heiman (court plans should be 0); ground within 3 ft of a wall over 6 in off at 16 points at Bowfield (worst 57.5 in) and 5 at Heiman (worst 33.5 in); build time about 2x step 5 (Bowfield 1,097 to 2,455 ms, Heiman 1,468 to 2,717 ms; mesh 147,346 triangles); flicker 87 sq ft at Bowfield Illustrated (lot over streets/curb 54); a dark wedge in the lawn near (-24.5, -54.5) at Bowfield not traced; T3 curb height reads 5.6 to 6.4 in by its 27.5 in method. Grading plan defect found: 468 Ponder's court stands 4 ft 3 in over the street with no wall or ramp Step 6b (this PR, behind the switch; failed its third review on build time and near-wall points, merged so step 7 builds on it): switch on, runs/b6rv3on against step 6: slits 0 and open mesh edges 0 on all 8 plans in both looks (were up to 0.72 in at Bowfield); build time, Review, warm median of 5, step 5 against 6b in alternating rounds: Bowfield 760 to 915 ms (1.20x, step 6 was about 2.2x), 2400 W Heiman 1,052 to 1,207 (1.15x), 468 Ponder 552 to 588 (1.07x), 451 Ponder 882 to 971 (1.10x), gate 1.15x; curb at the curb line 5.99/6.0/6.01 in on court and drive curbs; T9 flicker Bowfield 87 to 76 sq ft (57 is the public street curb, step 8). Still open: ground within 3 ft of a wall over 6 in off at 3 Bowfield points listed nowhere (worst (-85.75, -70.9) 81.3 in, the wall trace held to 3/8 in) and 1 at Union Hill ((-33.25, -54.9) 9.9 in); 137 Illustrated basin points at Bowfield (step 9); Bowfield's dark wedge is a grading plan step of 12 to 17 in on no wall past wall 157's end; the wallPieces, sliversAlong and sliverHeights passes have no test that catches them. Switch off: every scene measurement equal to runs/rv3off on all 8 plans. Step 7 (this PR, with the 468 Ponder court tie): the mesh is on by default for plans graded by gradeSite (2622 W Heiman St, 1023 21st Ave N, 468 Ponder Pl, 451 Ponder Pl, 5525 Mt View Rd); the designed-street plans (4701 Bowfield, 2400 W Heiman, 0 Union Hill) stay on the old ground, equal to runs/b6rv3off but for times, until their own step. Off for every plan with `groundMesh=0` in the page address, GROUND_MESH=0 or VITE_GROUND_MESH=0. One mesh for both looks (second look 11 to 31 ms). On the five plans, against b6rv3on: T1b, slits 0, open edges 0, near-wall points 0, court curbs 6.0 in (p05 to p95 within 1/16 in) unchanged; T9 flicker 33 to 11 sq ft, all lawn against the curb of a street laid between parcels (step 8), the old ground had 85 sq ft at 451 Ponder and 60 at 1023 21st. Build time, Review / Illustrated ms, under runs/final on every plan: 468 Ponder 1,327 / 1,769 (4,265 / 5,191), 1023 21st 3,813 / 6,997 (6,089 / 11,246). Independent review: pass. Open: the curb test for `onPlanCurb` is missing; Mt View's court stands 13 ft over its street with nothing drawn (owner ruling or court-plane fix). |
+ | GRD-1 court tie | 468 Ponder's court 4 ft 3 in over its street at the parcel line, no ramp and no wall (a court drive leaving onto a street with no centre line) | Built on branch `gp-468` (round 2 of the narrow lane, after review), not merged, not on live | App | General rule (render3d/parcelLineTie): the drive crosses the frontage sidewalk strip no steeper than the drive limit, then the paving round the mouth is held within the grade each surface allows, measured along the paving: drive and aisles 12%, parking stalls the court's 4% (round 1 held everything to 12% and tilted 468's stalls to 12%). A step at the mouth no more than a curb's face is left as drawn (451 Ponder, 5.7 to 6.2 in: untouched, equal to main). Where the court cannot be met inside the 60 ft reach nothing is regraded and no wall is drawn across the only drive; the Grading tab lists the drive as not reaching the street (5525 Mt View: court 13 ft over the street at the line; equal to main; open, needs a court-plane fix or an owner ruling). 468 Ponder, switch on: court-to-street step -50.4 in to +1.3 in median; parking plan worst 3.9%; T1b unchanged; 10 walls drawn, near-wall p95 0.43 in. Switch off (6 m lattice): step -56 to -4 in median, but T1b share over 1 in 27.2% to 27.5% and max 38.3 to 50.8 in, and 163 lattice points more than 6 in off near the new walls (p95 19.0 in). Takeoff 468: cut 4,606 to 4,644 cu yd, fill 1,727 to 1,555 cu yd, walls 0 to 12 pieces, 185 ft, 189 sq ft, up to 2 ft 1 in ($8,507 at $45 per sq ft). Other seven plans equal to main, both switch states, takeoff identical. Homes and pads unchanged |
++| GRD-1 street-plan grading | The grading plan's defects on the street subdivisions (4701 Bowfield, 2400 W Heiman, 0 Union Hill): plan read by 1 cm memo squares, walls on a 1 m staircase off the step, steps under 2 ft between tie-ins that cannot meet with no wall | Built on branch `gp-st` (round 2, after review), not merged, not on live | App | Plan reads exact at every point in gradeDesigned and gradeSite (planMemo `exactMemo`; tests at both call sites). The tie-in conflict rule of round 1 is reverted (it raised Bowfield's mesh-off T1b max 85.8 to 86.5 in and drew a 65 in step on no line). Walls (terrain `stepWalls`): each runs through the points where the plan steps, follows a bend inside a 1 m square and the property line round its corners; a step between tie-ins that cannot meet is walled down to 8 in, and so is a tie-in cut off at the property line; walls are worked out when first read. Plan heights, earthwork and homes unchanged on all 8 plans. Takeoff against fadb79dc: Bowfield walls 2,161.5 to 2,207.9 ft, 8,471.1 to 7,587.6 sq ft face, $381,212 to $341,452; W Heiman 554.4 to 827.4 ft, 1,252.7 to 1,415.1 sq ft, $56,374 to $63,683; Union Hill 89.1 to 81.3 ft, 190.9 to 168.1 sq ft, $8,591 to $7,566; other five equal. Harness, mesh on, Review: steps on no line Bowfield 287 to 245, W Heiman 255 to 142; T1b max Bowfield 32.9 to 21.5 in, W Heiman 28.1 to 14.5 in. Gates missed: near-wall p95 Bowfield 0.37 to 0.38 in (Review) and 0.48 to 0.50 in (Illustrated), the same as the exact reads alone; Union Hill 0.25 to 0.27 in and T1b max 12.4 to 14.9 in at the parcel-line corner (-32.9, -54.9) (the mesh's trace of the corner); mesh off, Union Hill wall p95 22.59 to 22.73 in. Open: conflict-onset steps (77 places at Bowfield, 106 at W Heiman, 26 at Union Hill; a fade of the conflict rule removed most but raised near-wall p95 to 0.63 in), tie-ins ending at the 60 ft reach, the edge of drawn surfaces, the Bowfield parcel-line corner (17.5, -115.9) the mesh does not trace |
+ | GRD-2 | Curbs and gutters on every paved edge, both looks | Merged, PR #501 | App | Review look: curb on 100% of street edge (was 0%); townhome drive 62%; curb about 6 to 7 in above its paving (was 12.7 in at 2400 W Heiman) |
+ | GRD-3 | Driveways over the sidewalk | Merged, PR #501 | App | The walk is on top along its whole length on all plans; its slope and reversals equal the plan's (2400 W Heiman: 7.9% and 11, was 19.1% and 89) |
+ | GRD-4 | Ground above the floor at the wall | Merged, PR #501 | App | Houses with ground above the floor on most of the perimeter: 111 of 122 before, 4 after. More than 12 in above somewhere: 39 before, 10 after |
+-- 
+2.43.0
+
