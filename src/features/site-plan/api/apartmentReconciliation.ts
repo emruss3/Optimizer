@@ -5,13 +5,18 @@ import type { FinancialsResult } from './planFinancials';
 
 type Mix = Record<string, number>;
 type Fit = NonNullable<ReturnType<typeof apartmentFitTakeoff>>;
+type DrawingFloor = Pick<FloorScheduleCheck['floors'][number], 'buildingIds' | 'building' | 'story' | 'drawn' | 'drawnMix'>;
+type RoomFloor = Pick<Fit['ledger'][number], 'id' | 'building' | 'story' | 'basis' | 'outlines' | 'fitted' | 'mix'>;
+type Building = Pick<FloorScheduleCheck['buildings'][number], 'scheduled'>
+  & Partial<Pick<FloorScheduleCheck['buildings'][number], 'building' | 'buildingIds' | 'drawn' | 'stories'>>;
 type Evidence = {
   homes: number;
   planMix: Mix | null;
   floors: (Pick<FloorScheduleCheck, 'scheduled' | 'drawn' | 'types'> & {
-    buildings: readonly { scheduled: number }[];
+    buildings: readonly Building[];
+    floors?: readonly DrawingFloor[] | undefined;
   }) | null;
-  fit: Pick<Fit, 'units' | 'mix' | 'unavailableBuildings'> | null;
+  fit: (Pick<Fit, 'units' | 'mix' | 'unavailableBuildings'> & { ledger?: readonly RoomFloor[] | undefined }) | null;
   price: FinancialsResult | null;
 };
 
@@ -30,6 +35,90 @@ export const completeApartmentMix = (mix: Mix | null | undefined, units: number 
   && Object.values(mix).reduce((a, b) => a + b, 0) === units;
 const differs = (a: Mix, b: Mix) =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].some(key => (a[key] ?? 0) !== (b[key] ?? 0));
+
+/** Match the actual story number (including parking), never the display tag, array index or rounded target.
+ * A typical plate may repeat. Its building and story must still identify exactly one record on each side. */
+function compareFloors(schedule: NonNullable<Evidence['floors']>, fit: NonNullable<Evidence['fit']>, conflicts: string[], missing: string[]) {
+  const unavailable = new Set(fit.unavailableBuildings);
+  const label = (row: DrawingFloor | RoomFloor) => `building ${row.building}, floor ${row.story}`;
+  const drawings = new Map<string, DrawingFloor>();
+  const rooms = new Map<string, RoomFloor>();
+  const stories = new Map<string, number>();
+  const grouped = new Set<string>();
+  let incomplete = false;
+  for (const floor of schedule.floors ?? []) {
+    // An engine structure can join several bars with different heights and parking offsets.
+    if (floor.buildingIds.length > 1) {
+      floor.buildingIds.forEach(id => grouped.add(id));
+      continue;
+    }
+    if (!floor.buildingIds[0] || !count(floor.story) || !floor.story) {
+      incomplete = true;
+      continue;
+    }
+    const building = floor.buildingIds[0];
+    const id = `${building}:story:${floor.story}`;
+    if (drawings.has(id)) conflicts.push(`The floor schedule repeats ${label(floor)}.`);
+    else {
+      drawings.set(id, floor);
+      stories.set(building, (stories.get(building) ?? 0) + 1);
+    }
+  }
+  if (grouped.size || incomplete) missing.push('separate floor records for each building');
+  for (const room of fit.ledger ?? []) {
+    if (rooms.has(room.id)) conflicts.push(`The room drawings repeat ${label(room)}.`);
+    else rooms.set(room.id, room);
+    if (!incomplete && schedule.floors?.length && !drawings.has(room.id)
+      && ![...grouped].some(id => room.id === `${id}:story:${room.story}`))
+      conflicts.push(`The floor schedule has no entry for ${label(room)}.`);
+  }
+  for (const b of schedule.buildings) {
+    if (!b.building || unavailable.has(b.building)) continue;
+    if (schedule.scheduled === schedule.drawn && count(b.drawn) && count(b.scheduled) && b.scheduled && b.scheduled !== b.drawn)
+      conflicts.push(`Building ${b.building} draws ${b.drawn} homes against ${b.scheduled} scheduled.`);
+    // A floor omitted from both lists has no unmatched ID. Check the independent story count.
+    if (!incomplete && drawings.size && b.buildingIds?.length === 1 && !grouped.has(b.buildingIds[0]!) && count(b.stories)) {
+      const found = stories.get(b.buildingIds[0]!) ?? 0;
+      if (found !== b.stories)
+        conflicts.push(`Building ${b.building} has ${found} floor ${found === 1 ? 'record' : 'records'} for ${b.stories} residential ${b.stories === 1 ? 'story' : 'stories'}.`);
+    }
+  }
+  if (!schedule.floors?.length || !fit.ledger?.length) {
+    missing.push('building and floor records');
+    return;
+  }
+  // The same building may be absent from both lists, including the building summary.
+  // Sum observed outlines and fitted homes only, never the rounded targets.
+  if (!unavailable.size && !fit.ledger.some(row => row.basis === 'unavailable')) {
+    const drawn = schedule.floors.reduce((n, floor) => n + floor.drawn, 0);
+    const fitted = fit.ledger.reduce((n, room) => n + room.fitted, 0);
+    if (count(drawn) && count(schedule.drawn) && drawn !== schedule.drawn)
+      conflicts.push(`Floor records show ${drawn} outlines against ${schedule.drawn} in the floor total.`);
+    if (count(fitted) && count(fit.units) && fitted !== fit.units)
+      conflicts.push(`Room records show ${fitted} fits against ${fit.units} in the room total.`);
+  }
+  for (const [id, floor] of drawings) {
+    const room = rooms.get(id);
+    const where = label(floor);
+    if (!room) {
+      if (unavailable.has(floor.building)) missing.push(`room drawings for ${where}`);
+      else conflicts.push(`The room drawings omit ${where}.`);
+    } else if (room.story !== floor.story) {
+      conflicts.push(`The room drawings for ${where} are marked floor ${room.story}.`);
+    } else if (room.basis === 'unavailable' || !count(room.outlines) || !count(room.fitted) || !count(floor.drawn)) {
+      missing.push(`room drawings for ${where}`);
+    } else if (floor.drawn !== room.outlines) {
+      conflicts.push(`The schedule shows ${floor.drawn} outlines and the room drawings show ${room.outlines} in ${where}.`);
+    } else if (room.fitted !== floor.drawn) {
+      if (!unavailable.has(floor.building) || room.fitted > floor.drawn)
+        conflicts.push(`The room drawings show ${room.fitted} fits against ${floor.drawn} outlines in ${where}.`);
+    } else if (floor.drawn > 0) {
+      if (!completeApartmentMix(floor.drawnMix, floor.drawn) || !completeApartmentMix(room.mix, room.fitted))
+        missing.push(`bedroom mix for ${where}`);
+      else if (differs(floor.drawnMix, room.mix)) conflicts.push(`The bedroom mixes differ in ${where}.`);
+    }
+  }
+}
 
 // Use a summary to recover unlisted types only if every known detail agrees.
 // Keep a malformed or contradictory record distinct from one that is simply incomplete.
@@ -57,7 +146,7 @@ export function apartmentPriceEvidence(price: FinancialsResult) {
 }
 
 /**
- * Compare the reported aggregates on this revision. Never sum rounded per-floor targets or
+ * Compare the reported site, building and story evidence. Never sum rounded per-floor targets or
  * infer identities for individual apartments. A pricing study can use a different market mix.
  * Preserve that case and the plan maximum, and disclose the difference.
  */
@@ -99,6 +188,7 @@ export function reconcileApartments({ homes, planMix, floors, fit, price }: Evid
   else if (!completeApartmentMix(fit.mix, fit.units)) missing.push('room-fit bedroom mix');
   else if (platesMix && differs(platesMix, fit.mix))
     conflicts.push('The room drawings and floor drawings have different bedroom mixes.');
+  if (floors && fit) compareFloors(floors, fit, conflicts, missing);
 
   const units = price?.unit_program?.units ?? price?.units;
   if (!price || !count(units)) missing.push('priced apartment count');
