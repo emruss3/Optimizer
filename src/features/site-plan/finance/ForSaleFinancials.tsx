@@ -12,7 +12,8 @@ import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
 import { saleBudget, saleDesignRows, modeledSaleBasis, salePlanBasis, salePlanTotals, salePriceSourceFlag, salePublicationBlock, saleStressCases, tooFewProductSales } from './forSalePresentation';
 import type { LandTerms } from './supportedLand';
-import { forSaleLand, runForSale, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { fundingIssue } from './devModel';
+import { forSaleLand, runForSale, saleInputIssue, forSaleByYear, SITEWORK_ALLOWANCE, SITEWORK_TAKEOFF, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, activeSaleEvidence, type AppliedSaleEvidence, type SaleCompSet } from './SaleComps';
 import { exportForSaleWorkbook } from './exportWorkbook';
@@ -309,6 +310,10 @@ export const ForSaleFinancials: React.FC<{
   const single = values.homes === 1;
   const show = (view: SaleSection) => single || section === view;
   const blocked = salePublicationBlock(values, r);
+  const inputIssue = saleInputIssue(values);
+  const field = fundingIssue(values)?.key;
+  const fixSection = !inputIssue ? 'Home Mix & Sales'
+    : field === 'sitework' ? 'Development Budget' : field === 'land' ? 'Summary' : 'Financing & Cadence';
   const design = saleDesignRows(fin.house_pricing);
   // by product and size (LIVE-3): present only when the engine priced each house plan from sales of its own product
   const byPlan = salePricesByPlan(fin);
@@ -333,7 +338,7 @@ export const ForSaleFinancials: React.FC<{
           <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
           <p className="text-[15px] text-gray-600">For-sale development · {address}{planLine ? ` · ${planLine}` : ''}</p>
         </div>
-        <button type="button" className="ml-auto rounded border px-3 py-2" onClick={() => void save().catch(() => setToast('Could not save scenario.'))}>Save scenario</button>
+        <button type="button" disabled={!!inputIssue} className="ml-auto rounded border px-3 py-2 disabled:opacity-50" onClick={() => void save().catch(() => setToast('Could not save scenario.'))}>Save scenario</button>
         <button type="button" data-testid="fs-export" className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50"
           disabled={!!blocked} title={blocked ?? 'Export the selected rolling proforma'}
           onClick={() => {
@@ -358,8 +363,13 @@ export const ForSaleFinancials: React.FC<{
         </button>)}
       </nav>}
       {blocked && <p role="status" data-testid="fs-basis-blocked" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-        {blocked}. Investor projections and Excel are unavailable until pricing is complete.
-        {!single && section !== 'Home Mix & Sales' && <button type="button" onClick={() => { setSection('Home Mix & Sales'); setMarketOpened(true); }} className="ml-2 font-semibold underline">Open sale assumptions</button>}
+        {blocked}. Investor projections and Excel are unavailable until {inputIssue ? 'this input is corrected' : 'pricing is complete'}.
+        {!single && section !== fixSection && <button type="button" onClick={() => {
+          setSection(fixSection);
+          if (fixSection === 'Home Mix & Sales') setMarketOpened(true);
+        }} className="ml-2 font-semibold underline">{fixSection === 'Summary' ? 'Open land assumptions'
+          : fixSection === 'Development Budget' ? 'Open sitework assumptions'
+          : fixSection === 'Financing & Cadence' ? 'Open financing assumptions' : 'Open sale assumptions'}</button>}
       </p>}
       {!single && show('Summary') && <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-700" data-testid="fs-basis">
         <span className="mr-2 rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">Rolling build and sell</span>
@@ -374,7 +384,7 @@ export const ForSaleFinancials: React.FC<{
         <p className="px-1 text-sm text-gray-700">Resale assumption {usd(values.price_per_home)} · {over.price_per_home !== undefined
           ? 'Manual override' : specs.find(spec => spec.key === 'price_per_home')?.source}</p>
         <HouseSaleEvidence key={`${ogcFid}-${planKey ?? ''}`} sales={over.closedSales ?? []}
-          requiredPsf={values.home_sf > 0 && values.selling_cost_pct < 1 && values.target_margin_on_cost >= 0
+          requiredPsf={!inputIssue && values.home_sf > 0 && values.selling_cost_pct < 1 && values.target_margin_on_cost >= 0
             ? t.totalCost * (1 + values.target_margin_on_cost) / ((1 - values.selling_cost_pct) * values.home_sf) : null}
           onChange={closedSales => setOver(o => ({ ...o, closedSales }))} />
       </>}
@@ -427,7 +437,7 @@ export const ForSaleFinancials: React.FC<{
         </Card>
       </div>}
       {!single && show('Home Mix & Sales') && <SalePhaseEditor values={values} designs={design} onChange={phases => setOver(o => ({ ...o, phases }))} />}
-      {!single && show('Financing & Cadence') && <SaleFacilityEditor values={values} facility={values.facility}
+      {(!single || values.facility) && show('Financing & Cadence') && <SaleFacilityEditor values={values} facility={values.facility}
         onChange={facility => setOver(o => ({ ...o, facility }))} />}
       {r.facility?.debtBeyondTerm && <p role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
         Debt remains outstanding at facility maturity in month {r.facility.dueMonth}. The model assumes it remains outstanding to payoff. Do not rely on this as committed availability.

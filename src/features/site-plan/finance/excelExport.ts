@@ -18,7 +18,7 @@ import { createWorkbookIrr } from './workbookIrr';
  */
 import type ExcelJS from 'exceljs';
 import type { FinancialsResult } from '../api/planFinancials';
-import { CASES, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
+import { CASES, rentalInputIssue, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
 import { sitePricedSeparately, verticalLines } from './costLedger';
 import { runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
 
@@ -71,6 +71,26 @@ export function put(ws: WS, ref: string, v: number | string | { formula: string 
   if (lever) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LEVER } };
 }
 export const f = (formula: string) => ({ formula });
+
+export function validateLoanShare(cell: ExcelJS.Cell) {
+  cell.dataValidation = {
+    type: 'decimal', operator: 'between', formulae: [0, 1], allowBlank: false,
+    showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid loan percentage',
+    error: 'Enter a percentage from 0% to 100%.',
+  };
+}
+
+export function validateCost(cell: ExcelJS.Cell) {
+  cell.dataValidation = {
+    type: 'decimal', operator: 'greaterThanOrEqual', formulae: [0], allowBlank: false,
+    showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Invalid cost',
+    error: 'Enter a cost of $0 or more.',
+  };
+}
+
+// Pasting into a worksheet can bypass Excel's data validation. Propagate an error through debt and returns.
+export const checkedCost = (ref: string) => `IF(AND(ISNUMBER(${ref}),${ref}>=0),${ref},NA())`;
+export const checkedLoanShare = (ref: string) => `IF(AND(ISNUMBER(${ref}),${ref}>=0,${ref}<=1),${ref},NA())`;
 
 /* ------------------------------------------------------------------------------------------------------------------
  * The reference format
@@ -208,6 +228,8 @@ const R11 = { noi: 7, cap: 8, value: 9, valueUnit: 10, target: 11, maxBasis: 12,
   gpr: 39, vac: 40, ltl: 41, bad: 42, oth: 43, egi: 44, payroll: 47, ga: 48, mkt: 49, util: 50, rm: 51, contract: 52, security: 53, ins: 54, reserves: 55, tax: 56, mgmt: 57, opex: 58, ratio: 59, noiS: 61 } as const;
 
 export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook> {
+  const issue = rentalInputIssue(i.cases);
+  if (issue) throw new RangeError(issue);
   const Excel = (await import('exceljs')).default;
   const wb = new Excel.Workbook();
   wb.creator = 'Parcel Intelligence';
@@ -263,7 +285,11 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
 
   /* ---------------------------------------------------------------- 07 Assumptions: layout first (addresses), written last */
   const A: Record<string, string> = {};          // key -> '07 Assumptions'!$C$n
-  const IN = (k: string) => { const a = A[k]; if (!a) throw new Error(`07 Assumptions has no ${k}`); return a; };
+  const IN = (k: string) => {
+    const a = A[k];
+    if (!a) throw new Error(`07 Assumptions has no ${k}`);
+    return k === 'loan_ltc' ? checkedLoanShare(a) : k === 'land' ? checkedCost(a) : a;
+  };
   const spec = (k: ModelKey): InputSpec => basis.inputs[k];
   const srcText = (s: InputSpec['source']) => [s.text, s.ref, s.asOf ? `as of ${s.asOf}` : '', s.caveat ? `CAVEAT: ${s.caveat}` : '', s.proxy ? 'chosen figure, not measured' : ''].filter(Boolean).join('  ·  ');
   const kindText = (s: InputSpec['source'], key?: ModelKey) => `${s.kind}${s.proxy ? ' · chosen' : ''}${key && v[key] !== basis.inputs[key]?.value ? ' · edited' : ''}`;
@@ -567,12 +593,13 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     const siteRow = row;
     lineRow('Separate site construction', { total: String(v.sitework), inTotal: true, key: 'sitework', noteText: srcText(spec('sitework').source) });
     A.sitework = p05(abs('E', siteRow));
+    validateCost(s.getCell(`E${siteRow}`));
     for (const line of basis.costLedger.siteLines) {
       lineRow(line.line, { qty: line.qty ?? null, unit: line.rate ?? null, total: String(line.amount), ind: 2,
         noteText: [line.qty_unit, line.code, 'Memo only · included in separate site construction'].filter(Boolean).join(' · ') });
     }
     for (const issue of basis.costLedger.issues) naLine('Budget evidence to verify', issue);
-    lineRow('Building and site construction subtotal', { total: `${local('hardA')}+${local('sitework')}`, key: 'hardBasis', b: true });
+    lineRow('Building and site construction subtotal', { total: `${local('hardA')}+${checkedCost(local('sitework'))}`, key: 'hardBasis', b: true });
     row++;
     // B. permits and fee lines (detail; paid at closing, carried in section H)
     cell(s, `B${row}`, 'B.  PERMITS, CAPACITY AND TAP FEES (closed separately from construction in section H)', { b: true }); row++;
@@ -671,6 +698,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, e.label, { b: e.b, ind: e.b ? 0 : e.ind ?? 1 });
       const val = e.v();
       if (val !== undefined) cell(s, `C${row}`, val, { fmt: e.fmt, k: e.k, b: e.b });
+      if (e.key === 'land') validateCost(s.getCell(`C${row}`));
+      if (e.key === 'loan_ltc') validateLoanShare(s.getCell(`C${row}`));
       if (e.unit) note(s, `D${row}`, e.unit);
       if (e.src) note(s, `E${row}`, e.src);
       if (e.note) note(s, `G${row}`, e.note);
@@ -856,7 +885,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     rowDef(R.drawShare, '  Capital program — cumulative share drawn', c => `IFERROR(-(SUM($${MC(0)}$${R.hard}:${c}$${R.hard})+SUM($${MC(0)}$${R.exterior}:${c}$${R.exterior})+SUM($${MC(0)}$${R.cont}:${c}$${R.devfee}))/${IN5('capProgram')},0)`, { agg: 'end', fmt: P1 });
     capLine(R.hard, 'Building construction (05 section A)', IN5('hardA'));
     rowDef(R.interiors, 'Interiors and finishes', null, { noteText: 'inside row 49 (05 section A)' });
-    capLine(R.exterior, 'Separate site construction (05 section A)', IN5('sitework'));
+    capLine(R.exterior, 'Separate site construction (05 section A)', checkedCost(IN5('sitework')));
     rowDef(R.haz, 'Hazardous-material survey and abatement', null, { noteText: 'not in a ground-up budget' });
     rowDef(R.demo, 'Demolition', null, { noteText: 'not in the app\'s budget' });
     rowDef(R.carry, 'Land tax carry during construction (07 section H)', c => `-IF(AND(${m6(c)}>=1,${m6(c)}<=${IN('cw')}),${IN('land_tax_mo')},0)`);

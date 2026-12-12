@@ -15,7 +15,7 @@
  *    and equity peaks once.
  * Rates are fractions; money is dollars.
  */
-import { CASH_NOISE, irrAnnual, waterfall, type ModelValues, type Position } from './devModel';
+import { CASH_NOISE, fundingIssue, irrAnnual, loanToCostIssue, waterfall, type ModelValues, type Position } from './devModel';
 
 import { solveLand } from './supportedLand';
 
@@ -129,7 +129,15 @@ export function schedule(v: Pick<ForSaleValues, 'homes' | 'site_months' | 'build
   return { start, finish, close, H, B };
 }
 
+export function saleInputIssue(v: ForSaleValues): string | null {
+  const issue = fundingIssue(v);
+  if (issue) return issue.message;
+  return v.facility && loanToCostIssue(v.facility.advance) ? 'Enter a facility advance from 0% to 100%' : null;
+}
+
 export function saleProgramIssue(v: ForSaleValues): string | null {
+  const inputIssue = saleInputIssue(v);
+  if (inputIssue) return inputIssue;
   const integer = (n: number, min: number) => Number.isInteger(n) && n >= min;
   const amount = (n: number, min = 0) => Number.isFinite(n) && n >= min;
   if (v.phases?.length) {
@@ -147,7 +155,7 @@ export function saleProgramIssue(v: ForSaleValues): string | null {
   if (v.facility) {
     const f = v.facility;
     if (!['modeled', 'quoted', 'signed'].includes(f.basis) || (f.basis !== 'modeled' && !f.reference.trim())
-      || !amount(f.cap, 1) || !amount(f.advance) || f.advance > 1 || !amount(f.interestReserve)
+      || !amount(f.cap, 1) || !amount(f.interestReserve)
       || !integer(f.maturityMonth, 1) || !integer(f.extensionMonths, 0) || !amount(f.extensionFee)
       || (f.extensionMonths === 0 && f.extensionFee > 0)) return 'Complete the facility cap, advance and term. Quoted or signed terms require a reference';
   }
