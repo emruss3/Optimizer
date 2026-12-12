@@ -26,6 +26,10 @@ Other negative budget lines found while reading the source (not in these changes
 
 Owner, 2026-12-11: lower 5525 Mt View Rd's court so its drive meets the street at 12% or less, by the engine (the app-side attempt, branch `gp-mtv`, failed review: it moved Building 1's floor 9.4 ft off the engine's and added 51 walls). The engine change sets the court plane and the floors that open onto it together in `fn_mf_entry_grading_core` behind `training.ai_config` `mf_court_drive_tie` (off). On a local copy of the live functions it lowers Mt View's court 8.5 ft: drive 20.1% to 11.9%, Building 1 at 612.0 ft, Building 2 kept, 32 homes, estimated earthwork plus walls about the same. First review: not ready, because its cost estimate takes 1.8 s a call on live, so the search times out before it grades and the request would hit the 20 s limit. A second round (faster estimate, fall back to today's output on any timeout) is in progress. Do not apply until `proposal.md` says ready.
 
+## D. The building-code check counts a building's real stories (`eng-building-code-stories/`), reviewed: ready
+
+Owner, 2026-12-11, on 1011 21st Ave N's Building stack: "You have to have vertical circulation. Is this you or the engine?" `fn_mf_building_code` reads `coalesce(residential_levels, stories, metrics.stories, 1)`; bars from `mf_max_gsf_v1` carry only `floors`, so each 6-story bar was coded as 1 story: 0 exit stairs, no elevator. Read-only over stored plans: 55 plans on 14 parcels, 199 buildings read 1 story. The fix reads `floors` behind `training.ai_config` `stories_from_floors` (off); with it on, 1-story readings go 199 to 0, exit stairs to 398, 65 buildings get an elevator (69 cars); homes cannot move on the engine path. The app already guards against it (plates use the plan's stories and show a finding) since the PR that adds this handoff.
+
 ## Owner ruling that affects these handoffs
 
 Multifamily plans are parked even where the code requires no parking (owner, 2026-12-11). `../p487850-max/ENGINE.md` item 3 (target the no-parking ceiling) is superseded: keep the parking, and return the garage option so the page can say what a garage would allow.
