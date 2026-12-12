@@ -4128,7 +4128,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const displayBasis = activeHome ? activeHome.name + ' · original home design study. ' + activeHome.basis : seedViewOn && seedRender
     ? seedRender.basis + (seedRender.inFamily ? ` · in-family: ${seedRender.inFamily}` : '')
     // a saved plan carries the engine's text as it was written: read it the same way as a fresh one
-    : readablePlanBasis(planBasis);
+    : readablePlanBasis(planBasis, metrics);
 
   // The civil sheet's layers (2026-09-04): contours in the canvas frame, the
   // sample grid for spot grades and profiles, the callouts written on the
@@ -7944,7 +7944,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           address={parcel.address ?? parcelIdStr}
           zoning={(parcel.zoning as string | undefined) ?? null}
           planPng={exportPng}
-          planBasis={planBasis}
+          planBasis={basisShown}
           metrics={metrics}
           elements={displayElements}
           buildout={maxBuildout}

@@ -473,7 +473,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   return {
     elements,
     metrics,
-    basis: readablePlanBasis(resp.plan_basis),
+    basis: readablePlanBasis(resp.plan_basis, metrics),
     flags: [
       ...new Set([
         // Deduped: best-effort pinned solves append their marker once per
@@ -1833,7 +1833,7 @@ export function seedFamilyPlanToElements(
   return {
     elements: outElements,
     metrics: outMetrics,
-    basis: readablePlanBasis(resp.plan_basis),
+    basis: readablePlanBasis(resp.plan_basis, outMetrics),
     flags,
     parkingFacility,
     limits: countLimits,

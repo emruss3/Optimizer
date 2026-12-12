@@ -50,3 +50,23 @@ describe('planBasisForParking: where the code requires no parking (1011 21st Ave
     expect(parts.join(' · ').match(/\d+(?:\.\d+)?%/g)).toEqual(['46%']);
   });
 });
+
+describe('plan-basis homes after the final unit mix', () => {
+  it('updates saved estimates and preserves the unrelated parking and access evidence', () => {
+    const saved = 'Podium · 409 units @ ~960 GSF · 390/410 stalls · access connected';
+    const metrics = { totalUnits: 454, totalBuiltSF: 454000 };
+    const result = readablePlanBasis(saved, metrics);
+    expect(result).toBe('Podium · 454 homes (1,000 gross sq ft per home) · 390/410 stalls · access connected');
+    expect(readablePlanBasis(result, metrics)).toBe(result);
+    expect(readablePlanBasis(saved, null)).toBe(saved);
+    expect(readablePlanBasis(result, { totalUnits: 455, totalBuiltSF: 500500 }))
+      .toBe('Podium · 455 homes (1,100 gross sq ft per home) · 390/410 stalls · access connected');
+    expect(readablePlanBasis(result, { totalUnits: 0, totalBuiltSF: 0 }))
+      .toBe('Podium · 0 homes · 390/410 stalls · access connected');
+  });
+
+  it('corrects a legacy GSF/unit estimate without inventing a size or altering the district limit', () => {
+    expect(readablePlanBasis('12 units @ 1518 GSF/unit · district limit 14 units', { totalUnits: 13, totalBuiltSF: 0 }))
+      .toBe('13 homes · district limit 14 units');
+  });
+});
