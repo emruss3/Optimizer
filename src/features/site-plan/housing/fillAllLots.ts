@@ -1,12 +1,14 @@
 /**
  * SF-8: fill lots from a target mix in one undoable batch.
  * Screening is placeHome (same as the starter / manual Apply). A lot that
- * nothing in the mix can take still gets the nearest outside-mix home that
- * fits, and the report says so. Never leaves a fillable lot empty to hit a mix.
+ * nothing in the mix can take still gets the outside-mix home closest in
+ * heated area to the mix that fits, and the report says so. Never leaves a
+ * fillable lot empty to hit a mix.
  */
 import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
 import { findHome } from './originalDesigns';
+import { program } from './drawings';
 import { parentLotOf } from './eligibility';
 import { placeHome, residentialHomes } from './placement';
 import { isProvisionalPad } from './starterHomes';
@@ -101,6 +103,21 @@ export function planFillAllLots(
   const counts: Record<string, number> = Object.fromEntries(mix.map(m => [m.designId, 0]));
   const report: FillLotReport[] = [];
   const requests: ConceptRequest[] = [];
+  // Weighted mean heated sf of the mix — outside-mix picks rank by closeness to this.
+  const mixHeated = (() => {
+    let sum = 0, w = 0;
+    for (const m of mix) {
+      const d = findHome(m.designId);
+      if (!d) continue;
+      sum += program(d).heated * m.weight;
+      w += m.weight;
+    }
+    return w > 0 ? sum / w : null;
+  })();
+  const heatedOf = (id: string) => {
+    const d = findHome(id) ?? catalogue.find(x => x.id === id);
+    return d ? program(d).heated : Number.POSITIVE_INFINITY;
+  };
   // Last design placed on a prior target lot — kept across skips so empty pads
   // between fills still count as neighbours for the no-repeat rule.
   let prevDesign: string | null = null;
@@ -128,6 +145,13 @@ export function planFillAllLots(
         if (mixIds.has(a) && mixIds.has(b)) {
           const d = need(b) - need(a);
           if (d) return d;
+          return a.localeCompare(b);
+        }
+        // Outside the mix: closest heated area to the mix average.
+        if (mixHeated != null) {
+          const da = Math.abs(heatedOf(a) - mixHeated);
+          const db = Math.abs(heatedOf(b) - mixHeated);
+          if (da !== db) return da - db;
         }
         return a.localeCompare(b);
       });
@@ -168,7 +192,7 @@ export function planFillAllLots(
     requests.push({ designId: design.id, houseId: house.id });
     if (mixIds.has(design.id)) counts[design.id] = (counts[design.id] ?? 0) + 1;
     const reasons = [
-      outside ? 'nothing in the mix fits; nearest outside-mix home that clears' : null,
+      outside ? 'nothing in the mix fits; closest outside-mix home by heated area that clears' : null,
       relaxedAdj ? 'same home as the neighbour: nothing else cleared' : null,
     ].filter(Boolean);
     report.push({

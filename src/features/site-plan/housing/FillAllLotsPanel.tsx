@@ -61,7 +61,7 @@ export default function FillAllLotsPanel({
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="home-options" data-testid="fill-all-lots">
       <summary>Fill all lots</summary>
-      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the nearest home that fits.</p>
+      <p>Set a target mix, then place every empty lot in one undoable change. A lot the mix cannot take still gets the closest outside-mix home (by heated area) that fits. v1: first three selectable designs; selection scope is the current lot.</p>
       <label>Scope{' '}
         <select value={scope} onChange={e => setScope(e.target.value === 'selection' ? 'selection' : 'all')} data-testid="fill-all-scope">
           <option value="all">All empty lots ({emptyCount})</option>
