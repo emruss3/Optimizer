@@ -1299,7 +1299,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         : 'The massing service did not respond.';
       return false;
     }
-    const recoveredFrontage=archived && !frontageRef.current ? await fetchParcelFrontage(contextOgcFid) : null;
+    const archiveFrame=archived ? resp.archiveFrame : undefined;
+    const recoveredFrontage=archived && !archiveFrame && !frontageRef.current ? await fetchParcelFrontage(contextOgcFid) : null;
     if (stale()) return false;
     // Two payload families render here: the default seed generator (native
     // EPSG:2274 structures[], dual parking ratios) and the legacy search
@@ -1308,8 +1309,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       ? seedFamilyPlanToElements(resp, {
           // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
           house: (resp as { typology?: string }).typology === 'single_family',
-          parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
-          frontageLines: frontageLinesInPlanFrame(frontageRef.current ?? recoveredFrontage),
+          parcelRing: parcelRingInCanvasMeters(archiveFrame?.parcel ?? parcel.geometry as Polygon | MultiPolygon | undefined),
+          frontageLines: frontageLinesInPlanFrame(archiveFrame?.frontage ?? frontageRef.current ?? recoveredFrontage),
         })
       : mfPlanToElements(resp);
 

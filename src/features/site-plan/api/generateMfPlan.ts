@@ -20,6 +20,8 @@ import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { supabase } from '../../../lib/supabase';
 import { hasSession } from '../../../lib/authSession';
+import { withRpcDeadline } from '../../../lib/rpcRetry';
+import type { ParcelFrontage } from './parcelFrontage';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
@@ -202,6 +204,8 @@ interface MfGreen extends MfGeom {
 }
 
 export interface MfPlanResponse {
+  /** Present only after authenticating and reading a captured historical option. */
+  archiveFrame?: { parcel: Polygon | MultiPolygon; frontage: ParcelFrontage };
   /** The design-model pick (fn_mf_ai_design): which plan won between the engine's own plan and the model's
    *  plans, by the rule in training.ai_config 'mf_ai_default'. Absent when no pick has run for this parcel yet. */
   ai_pick?: MfAiPick;
@@ -2174,24 +2178,42 @@ const RECOVERED_OPTIONS: Readonly<Record<number,{id:string;option:number;revisio
 async function readRecoveredOption(ogcFid:number):Promise<MfCandidate|null> {
   const receipt=RECOVERED_OPTIONS[ogcFid];
   if(!receipt||!supabase)return null;
-  const {data,error}=await supabase.from('siteplanner_candidate')
+  const db=supabase;
+  type ArchivedRow = { id:string; created_at:string; parent_candidate_id:string|null; context_id:string|null;
+    generator_version:string|null; metrics:Record<string,number|string|null>|null };
+  const result=await withRpcDeadline<{data:ArchivedRow|null;error:unknown}>(signal=>db.from('siteplanner_candidate')
     .select('id,created_at,parent_candidate_id,context_id,generator_version,metrics,siteplanner_session!inner(parcel_id)')
-    .eq('id',receipt.id).eq('siteplanner_session.parcel_id',String(ogcFid)).maybeSingle();
-  if(error||!data||data.generator_version!==receipt.producer||!data.context_id)return null;
-  const m=data.metrics as Record<string,number|string|null>;
+    .eq('id',receipt.id).eq('siteplanner_session.parcel_id',String(ogcFid)).abortSignal(signal).maybeSingle(),
+  12_000,'The saved option record did not respond in 12 seconds.').catch(()=>null);
+  if(!result)return null;
+  const {data,error}=result;
+  if(error||!data||data.generator_version!==receipt.producer||!data.context_id||!data.metrics)return null;
+  const m=data.metrics;
   return {id:data.id,createdAt:data.created_at,seed:Number(m.seed)||1,pins:[],parentId:data.parent_candidate_id,
     metrics:m,contextId:data.context_id,contextHash:null,generatorVersion:data.generator_version,
     archivedOptionNumber:receipt.option,expectedDrawingRevision:receipt.revision};
 }
 
-/** Rehydrate only from the saved context. Callers must prove the exact
- * drawing revision after mapping, before publishing the recovered option. */
+/** Rehydrate the captured historical payload after confirming access to the
+ * saved record. Live generation is not replay: the same seed and context can
+ * produce different geometry after a generator revision. The workspace must
+ * still validate geometry, quantities and the exact drawing hash. */
 export async function readMfCandidateArchive(ogcFid: number, candidate: MfCandidate): Promise<MfPlanResponse | null> {
-  if(!candidate.archivedOptionNumber||!candidate.contextId||RECOVERED_OPTIONS[ogcFid]?.id!==candidate.id)return null;
-  const plan=await generateMfSitePlanV2(ogcFid,candidate.contextId,{seed:candidate.seed,pins:candidate.pins,
-    parentId:candidate.parentId,persist:false});
-  return plan&&!plan.error&&plan.context_id===candidate.contextId&&plan.parcel_ogc_fid===ogcFid
-    &&plan.generator_version===candidate.generatorVersion ? plan : null;
+  const receipt=RECOVERED_OPTIONS[ogcFid];
+  if(!receipt||candidate.id!==receipt.id||candidate.archivedOptionNumber!==receipt.option||
+    candidate.expectedDrawingRevision!==receipt.revision||candidate.generatorVersion!==receipt.producer)return null;
+  if (!(await hasSession())) return null;
+  const saved=await readRecoveredOption(ogcFid);
+  if(!saved||saved.id!==candidate.id||saved.contextId!==candidate.contextId||saved.seed!==candidate.seed)return null;
+  const [{default:capture},{default:frame}]=await Promise.all([
+    import('./fixtures/meharry-option20-recovered.json'),import('./fixtures/meharry-option20-frame.json'),
+  ]);
+  const {units,stalls,gsf}=capture.metrics;
+  const count=(primary:string,secondary:string)=>Number(saved.metrics[primary]??saved.metrics[secondary]??NaN);
+  if(capture.context_id!==saved.contextId||capture.parcel_ogc_fid!==ogcFid||
+    capture.generator_version!==saved.generatorVersion||capture.seed!==saved.seed||
+    units!==count('units','units_est')||stalls!==count('stalls','stalls_provided')||gsf!==count('gsf','gfa_sqft'))return null;
+  return structuredClone({...capture,archiveFrame:frame}) as unknown as MfPlanResponse;
 }
 
 /**
