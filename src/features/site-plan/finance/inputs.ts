@@ -5,6 +5,7 @@ import { rentalCostLedger, type CostLine } from './costLedger';
  * written with it, its date, and whether it is a chosen figure (proxy) rather than a measured one. A user's edit
  * overrides the value for that case only and can be reset to the source.
  */
+import { apartmentPriceEvidence } from '../api/apartmentReconciliation';
 import type { FinancialsResult } from '../api/planFinancials';
 import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
@@ -36,6 +37,7 @@ export interface CompRecommendation { unitType: UnitType; rent: number | null; n
 export interface FinanceBasis {
   program: Program;
   programNote: string;
+  planStudyNote?: string;
   inputs: Record<ModelKey, InputSpec>;
   feeLines: CostLine[];
   costLedger: ReturnType<typeof rentalCostLedger>;
@@ -114,22 +116,29 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   // pricing engine accepted the full test-fit count. Never override a lower
   // engine cap or its priced fees with a larger client-side program.
   const useFittedMix = !!i.fittedMix && UNIT_TYPES.reduce((n,t)=>n+(i.fittedMix?.[t]??0),0)===fin.unit_program?.units;
+  const financed = fin.unit_program?.units ?? fin.units ?? null;
+  const { recovered } = apartmentPriceEvidence(fin);
   const program: Program = {
-    units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
+    units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : recovered?.[t] ?? byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
     netSf: Object.fromEntries(UNIT_TYPES.map(t => [t, byType.get(t)?.net_sf ?? metro(t)?.net_sf ?? 0])) as Record<UnitType, number>,
     gsf: i.gsf ?? hardLine?.qty ?? 0,
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
-  const financed = fin.unit_program?.units ?? null;
   // what limits the financed count and what it costs, when the engine says (owner, 12-10)
   const limits = parseMfCountLimits(fin.unit_program?.limits);
   const limitNote = i.limitLine ?? (limits ? mfCountLimitNote(limits) : null);
+  const modeled = UNIT_TYPES.reduce((sum, type) => sum + program.units[type], 0);
   const programNoteBase = useFittedMix ? `${financed} units from the selected typical-floor test fit. Rents remain based on market evidence.`
-    : financed != null && i.drawnUnits != null && financed !== i.drawnUnits
+    : recovered ? `${financed} homes from the price summary. Pricing detail is incomplete. Verify area and rent for missing types.${limitNote ? ' ' + limitNote : ''}`
+    : financed == null ? 'The priced apartment count is unavailable.'
+    : modeled !== financed ? `The price reports ${financed} homes but the monthly model covers ${modeled}. Check the bedroom breakdown.${limitNote ? ' ' + limitNote : ''}`
+    : i.drawnUnits != null && financed !== i.drawnUnits
     ? (limitNote
       ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}. ${limitNote}`
       : `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`)
-    : `${financed ?? i.drawnUnits ?? 0} units from the plan, mix sized by the engine from the local rent comps.${limitNote ? ` ${limitNote}` : ''}`;
+    : `${financed} units from the plan, mix sized by the engine from the local rent comps.${limitNote ? ` ${limitNote}` : ''}`;
+  const planStudyNote = recovered || (financed != null && modeled !== financed)
+    ? [programNoteBase, i.plateNote].filter(Boolean).join(' ') : i.plateNote;
   const programNote = `${programNoteBase}${i.plateNote ? ` ${i.plateNote}` : ''}`;
 
   const compFlag = flags.find(f => f.startsWith('rents_from_rent_comps:'));
@@ -222,7 +231,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const exitCap = inputs.exit_cap.value;
   const radius = src.comp_radius_mi ?? 3;
   return {
-    program, programNote, inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
+    program, programNote, ...(planStudyNote ? { planStudyNote } : {}), inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
     recommendations: compRecommendations(src.comps, radius),
     sources: src,
     // the downside and upside move the exit cap by the registry's spreads; other changes are the user's, per case
@@ -271,7 +280,8 @@ export function editedBasis(basis: FinanceBasis, edits: ProgramEdits | undefined
   return {
     ...basis,
     program: { ...p, units, netSf, gsf: edits.gsf ?? p.gsf },
-    programNote: `Program edited here: ${n} homes${edits.gsf ? `, ${Math.round(edits.gsf).toLocaleString('en-US')} GSF` : ''} (the plan's figures are the source; reset to return to them).`,
+    programNote: `Edited scenario · ${n} homes${edits.gsf != null ? `, ${Math.round(edits.gsf).toLocaleString('en-US')} GSF` : ''}. Reset to return to the plan.`
+      + (basis.planStudyNote ? ` Original plan · ${basis.planStudyNote}` : ''),
   };
 }
 
