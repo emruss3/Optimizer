@@ -17,6 +17,8 @@ import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, houseForSelect
 import type { HousingDesignRecord } from './types';
 import { HOME_STATE_LABEL, homeStateOf, homeStateText, placementStateFromHouse } from './planStates';
 import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
+import FillAllLotsPanel from './FillAllLotsPanel';
+import type { ConceptRequest } from './carry';
 import './homeStudio.css';
 
 export type StudioMode = 'verified' | 'catalog' | 'mine' | 'library' | 'stock';
@@ -76,6 +78,8 @@ interface Props {
   /** Show, in 3D, a home that fits on every empty lot at once (a preview with its own Apply). It was reachable only from
    *  a banner in the 3D view and from the second panel. */
   onPreviewEmptyLots?: (() => void) | undefined;
+  /** SF-8: fill empty lots from a target mix in one undo step. */
+  onFillAllLots?: ((requests: ConceptRequest[]) => boolean) | undefined;
   /** Restored panel tab / choice after Financials (SF-11). */
   session?: HomesPanelSession | null | undefined;
   onSessionChange?: ((session: HomesPanelSession) => void) | undefined;
@@ -163,6 +167,7 @@ export default function HomeStudio({
   pricePerHeatedSf = null,
   priceByHeatedSf = null,
   onPreviewEmptyLots,
+  onFillAllLots,
   session = null,
   onSessionChange,
 }: Props) {
@@ -580,6 +585,17 @@ export default function HomeStudio({
                 {mode === 'verified' ? `${rows.length} verified placements for this lot`
                   : `${fitsHere} of ${diagnosticRows.length} homes fit`}
               </span>
+            )}
+            {!browsing && onFillAllLots && emptyLots > 0 && (
+              <FillAllLotsPanel
+                elements={elements}
+                designs={designs}
+                siteBoundary={siteBoundary}
+                maxHeightFt={maxHeightFt}
+                maxStories={maxStories}
+                selectedHouseIds={selected ? [selected] : []}
+                onCommit={onFillAllLots}
+              />
             )}
           </div>
         )}
