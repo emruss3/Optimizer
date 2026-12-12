@@ -5,7 +5,7 @@
 //
 //  - 2D: the world point at the centre of the canvas and the zoom, so a canvas that comes back at a
 //    different size still centres on the same place (a pan offset alone would not).
-//  - 3D: the camera position, target and lens, with the plan revision they were taken on.
+//  - 3D: the display mode, camera and lens for a specific parcel, scheme and plan revision.
 
 export interface View2D {
   /** world (EPSG:3857) point at the canvas centre */
@@ -22,9 +22,13 @@ export interface View3D {
   position: [number, number, number];
   target: [number, number, number];
   fov: number;
+  lift?: number;
+  minDistance?: number;
+  maxPolarAngle?: number;
   /** the preset or custom view it was, and its stated basis */
   shot?: string;
   basis?: string;
+  leftPreset?: string;
 }
 
 const MAX = 24;
@@ -39,8 +43,8 @@ function put<V>(map: Map<string, V>, key: string, v: V): void {
 
 export function remember2D(parcel: string, v: View2D): void { put(views2d, parcel, v); }
 export function recall2D(parcel: string): View2D | null { return views2d.get(parcel) ?? null; }
-export function remember3D(parcel: string, v: View3D): void { put(views3d, parcel, v); }
-export function recall3D(parcel: string): View3D | null { return views3d.get(parcel) ?? null; }
+export function remember3D(plan: string, v: View3D): void { put(views3d, plan, v); }
+export function recall3D(plan: string): View3D | null { return views3d.get(plan) ?? null; }
 export function forgetViews(): void { views2d.clear(); views3d.clear(); }
 
 /** The pan that puts a world point at the centre of a canvas of this size (the 2D viewport's convention: y up). */

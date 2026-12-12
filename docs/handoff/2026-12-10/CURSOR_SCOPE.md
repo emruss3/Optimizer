@@ -453,7 +453,7 @@ Snapshot date: 2026-12-12 (~03:30 UTC, 9:30 PM CT 12-11), `main` at `193440cd` (
 | SF-11 (rest) | No homes without a height limit; panel forgets its tab; stock Apply | P2 | S to M each | panel session **Done** on live (#582, Heiman `b2229d4`); height fallback **Merged** only (not live-seen — needs a no-height parcel); stock Apply waiting on owner (decision 15); reload waiting on owner (decision 16) — verified (ledger + decisions); rechecked 2026-12-12 at `193440cd`, no change | 26 |
 | TH-4 | Home buttons on townhome plans with no design to choose | P2 | S | waiting on owner (decision 14: attached townhome library) — inferred (no ledger row; decisions table); rechecked 2026-12-12 at `193440cd`, no change | 26 |
 | UI-1 (3D-10) | The plan gets under a quarter of the screen | P1 | M | in progress: Cursor (`-86be`, PR #592, branch `cursor/ui1-plan-screen-share-86be`) — verified (gh); the 3D toolbar is the main Claude session's (#554): coordinate | 28 |
-| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | not started; reload part waiting on owner (decision 16) — inferred (no ledger row; decisions table); tab-switch part free (Codex handoff); rechecked 2026-12-12 at `193440cd`, no change | 29 |
+| UI-2 | State lost on a tab switch; reload drops home choices | P1 | S to M | in progress (tab switch, `codex/ui2-tab-state`). Financials round trip pending on live at 2400 W Heiman St. Reload recovery waits for owner decision 16 — verified (ledger UI-2) | 29 |
 | UI-4 | Too many hedges; internal tags on show | P2 | M | not started — inferred (no ledger row); do not reword the #589 multifamily limit lines | 34 |
 | Look | The rendered look's materials | Unranked | S to M | merged (#499 partly); materials not started — verified (ledger); non-ground materials free (Codex handoff), ground materials are the main Claude session's; rechecked 2026-12-12 at `193440cd`, no change | 34 |
 | PROC-2 | `solver-floors` fails and is merged past | Process (tied to MAX-1, P0) | S | merged (#517); waiting on owner (decision 10, with MAX-1) — verified (ledger); rechecked 2026-12-12 at `193440cd`, no change | 13 |
@@ -2001,7 +2001,7 @@ When seen, change these ledger rows to Done.
 
 ### UI-2: State is lost on a tab switch; a reload drops unsaved home choices
 
-- **Priority and rank:** P1. UI rank 8. **Status:** No ledger row (not started). **Effort:** S to M.
+- **Priority and rank:** P1. UI rank 8. **Status:** See the UI-2 ledger row. Reload recovery awaits decision 16. **Effort:** S to M.
 - **What is wrong:**
   - `live_sf.md` #4 (2400 W Heiman, live): after Financials and back, the 3D look goes back to Review (it was Illustrated), the camera returns to default, and the model is rebuilt (`live_heiman_47_3d_plan_lines_aerial.png` before, `live_heiman_59_back_planner.png` after).
   - `sf.md` #11 (local): a reload drops unsaved home choices; after a reload Lot 1 was back to Dogwood Craftsman.
